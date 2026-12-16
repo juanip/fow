@@ -177,8 +177,20 @@ describe("Minimum Visible Size", () => {
   });
 
   it("merges Explored Zones that grow into each other", async () => {
+    // Stored directly: a Leg joins every two consecutive Points, so an Import never leaves two zones this close apart.
     const [lat, lon] = metersAway(0, 3_000);
-    await importTimeline(app, timelineJson([spot], [{ lat, lon, time: "2024-05-01T11:05:00.000-03:00" }]));
+    const client = new pg.Client({ connectionString: databaseUrl });
+    await client.connect();
+    try {
+      await client.query(
+        `INSERT INTO zone
+         SELECT 'explored', ST_Multi(ST_Buffer(ST_MakePoint(center.lon, center.lat)::geography, 100)::geometry)
+           FROM (VALUES ($1::float8, $2::float8), ($3, $4)) AS center (lon, lat)`,
+        [spot.lon, spot.lat, lon, lat],
+      );
+    } finally {
+      await client.end();
+    }
 
     expect(exploredPolygons(await queryFog(app, around(spot, 1), 18))).toHaveLength(2);
     expect(exploredPolygons(await queryFog(app, around(spot, 1), 6))).toHaveLength(1);
