@@ -25,6 +25,11 @@ services:
     environment:
       DATABASE_URL: postgres://fow:${POSTGRES_PASSWORD:-fow}@db:5432/fow
       PORT: "3000"
+      # The Settings (see .env.example). Passed empty when unset, which the app takes as the initial value.
+      FOW_SIGHT_RADIUS_METERS: ${FOW_SIGHT_RADIUS_METERS:-}
+      FOW_EXPLORATION_SPEED_KMH: ${FOW_EXPLORATION_SPEED_KMH:-}
+      FOW_ACCURACY_THRESHOLD_METERS: ${FOW_ACCURACY_THRESHOLD_METERS:-}
+      FOW_MINIMUM_VISIBLE_SIZE_PX: ${FOW_MINIMUM_VISIBLE_SIZE_PX:-}
     ports:
       # Published on every interface, which makes it reachable over Tailscale.
       - "${FOW_PORT:-4747}:3000"

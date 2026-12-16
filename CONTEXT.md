@@ -41,7 +41,7 @@ The layer that hides the parts of the map the user hasn't explored.
 _Avoid_: FOW, mask, overlay
 
 **Sight Radius**:
-The distance around a Point considered seen by the user; it approximates what a person can make out clearly in the distance (about 100 m).
+The distance around a Point considered seen by the user; it approximates what a person can make out clearly in the distance (initially 100 m).
 _Avoid_: Buffer, clearing radius
 
 **Leg**:
@@ -61,8 +61,14 @@ The union of the Sight Radii of the user's Points and Legs that are neither impr
 _Avoid_: Visited place, cleared area, known zone
 
 **Minimum Visible Size**:
-The on-screen size below which an Explored Zone or a Transit Zone stops shrinking as the map zooms out, so a brief visit stays noticeable at country or continent scale. No administrative regions are used: setting foot in a province doesn't clear all of it.
+The on-screen size (initially 8 px) below which an Explored Zone or a Transit Zone stops shrinking as the map zooms out, so a brief visit stays noticeable at country or continent scale. No administrative regions are used: setting foot in a province doesn't clear all of it.
 _Avoid_: Generalization, level of detail
+
+### Settings
+
+**Settings**:
+The values the user can tune about how the History turns into the map: Sight Radius, Exploration Speed, the accuracy threshold of an Imprecise Point and Minimum Visible Size. Changing them never needs a new Import.
+_Avoid_: Options, preferences, config
 
 ### Display
 

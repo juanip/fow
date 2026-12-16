@@ -8,7 +8,7 @@ A personal fog-of-war world map: the Fog covers everything you haven't explored 
 docker compose up -d --build
 ```
 
-The map is served on port 4747 of every interface (`http://<tailscale-name>:4747` from any device on the tailnet). The database lives in the `db-data` Docker volume and survives restarts. Copy `.env.example` to `.env` to change the port or the database password.
+The map is served on port 4747 of every interface (`http://<tailscale-name>:4747` from any device on the tailnet). The database lives in the `db-data` Docker volume and survives restarts. Copy `.env.example` to `.env` to change the port, the database password or the Settings (Sight Radius, Exploration Speed, accuracy threshold and Minimum Visible Size). Changed Settings take effect on `docker compose up -d app`, which recomputes the map from the History.
 
 ## Develop
 

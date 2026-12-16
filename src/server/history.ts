@@ -1,5 +1,6 @@
 import type pg from "pg";
 import { isImprecise } from "./imprecise-point.ts";
+import type { Settings } from "./settings.ts";
 import { InvalidEntry, type SourcePoint } from "./sources/source-reader.ts";
 
 export interface ImportSummary {
@@ -30,6 +31,7 @@ const IMPORT_LOCK = 4_242_003;
  */
 export async function addToHistory(
   client: pg.ClientBase,
+  settings: Settings,
   source: string,
   entries: AsyncIterable<SourcePoint | InvalidEntry>,
 ): Promise<ImportSummary> {
@@ -50,7 +52,7 @@ export async function addToHistory(
       continue;
     }
     summary.read += 1;
-    if (isImprecise(entry.accuracyMeters)) summary.imprecise += 1;
+    if (isImprecise(entry.accuracyMeters, settings.accuracyThresholdMeters)) summary.imprecise += 1;
     batch.push(entry);
     if (batch.length === BATCH_SIZE) await flush();
   }

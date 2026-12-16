@@ -7,6 +7,7 @@ import { queryFog, type Rectangle } from "./fog-query.ts";
 import { addToHistory } from "./history.ts";
 import { listImports, recordImport } from "./imports.ts";
 import { migrate } from "./migrate.ts";
+import { DEFAULT_SETTINGS, type Settings } from "./settings.ts";
 import { androidTimeline } from "./sources/android-timeline.ts";
 import { type SourceReader, UnrecognizedFormatError } from "./sources/source-reader.ts";
 import { inTransaction } from "./transaction.ts";
@@ -27,6 +28,8 @@ export type App = FastifyInstance;
 
 export interface AppOptions {
   databaseUrl: string;
+  /** When absent, the initial values. */
+  settings?: Settings;
   /** Directory with the built frontend; when absent, only the API is served. */
   webRoot?: string;
   logger?: boolean;
@@ -50,9 +53,10 @@ type FogQueryString = Rectangle & { zoom: number };
 
 /** The fow HTTP API, connected to its database with migrations applied. */
 export async function buildApp(options: AppOptions): Promise<App> {
+  const settings = options.settings ?? DEFAULT_SETTINGS;
   const pool = new pg.Pool({ connectionString: options.databaseUrl });
   await migrate(pool);
-  await inTransaction(pool, recomputeOutdatedZones);
+  await inTransaction(pool, (client) => recomputeOutdatedZones(client, settings));
 
   const app = Fastify({ logger: options.logger ?? false });
   app.addHook("onClose", async () => {
@@ -65,7 +69,7 @@ export async function buildApp(options: AppOptions): Promise<App> {
     if (rectangle.west >= rectangle.east || rectangle.south >= rectangle.north) {
       return reply.code(400).send({ error: "The rectangle needs west < east and south < north" });
     }
-    const fog = await queryFog(pool, rectangle, zoom);
+    const fog = await queryFog(pool, settings, rectangle, zoom);
     return reply.type("application/geo+json").send(fog);
   });
 
@@ -83,8 +87,8 @@ export async function buildApp(options: AppOptions): Promise<App> {
     const contents = request.body as AsyncIterable<Uint8Array>;
     try {
       const recorded = await inTransaction(pool, async (client) => {
-        const summary = await addToHistory(client, reader.source, reader.read(contents));
-        await recomputeZones(client);
+        const summary = await addToHistory(client, settings, reader.source, reader.read(contents));
+        await recomputeZones(client, settings);
         return recordImport(client, reader.source, summary);
       });
       return await reply.code(201).send(recorded);

@@ -1,10 +1,6 @@
 import type pg from "pg";
-import { IMPRECISE_ACCURACY_METERS } from "./imprecise-point.ts";
+import type { Settings } from "./settings.ts";
 
-/** What a person makes out clearly around them. */
-export const SIGHT_RADIUS_METERS = 100;
-/** A Leg faster than this is passed through without paying attention, as on a flight. */
-const EXPLORATION_SPEED_KMH = 300;
 /** Raise it whenever the same History gives different zones, so that the stored ones are recomputed. */
 const EXPLORATION_VERSION = 3;
 // Arbitrary key so that concurrent recomputations run one after the other, each seeing the previous one's Points.
@@ -17,19 +13,35 @@ const RECOMPUTE_LOCK = 4_242_002;
  */
 const LEG_PIECE_METERS = 10_000;
 
-/** Recomputes the stored zones if an older version of Exploration computed them. Run it inside a transaction. */
-export async function recomputeOutdatedZones(client: pg.ClientBase): Promise<void> {
+/** What the stored zones depend on besides the History, in the order of the `exploration` table's columns. */
+function computedWith(settings: Settings): number[] {
+  return [EXPLORATION_VERSION, settings.sightRadiusMeters, settings.explorationSpeedKmh, settings.accuracyThresholdMeters];
+}
+
+/**
+ * Recomputes the stored zones if an older version of Exploration, or other Settings, computed them. Run it inside a
+ * transaction.
+ */
+export async function recomputeOutdatedZones(client: pg.ClientBase, settings: Settings): Promise<void> {
   await client.query("SELECT pg_advisory_xact_lock($1)", [RECOMPUTE_LOCK]);
-  const { rowCount } = await client.query("SELECT FROM exploration WHERE version >= $1", [EXPLORATION_VERSION]);
-  if (rowCount === 0) await recomputeZones(client);
+  const { rowCount } = await client.query(
+    `SELECT FROM exploration
+      WHERE version >= $1 AND sight_radius_m = $2 AND exploration_speed_kmh = $3 AND accuracy_threshold_m = $4`,
+    computedWith(settings),
+  );
+  if (rowCount === 0) await recomputeZones(client, settings);
 }
 
 /** Recomputes the stored Explored Zone and Transit Zone from the whole History. Run it inside a transaction. */
-export async function recomputeZones(client: pg.ClientBase): Promise<void> {
+export async function recomputeZones(client: pg.ClientBase, settings: Settings): Promise<void> {
   await client.query("SELECT pg_advisory_xact_lock($1)", [RECOMPUTE_LOCK]);
   await client.query("DELETE FROM zone");
   await client.query("DELETE FROM exploration");
-  await client.query("INSERT INTO exploration (version) VALUES ($1)", [EXPLORATION_VERSION]);
+  await client.query(
+    `INSERT INTO exploration (version, sight_radius_m, exploration_speed_kmh, accuracy_threshold_m)
+     VALUES ($1, $2, $3, $4)`,
+    computedWith(settings),
+  );
   // Imprecise Points are left out before anything else: they clear nothing, and a Leg joins the Points on either side.
   // Each other Point brings the Leg from the one before it in the History, if any: there is none when both lie in the
   // same place, or when they lie at opposite ends of the globe, where no single shortest line joins them. A Leg is
@@ -92,6 +104,6 @@ export async function recomputeZones(client: pg.ClientBase): Promise<void> {
      SELECT computed.kind, ST_Multi(polygon.geom)
        FROM computed, ST_Dump(computed.geom) AS polygon
       WHERE NOT ST_IsEmpty(polygon.geom)`,
-    [SIGHT_RADIUS_METERS, LEG_PIECE_METERS, EXPLORATION_SPEED_KMH, IMPRECISE_ACCURACY_METERS],
+    [settings.sightRadiusMeters, LEG_PIECE_METERS, settings.explorationSpeedKmh, settings.accuracyThresholdMeters],
   );
 }

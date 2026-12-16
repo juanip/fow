@@ -1,6 +1,6 @@
 import type { MultiPolygon, Polygon } from "geojson";
 import type pg from "pg";
-import { SIGHT_RADIUS_METERS } from "./exploration.ts";
+import type { Settings } from "./settings.ts";
 
 export type ZoneKind = "explored" | "transit";
 
@@ -28,8 +28,6 @@ export interface FogQueryResult {
   outline?: Polygon | MultiPolygon;
 }
 
-/** The narrowest an Explored Zone or a Transit Zone shows on screen, however far the map is zoomed out. */
-const MINIMUM_VISIBLE_SIZE_PX = 8;
 /** How far the simplified geometry may stray from the real one: less than the eye can tell. */
 const SIMPLIFICATION_TOLERANCE_PX = 0.5;
 /** The Web Mercator limit, where the map ends. */
@@ -53,7 +51,12 @@ function mercatorMetersPerPixel(zoom: number): number {
  * least that wide, and adds nothing beyond what lies near it. Zones of a kind that grow into each other come back
  * merged. The geometry is simplified for the zoom.
  */
-export async function queryFog(pool: pg.Pool, rectangle: Rectangle, zoom: number): Promise<FogQueryResult> {
+export async function queryFog(
+  pool: pg.Pool,
+  settings: Settings,
+  rectangle: Rectangle,
+  zoom: number,
+): Promise<FogQueryResult> {
   const south = Math.max(rectangle.south, -MAX_LATITUDE);
   const north = Math.min(rectangle.north, MAX_LATITUDE);
   if (south >= north) return { type: "FeatureCollection", features: [] };
@@ -118,9 +121,9 @@ export async function queryFog(pool: pg.Pool, rectangle: Rectangle, zoom: number
       south,
       rectangle.east,
       north,
-      (MINIMUM_VISIBLE_SIZE_PX / 2 + SIMPLIFICATION_TOLERANCE_PX) * metersPerPixel,
+      (settings.minimumVisibleSizePx / 2 + SIMPLIFICATION_TOLERANCE_PX) * metersPerPixel,
       MAX_LATITUDE,
-      SIGHT_RADIUS_METERS,
+      settings.sightRadiusMeters,
       SIMPLIFICATION_TOLERANCE_PX * metersPerPixel,
     ],
   );

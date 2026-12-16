@@ -1,5 +1,6 @@
 import { fileURLToPath } from "node:url";
 import { buildApp } from "./app.ts";
+import { settingsFromEnv } from "./settings.ts";
 
 const databaseUrl = process.env.DATABASE_URL;
 if (!databaseUrl) {
@@ -9,6 +10,7 @@ const port = Number(process.env.PORT ?? 3000);
 
 const app = await buildApp({
   databaseUrl,
+  settings: settingsFromEnv(process.env),
   webRoot: fileURLToPath(new URL("../../dist/web/", import.meta.url)),
   logger: true,
 });
