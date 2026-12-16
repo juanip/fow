@@ -95,7 +95,7 @@ One of the interchangeable looks of the whole map: the base map, the Fog and the
 _Avoid_: Map Style, theme, map theme
 
 **Thematic Name**:
-The name a Skin gives a domain concept in the interface (the cartographer calls the list of Imports the "Bitácora"). A Skin may give it per language, for a regional variant (es-AR), a language (es) or as a default for any language; the interface uses the most specific the Skin has for the user's language, and the domain term in that language when the Skin has none.
+The name a Skin gives a domain concept in the interface (the cartographer calls the Journal the "Bitácora"). A Skin may give it per language, for a regional variant (es-AR), a language (es) or as a default for any language; the interface uses the most specific the Skin has for the user's language, and the domain term in that language when the Skin has none.
 _Avoid_: Label, alias, custom name
 
 **Fog as of Date**:

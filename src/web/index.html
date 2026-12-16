@@ -1,23 +1,83 @@
 <!doctype html>
-<html lang="en">
+<html lang="es">
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-    <title>fow</title>
+    <title>Terra Cognita</title>
     <link rel="stylesheet" href="./style.css" />
   </head>
   <body>
     <div id="map"></div>
-    <form id="import">
-      <label for="import-file">Import a Timeline.json</label>
-      <input id="import-file" name="file" type="file" required />
-      <button type="submit">Import</button>
-      <output for="import-file"></output>
-      <section id="imports" aria-labelledby="imports-heading" hidden>
-        <h2 id="imports-heading">Imports</h2>
-        <ol></ol>
-      </section>
-    </form>
+
+    <header class="cartouche">
+      <h1>Terra Cognita</h1>
+      <p>Crónicas del explorador</p>
+    </header>
+
+    <button id="compass" type="button" aria-label="Orientar el mapa al norte" title="Norte">
+      <svg viewBox="0 0 100 100" aria-hidden="true">
+        <g class="rings">
+          <circle cx="50" cy="50" r="38" />
+          <circle cx="50" cy="50" r="33" stroke-dasharray="2 3" />
+        </g>
+        <path class="needle" d="M50 10 58 50 50 90 42 50Z" />
+        <path class="cross" d="M10 50 50 42 90 50 50 58Z" />
+        <path class="north" d="M50 10 58 50H42Z" />
+        <text x="50" y="9" text-anchor="middle">N</text>
+      </svg>
+    </button>
+
+    <div id="drawer">
+      <nav class="flaps" aria-label="Paneles">
+        <button type="button" class="flap" data-panel="journal" aria-controls="journal" aria-expanded="false">
+          Bitácora
+        </button>
+        <button type="button" class="flap" data-panel="settings" aria-controls="settings" aria-expanded="false">
+          Ajustes
+        </button>
+      </nav>
+
+      <aside id="journal" class="panel" aria-labelledby="journal-heading" hidden inert>
+        <header>
+          <h2 id="journal-heading">Bitácora</h2>
+          <button type="button" class="close" aria-label="Cerrar">×</button>
+        </header>
+
+        <section class="guide" aria-labelledby="guide-heading" hidden>
+          <h3 id="guide-heading">Para empezar</h3>
+          <p>Estas crónicas se escriben con la Cronología de tu teléfono Android:</p>
+          <ol>
+            <li>En el teléfono, abrí <em>Configuración › Ubicación › Servicios de ubicación › Cronología</em>.</li>
+            <li>Tocá <em>Exportar datos de Cronología</em> y guardá el archivo <code>Timeline.json</code>.</li>
+            <li>Volvé acá, tocá <em>Asentar un viaje</em> y elegí ese archivo.</li>
+          </ol>
+        </section>
+
+        <section class="import" aria-label="Importar">
+          <label class="import-action">
+            <input type="file" name="file" />
+            <span>Asentar un viaje</span>
+            <small>Importar un Timeline.json</small>
+          </label>
+          <progress hidden></progress>
+          <output aria-live="polite"></output>
+        </section>
+      </aside>
+
+      <aside id="settings" class="panel" aria-labelledby="settings-heading" hidden inert>
+        <header>
+          <h2 id="settings-heading">Ajustes</h2>
+          <button type="button" class="close" aria-label="Cerrar">×</button>
+        </header>
+
+        <section class="imports" aria-labelledby="imports-heading">
+          <h3 id="imports-heading">Importaciones</h3>
+          <p class="empty">Todavía no se importó nada.</p>
+          <ol></ol>
+        </section>
+      </aside>
+    </div>
+
     <script type="module" src="./main.ts"></script>
   </body>
 </html>

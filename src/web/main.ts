@@ -1,9 +1,11 @@
 import * as maplibregl from "maplibre-gl";
 import workerUrl from "maplibre-gl/dist/maplibre-gl-worker.mjs?url";
 import { MAX_LATITUDE, type FogQueryResult } from "./fog.ts";
-import { setUpImportForm } from "./import-form.ts";
-import { showImports } from "./imports-list.ts";
+import { setUpImportAction } from "./import-action.ts";
+import { historyIsEmpty } from "./imports.ts";
+import { fetchImports, showImports } from "./imports-list.ts";
 import { provideImages, showZones, styleFor } from "./map-layers.ts";
+import { setUpPanels } from "./panels.ts";
 import { applyToInterface, DEFAULT_SKIN } from "./skins/index.ts";
 
 const skin = DEFAULT_SKIN;
@@ -23,6 +25,7 @@ const map = new maplibregl.Map({
   style: styleFor(skin, LANGUAGE),
 });
 provideImages(map, skin);
+// The Skin styles the zoom controls; the compass is the interface's own.
 map.addControl(new maplibregl.NavigationControl({ showCompass: false }));
 
 let inFlightFogQuery: AbortController | undefined;
@@ -53,14 +56,46 @@ async function refreshFog(): Promise<void> {
 map.on("load", () => void refreshFog());
 map.on("moveend", () => void refreshFog());
 
-const importForm = document.querySelector<HTMLFormElement>("#import");
-if (!importForm) throw new Error("The Import form is missing");
-const importsSection = document.querySelector<HTMLElement>("#imports");
-if (!importsSection) throw new Error("The Imports list is missing");
-const refreshImports = () => showImports(importsSection).catch(console.error);
+/** Finds an element the page is built with. */
+function required(selector: string): HTMLElement {
+  const element = document.querySelector<HTMLElement>(selector);
+  if (!element) throw new Error(`The page is missing ${selector}`);
+  return element;
+}
 
-setUpImportForm(importForm, () => {
-  void refreshFog();
-  void refreshImports();
+// The compass shows where north is, and tapping it turns the map back to north.
+const compass = required("#compass");
+map.on("rotate", () => {
+  compass.style.setProperty("--bearing", `${String(-map.getBearing())}deg`);
 });
-void refreshImports();
+compass.addEventListener("click", () => map.resetNorth());
+
+const panels = setUpPanels(required("#drawer"));
+// Tapping the map closes the open panel.
+map.on("click", () => {
+  panels.dispatch("close");
+});
+
+const guide = required("#journal .guide");
+const importsSection = required("#settings .imports");
+
+/** Shows the Imports done, and the guide to the first Import while the History is empty. Returns whether it is. */
+async function refreshImports(): Promise<boolean> {
+  const imports = await fetchImports();
+  showImports(importsSection, imports, LANGUAGE);
+  const empty = historyIsEmpty(imports);
+  guide.hidden = !empty;
+  return empty;
+}
+
+setUpImportAction(required("#journal .import"), LANGUAGE, () => {
+  void refreshFog();
+  refreshImports().catch(console.error);
+});
+
+// With an empty History, the Bitácora greets the user with how to make the first Import.
+refreshImports()
+  .then((empty) => {
+    if (empty && !panels.open) panels.dispatch({ flap: "journal" });
+  })
+  .catch(console.error);

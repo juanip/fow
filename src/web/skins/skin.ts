@@ -48,6 +48,12 @@ export interface InterfaceProperties {
   "--panel-shadow": string;
   "--button-background": string;
   "--button-ink": string;
+  /** The flaps, the Import action and the compass's north point. */
+  "--accent": string;
+  "--accent-ink": string;
+  /** The lines of the ornaments: the cartouche's frame, the compass rose. */
+  "--ornament": string;
+  "--ornament-muted": string;
   "--error-ink": string;
   "--font": string;
 }
