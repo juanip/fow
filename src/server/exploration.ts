@@ -5,7 +5,7 @@ export const SIGHT_RADIUS_METERS = 100;
 /** A Leg faster than this is passed through without paying attention, as on a flight. */
 const EXPLORATION_SPEED_KMH = 300;
 /** Raise it whenever the same History gives different zones, so that the stored ones are recomputed. */
-const EXPLORATION_VERSION = 1;
+const EXPLORATION_VERSION = 2;
 // Arbitrary key so that concurrent recomputations run one after the other, each seeing the previous one's Points.
 const RECOMPUTE_LOCK = 4_242_002;
 
@@ -31,7 +31,8 @@ export async function recomputeZones(client: pg.ClientBase): Promise<void> {
   await client.query("INSERT INTO exploration (version) VALUES ($1)", [EXPLORATION_VERSION]);
   // Each Point brings the Leg from the Point before it in the History, if any: there is none when both lie in the
   // same place, or when they lie at opposite ends of the globe, where no single shortest line joins them. A Leg is
-  // fast when covering its great-circle distance in the time between its ends takes more than the Exploration Speed.
+  // fast when covering its great-circle distance in the time between its ends takes more than the Exploration Speed;
+  // with no time between them it has no speed, and is not fast.
   // A slow Leg's buffer is Explored Zone and, rounded at its ends, covers the Sight Radius around both. A fast one's
   // is transited, so a Point no slow Leg arrives at clears its own Sight Radius.
   // Legs are cut into pieces along the great-circle arc (segmentizing as geography), and each piece is buffered
@@ -53,6 +54,7 @@ export async function recomputeZones(client: pg.ClientBase): Promise<void> {
      ), leg AS (
        SELECT *,
               has_leg
+              AND recorded_at <> previous_at
               AND ST_Distance(previous::geography, geom::geography)
                   > $3::float8 / 3.6 * extract(epoch FROM recorded_at - previous_at) AS fast
          FROM joined

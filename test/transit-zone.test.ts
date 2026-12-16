@@ -73,6 +73,14 @@ describe("Transit Zone", () => {
     expect(await zonesAt(app, ...metersAway(15_000, 0))).toEqual([zone]);
   });
 
+  it("is not what a Leg between Points recorded at the same moment clears: with no time passed, it has no speed", async () => {
+    await importTimeline(app, timelineJson(northward(0)));
+
+    for (const along of [1_000, 15_000, 29_000]) {
+      expect(await zonesAt(app, ...metersAway(along, 0)), `${String(along)} m along`).toEqual(["explored"]);
+    }
+  });
+
   it("comes with the outline of both zones together, for the map to cut out of the Fog", async () => {
     await importTimeline(app, timelineJson(northward(300)));
 

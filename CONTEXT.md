@@ -49,7 +49,7 @@ The stretch between two consecutive Points in the History, approximated by the s
 _Avoid_: Segment, route, track
 
 **Exploration Speed**:
-The speed threshold (initially 300 km/h) above which a Leg is considered passed through without paying attention, as on a flight.
+The speed threshold (initially 300 km/h) above which a Leg is considered passed through without paying attention, as on a flight. A Leg between Points recorded at the same moment has no speed, so it is never above it.
 _Avoid_: Max speed, flight threshold
 
 **Transit Zone**:
