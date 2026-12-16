@@ -1,0 +1,3 @@
+# End-to-end TypeScript + PostGIS, on docker compose
+
+The project's focus is methodology (software development with AI agents, DDD, SDD, feedback loops), not the stack. So we chose what makes agent feedback loops cheapest: a single language (TypeScript: Node backend, MapLibre GL frontend), with one type-checker and one test runner, plus PostgreSQL/PostGIS for the geospatial work (unioning radii, filtering by date, simplifying per zoom level). It runs with docker compose on the always-on laptop-server alongside the other services, and is reached over Tailscale, with no authentication of its own in v1.

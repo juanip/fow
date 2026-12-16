@@ -1,3 +1,0 @@
-# TypeScript de punta a punta + PostGIS, en docker compose
-
-El foco del proyecto es la metodología (desarrollo con agentes de IA, DDD, SDD, feedback loops) y no el stack. Por eso elegimos lo que hace más baratos los ciclos de feedback de los agentes: un solo lenguaje (TypeScript: backend en Node, frontend con MapLibre GL), con un solo type-checker y un solo test runner, y PostgreSQL/PostGIS para las operaciones geoespaciales (unión de radios, filtros por fecha, simplificación por zoom). Corre con docker compose en la notebook-servidor 24/7, junto a los otros servicios, y se accede por Tailscale, sin autenticación propia en la v1.

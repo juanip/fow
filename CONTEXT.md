@@ -1,71 +1,71 @@
 # Fog of War
 
-Mapa mundial personal donde la niebla cubre todo lo que el usuario no exploró y se despeja alrededor de cada lugar por el que pasó.
+A personal world map where the Fog covers everything the user hasn't explored and clears around every place they've been.
 
 ## Language
 
-### Datos de ubicación
+### Location data
 
-**Punto**:
-Una posición geográfica registrada en un momento dado (latitud, longitud, fecha y hora), venga de donde venga.
-_Avoid_: Registro, ubicación, coordenada, sample
+**Point**:
+A geographic position recorded at a given moment (latitude, longitude, date and time), wherever it came from.
+_Avoid_: Record, location, coordinate, sample
 
-**Fuente**:
-El origen de un conjunto de Puntos (por ejemplo, un export de Google Takeout o un export de la Cronología del celular).
-_Avoid_: Proveedor, input
+**Source**:
+Where a set of Points comes from (for example, a Google Takeout export or a phone Timeline export).
+_Avoid_: Provider, input
 
-**Importación**:
-El acto de incorporar los Puntos de una Fuente al Historial del usuario. Es idempotente: importar dos veces lo mismo, o exports que se superponen, no duplica Puntos.
-_Avoid_: Carga, sync, upload
+**Import**:
+The act of bringing a Source's Points into the user's History. It is idempotent: importing the same thing twice, or overlapping exports, never duplicates Points.
+_Avoid_: Upload, load, sync
 
-**Punto repetido**:
-Un Punto que coincide con otro ya existente en el instante (±1 s) y en la posición (a menos de ~20 m), venga de la misma Fuente o de otra. Se guarda uno solo y se registran todas sus Fuentes.
-_Avoid_: Duplicado, colisión
+**Duplicate Point**:
+A Point that matches an existing one in time (±1 s) and position (within ~20 m), whether from the same Source or another. Only one is stored, remembering all of its Sources.
+_Avoid_: Repeated point, collision
 
-**Punto impreciso**:
-Un Punto cuya precisión estimada es peor que el umbral configurado. Se conserva en el Historial, pero no despeja Niebla.
-_Avoid_: Punto malo, outlier
+**Imprecise Point**:
+A Point whose estimated accuracy is worse than the configured threshold. It is kept in the History but clears no Fog.
+_Avoid_: Bad point, outlier, inaccurate point
 
-**Historial**:
-El conjunto completo de Puntos del usuario, con toda su metadata original (fecha, Fuente, etc.), conservado aunque hoy solo se muestre el estado acumulado.
-_Avoid_: Dataset, log, timeline
+**History**:
+The complete set of the user's Points, with all their original metadata (time, Source, etc.), kept even though only the accumulated state is shown today.
+_Avoid_: Timeline, dataset, log
 
-### Exploración
+### Exploration
 
-**Niebla**:
-La capa que oculta las partes del mapa que el usuario no exploró.
-_Avoid_: FOW, fog, máscara
+**Fog**:
+The layer that hides the parts of the map the user hasn't explored.
+_Avoid_: FOW, mask, overlay
 
-**Radio de visión**:
-La distancia alrededor de un Punto que se considera vista por el usuario; aproxima lo que una persona distingue con claridad a lo lejos (unos 100 m).
-_Avoid_: Buffer, radio de despeje
+**Sight Radius**:
+The distance around a Point considered seen by the user; it approximates what a person can make out clearly in the distance (about 100 m).
+_Avoid_: Buffer, clearing radius
 
-**Trayecto**:
-El tramo entre dos Puntos consecutivos del Historial, aproximado por la línea más corta entre ambos sobre el globo (arco de círculo máximo) sin importar cuánto tiempo pasó entre ellos. Despeja Niebla a lo largo de toda su línea, no solo en sus extremos.
-_Avoid_: Segmento, ruta, tramo
+**Leg**:
+The stretch between two consecutive Points in the History, approximated by the shortest line between them on the globe (a great-circle arc) regardless of how much time passed between them. It clears Fog along its whole line, not just at its ends.
+_Avoid_: Segment, route, track
 
-**Velocidad de exploración**:
-El umbral de velocidad (inicialmente 300 km/h) por encima del cual un Trayecto se considera transitado sin prestar atención, como en un vuelo.
-_Avoid_: Velocidad máxima, umbral de vuelo
+**Exploration Speed**:
+The speed threshold (initially 300 km/h) above which a Leg is considered passed through without paying attention, as on a flight.
+_Avoid_: Max speed, flight threshold
 
-**Zona transitada**:
-Lo despejado por Trayectos más rápidos que la Velocidad de exploración (típicamente vuelos): se ve a medias (Niebla al 50%). Si una zona es a la vez explorada y transitada, cuenta como explorada.
-_Avoid_: Zona semi-explorada, zona vista
+**Transit Zone**:
+What is cleared by Legs faster than the Exploration Speed (typically flights): it shows half-cleared (Fog at 50%). An area that is both explored and transited counts as explored.
+_Avoid_: Semi-explored zone, seen zone
 
-**Zona explorada**:
-La unión de los Radios de visión de los Puntos y Trayectos del usuario que no son imprecisos ni más rápidos que la Velocidad de exploración. Cuenta aunque el usuario solo haya pasado por ahí, sin detenerse.
-_Avoid_: Lugar visitado, área despejada, zona conocida
+**Explored Zone**:
+The union of the Sight Radii of the user's Points and Legs that are neither imprecise nor faster than the Exploration Speed. It counts even if the user only passed through without stopping.
+_Avoid_: Visited place, cleared area, known zone
 
-**Tamaño mínimo visible**:
-El tamaño en pantalla por debajo del cual una Zona explorada no se achica al alejar el mapa, para que una visita breve siga notándose a escala de país o continente. No se usan regiones administrativas: pisar una provincia no la despeja entera.
-_Avoid_: Generalización, nivel de detalle
+**Minimum Visible Size**:
+The on-screen size below which an Explored Zone stops shrinking as the map zooms out, so a brief visit stays noticeable at country or continent scale. No administrative regions are used: setting foot in a province doesn't clear all of it.
+_Avoid_: Generalization, level of detail
 
-### Visualización
+### Display
 
-**Estilo de mapa**:
-Una de las apariencias intercambiables del mapa base y la Niebla (calles, estilo juego, satélite).
-_Avoid_: Tema, skin, vista
+**Map Style**:
+One of the interchangeable looks of the base map and the Fog (streets, game-like, satellite).
+_Avoid_: Theme, skin, view
 
-**Niebla a una fecha**:
-La Niebla calculada solo con los Puntos registrados hasta una fecha dada; el estado actual es la Niebla a la fecha de hoy.
-_Avoid_: Snapshot, histórico
+**Fog as of Date**:
+The Fog computed only from Points recorded up to a given date; the current state is the Fog as of today.
+_Avoid_: Snapshot, historical view
