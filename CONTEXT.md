@@ -27,7 +27,7 @@ A Point that matches an existing one in time (±1 s) and position (within ~20 m)
 _Avoid_: Repeated point, collision
 
 **Imprecise Point**:
-A Point whose estimated accuracy is worse than the configured threshold. It is kept in the History but clears no Fog.
+A Point whose estimated accuracy is worse than the configured threshold. It is kept in the History but clears no Fog and takes no part in Legs. A Point with no estimated accuracy is not one, nor is a Point that came precise at least once, however many Duplicate Points of it came imprecise. An Import's summary counts the Points read that are imprecise as the file gives them.
 _Avoid_: Bad point, outlier, inaccurate point
 
 **History**:

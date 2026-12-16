@@ -1,4 +1,5 @@
 import type pg from "pg";
+import { isImprecise } from "./imprecise-point.ts";
 import { InvalidEntry, type SourcePoint } from "./sources/source-reader.ts";
 
 export interface ImportSummary {
@@ -8,6 +9,8 @@ export interface ImportSummary {
   new: number;
   /** Duplicate Points: already in the History, or earlier in the same file. */
   duplicates: number;
+  /** Points read with the accuracy of an Imprecise Point, whether they turned out new or duplicates. */
+  imprecise: number;
   /** Invalid Entries: entries of the file the Source Reader couldn't understand, skipped. */
   invalid: number;
 }
@@ -31,7 +34,7 @@ export async function addToHistory(
   entries: AsyncIterable<SourcePoint | InvalidEntry>,
 ): Promise<ImportSummary> {
   await client.query("SELECT pg_advisory_xact_lock($1)", [IMPORT_LOCK]);
-  const summary: ImportSummary = { read: 0, new: 0, duplicates: 0, invalid: 0 };
+  const summary: ImportSummary = { read: 0, new: 0, duplicates: 0, imprecise: 0, invalid: 0 };
   let batch: SourcePoint[] = [];
   const flush = async () => {
     for (const layer of layersOf(batch)) {
@@ -47,6 +50,7 @@ export async function addToHistory(
       continue;
     }
     summary.read += 1;
+    if (isImprecise(entry.accuracyMeters)) summary.imprecise += 1;
     batch.push(entry);
     if (batch.length === BATCH_SIZE) await flush();
   }
@@ -81,7 +85,9 @@ async function insertLayer(
 ): Promise<Pick<ImportSummary, "new" | "duplicates">> {
   // The Point of the History each incoming Point repeats, if any: one this Source already brought, so that importing
   // again never moves a Source to another Point, else the nearest in time, then in place. The others get an id and
-  // are added. Every incoming Point records its Source on the Point it ends up as, once per Source.
+  // are added. Every incoming Point records its Source on the Point it ends up as, once per Source. A Point
+  // repeated with a better accuracy remembers it, so that whether it is an Imprecise Point doesn't depend on which of
+  // the two came first.
   const { rows } = await client.query<{ new: number; duplicates: number }>(
     `WITH incoming AS (
        SELECT ST_SetSRID(ST_MakePoint(lon, lat), 4326) AS geom, recorded_at, accuracy_m, metadata
@@ -106,8 +112,14 @@ async function insertLayer(
          FROM matched
         WHERE existing_id IS NULL
      ), new_point AS (
-       INSERT INTO point (id, geom, recorded_at, accuracy_m) OVERRIDING SYSTEM VALUE
-       SELECT id, geom, recorded_at, accuracy_m FROM fresh
+       INSERT INTO point (id, geom, recorded_at, accuracy_m, best_accuracy_m) OVERRIDING SYSTEM VALUE
+       SELECT id, geom, recorded_at, accuracy_m, coalesce(accuracy_m, 0) FROM fresh
+     ), improved AS (
+       UPDATE point
+          SET best_accuracy_m = coalesce(matched.accuracy_m, 0)
+         FROM matched
+        WHERE point.id = matched.existing_id
+          AND coalesce(matched.accuracy_m, 0) < point.best_accuracy_m
      ), new_source AS (
        INSERT INTO point_source (point_id, source, metadata)
        SELECT id, $1, metadata FROM fresh

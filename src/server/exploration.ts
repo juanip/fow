@@ -1,11 +1,12 @@
 import type pg from "pg";
+import { IMPRECISE_ACCURACY_METERS } from "./imprecise-point.ts";
 
 /** What a person makes out clearly around them. */
 export const SIGHT_RADIUS_METERS = 100;
 /** A Leg faster than this is passed through without paying attention, as on a flight. */
 const EXPLORATION_SPEED_KMH = 300;
 /** Raise it whenever the same History gives different zones, so that the stored ones are recomputed. */
-const EXPLORATION_VERSION = 2;
+const EXPLORATION_VERSION = 3;
 // Arbitrary key so that concurrent recomputations run one after the other, each seeing the previous one's Points.
 const RECOMPUTE_LOCK = 4_242_002;
 
@@ -29,7 +30,8 @@ export async function recomputeZones(client: pg.ClientBase): Promise<void> {
   await client.query("DELETE FROM zone");
   await client.query("DELETE FROM exploration");
   await client.query("INSERT INTO exploration (version) VALUES ($1)", [EXPLORATION_VERSION]);
-  // Each Point brings the Leg from the Point before it in the History, if any: there is none when both lie in the
+  // Imprecise Points are left out before anything else: they clear nothing, and a Leg joins the Points on either side.
+  // Each other Point brings the Leg from the one before it in the History, if any: there is none when both lie in the
   // same place, or when they lie at opposite ends of the globe, where no single shortest line joins them. A Leg is
   // fast when covering its great-circle distance in the time between its ends takes more than the Exploration Speed;
   // with no time between them it has no speed, and is not fast.
@@ -43,6 +45,7 @@ export async function recomputeZones(client: pg.ClientBase): Promise<void> {
     `WITH consecutive AS (
        SELECT geom, recorded_at, lag(geom) OVER history AS previous, lag(recorded_at) OVER history AS previous_at
          FROM point
+        WHERE best_accuracy_m <= $4
        WINDOW history AS (ORDER BY recorded_at, id)
      ), joined AS (
        SELECT *,
@@ -89,6 +92,6 @@ export async function recomputeZones(client: pg.ClientBase): Promise<void> {
      SELECT computed.kind, ST_Multi(polygon.geom)
        FROM computed, ST_Dump(computed.geom) AS polygon
       WHERE NOT ST_IsEmpty(polygon.geom)`,
-    [SIGHT_RADIUS_METERS, LEG_PIECE_METERS, EXPLORATION_SPEED_KMH],
+    [SIGHT_RADIUS_METERS, LEG_PIECE_METERS, EXPLORATION_SPEED_KMH, IMPRECISE_ACCURACY_METERS],
   );
 }
