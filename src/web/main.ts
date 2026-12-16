@@ -1,6 +1,7 @@
 import * as maplibregl from "maplibre-gl";
 import workerUrl from "maplibre-gl/dist/maplibre-gl-worker.mjs?url";
 import { MAX_LATITUDE, type FogQueryResult } from "./fog.ts";
+import { setUpGazetteerSection } from "./gazetteer.ts";
 import { chosenLanguage, localeFor, type Language } from "./i18n/locale.ts";
 import { textsFor, type Texts } from "./i18n/texts.ts";
 import { setUpImportAction } from "./import-action.ts";
@@ -136,6 +137,8 @@ fetchSettings()
   })
   .catch(console.error);
 
+const gazetteerSection = setUpGazetteerSection(required("#settings .gazetteer"), () => texts);
+
 /** Switches the whole interface, and the map's names, to `chosen`, and keeps the choice on this device. */
 function switchLanguage(chosen: Language): void {
   language = chosen;
@@ -145,6 +148,7 @@ function switchLanguage(chosen: Language): void {
   showImports(importsSection, imports, texts);
   importAction.retell();
   settingSliders.retell();
+  gazetteerSection.retell();
   mapControls.localize(texts);
   // The style takes the names' language from its start; until it is loaded, it can't take another.
   if (map.isStyleLoaded()) showNamesIn(map, chosen);

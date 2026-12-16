@@ -1,3 +1,4 @@
+import type { GazetteerFailure } from "../gazetteer.ts";
 import type { Import, ImportFailure } from "../imports.ts";
 import type { SettingName } from "../settings.ts";
 import type { Locale } from "./locale.ts";
@@ -37,6 +38,18 @@ export interface Messages {
   importsHeading: string;
   importsEmpty: string;
   languageHeading: string;
+
+  gazetteerHeading: string;
+  /** How long ago the Gazetteer was loaded, as of `now`, and how many places it holds. */
+  gazetteerLoaded: (loadedAt: Date, places: number, now: Date) => string;
+  gazetteerNeverLoaded: string;
+  gazetteerRefresh: string;
+  /** While the Gazetteer is loaded again from GeoNames. */
+  gazetteerRefreshing: string;
+  /** The last refresh failed, and the Gazetteer is as it was. */
+  gazetteerFailed: string;
+  /** Asking how the Gazetteer stands, or for a refresh, failed. */
+  gazetteerFailure: (failure: GazetteerFailure) => string;
 
   /** The heading of the Settings that shape the map. */
   explorationHeading: string;
@@ -94,3 +107,22 @@ export const settingValue =
   (locale: Locale) =>
   (name: SettingName, value: number): string =>
     `${value.toLocaleString(locale)}\u00a0${SETTING_UNITS[name]}`;
+
+/** How long ago `then` was, as of `now`, in the largest unit that fits, rounded down: at least this minute. */
+function elapsed(then: Date, now: Date): { value: number; unit: Intl.RelativeTimeFormatUnit } {
+  const minutes = Math.max(0, Math.floor((now.getTime() - then.getTime()) / 60_000));
+  const hours = Math.floor(minutes / 60);
+  const days = Math.floor(hours / 24);
+  if (hours < 1) return { value: -minutes, unit: "minute" };
+  if (days < 1) return { value: -hours, unit: "hour" };
+  if (days < 30) return { value: -days, unit: "day" };
+  if (days < 365) return { value: -Math.floor(days / 30), unit: "month" };
+  return { value: -Math.floor(days / 365), unit: "year" };
+}
+
+/** How long ago `then` was, as of `now`, in `locale`'s words ("hace 3 días", "yesterday"). */
+export const ago = (locale: Locale, then: Date, now: Date): string => {
+  const { value, unit } = elapsed(then, now);
+  // Minus zero minutes is this minute too.
+  return new Intl.RelativeTimeFormat(locale, { numeric: "auto" }).format(value || 0, unit);
+};

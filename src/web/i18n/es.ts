@@ -1,4 +1,4 @@
-import { counter, percent, settingValue, type Catalogue } from "./messages.ts";
+import { ago, counter, percent, settingValue, type Catalogue } from "./messages.ts";
 
 const SOURCES: Record<string, string> = { "android-timeline": "Cronología de Android" };
 
@@ -57,6 +57,21 @@ export const es: Catalogue = {
       importsHeading: "Importaciones",
       importsEmpty: "Todavía no se importó nada.",
       languageHeading: "Idioma",
+
+      gazetteerHeading: "Nomenclátor",
+      gazetteerLoaded: (loadedAt, places, now) =>
+        `Cargado ${ago(locale, loadedAt, now)}, con ${count(places, "lugar", "lugares")}.`,
+      gazetteerNeverLoaded: "Todavía no se cargó.",
+      gazetteerRefresh: "Actualizar",
+      gazetteerRefreshing: "Actualizando el nomenclátor desde GeoNames…",
+      gazetteerFailed: "La última actualización falló: el nomenclátor quedó como estaba.",
+      gazetteerFailure: ({ request, status }) => {
+        if (request === "refresh" && status === 409) return "La aplicación no tiene de dónde cargar el nomenclátor.";
+        const outcome = request === "refresh" ? "no se pudo actualizar" : "no se sabe cómo está el nomenclátor";
+        return status === null
+          ? `El servidor no responde: ${outcome}.`
+          : `Algo falló en el servidor (error ${String(status)}): ${outcome}.`;
+      },
 
       explorationHeading: "Exploración",
       settingNames: {

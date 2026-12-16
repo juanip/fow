@@ -1,4 +1,4 @@
-import { counter, percent, settingValue, type Catalogue } from "./messages.ts";
+import { ago, counter, percent, settingValue, type Catalogue } from "./messages.ts";
 
 const SOURCES: Record<string, string> = { "android-timeline": "Android Timeline" };
 
@@ -57,6 +57,21 @@ export const en: Catalogue = {
       importsHeading: "Imports",
       importsEmpty: "Nothing has been imported yet.",
       languageHeading: "Language",
+
+      gazetteerHeading: "Gazetteer",
+      gazetteerLoaded: (loadedAt, places, now) =>
+        `Loaded ${ago(locale, loadedAt, now)}, with ${count(places, "place", "places")}.`,
+      gazetteerNeverLoaded: "Not loaded yet.",
+      gazetteerRefresh: "Refresh",
+      gazetteerRefreshing: "Refreshing the gazetteer from GeoNames…",
+      gazetteerFailed: "The last refresh failed: the gazetteer is as it was.",
+      gazetteerFailure: ({ request, status }) => {
+        if (request === "refresh" && status === 409) return "The app has nowhere to load the gazetteer from.";
+        const outcome = request === "refresh" ? "it couldn't be refreshed" : "the gazetteer's state is unknown";
+        return status === null
+          ? `The server doesn't answer: ${outcome}.`
+          : `Something failed on the server (error ${String(status)}): ${outcome}.`;
+      },
 
       explorationHeading: "Exploration",
       settingNames: {

@@ -31,6 +31,8 @@ services:
       FOW_EXPLORATION_SPEED_KMH: ${FOW_EXPLORATION_SPEED_KMH:-}
       FOW_ACCURACY_THRESHOLD_METERS: ${FOW_ACCURACY_THRESHOLD_METERS:-}
       FOW_MINIMUM_VISIBLE_SIZE_PX: ${FOW_MINIMUM_VISIBLE_SIZE_PX:-}
+      # Where the Gazetteer is loaded from; empty means download.geonames.org.
+      FOW_GEONAMES_URL: ${FOW_GEONAMES_URL:-}
     ports:
       # Published on every interface, which makes it reachable over Tailscale.
       - "${FOW_PORT:-4747}:3000"

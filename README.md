@@ -8,7 +8,7 @@ A personal fog-of-war world map: the Fog covers everything you haven't explored 
 docker compose up -d --build
 ```
 
-The map is served on port 4747 of every interface (`http://<tailscale-name>:4747` from any device on the tailnet). The database lives in the `db-data` Docker volume and survives restarts. Copy `.env.example` to `.env` to change the port or the database password. The Settings (Sight Radius, Exploration Speed, accuracy threshold and Minimum Visible Size) are tuned in the app's Settings panel and kept in the database; changing one recomputes the map from the History, with nothing to import again. `.env` can give their initial values, used only while none are stored.
+The map is served on port 4747 of every interface (`http://<tailscale-name>:4747` from any device on the tailnet). The database lives in the `db-data` Docker volume and survives restarts. Copy `.env.example` to `.env` to change the port or the database password. The Settings (Sight Radius, Exploration Speed, accuracy threshold and Minimum Visible Size) are tuned in the app's Settings panel and kept in the database; changing one recomputes the map from the History, with nothing to import again. `.env` can give their initial values, used only while none are stored. On its first start the app loads its Gazetteer, the named places it knows offline, from GeoNames (download.geonames.org, about 220 MB downloaded and filtered as it arrives) in the background; the Settings panel shows how old it is and refreshes it on request. No Point is ever sent anywhere to name it.
 
 ## Develop
 

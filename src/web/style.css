@@ -460,6 +460,46 @@ button {
   font: inherit;
 }
 
+.gazetteer {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.gazetteer output.status[data-state="busy"] {
+  font-style: italic;
+  cursor: progress;
+}
+
+.gazetteer output.status[data-state="error"] {
+  color: var(--error-ink);
+}
+
+.gazetteer .refresh {
+  min-width: var(--touch);
+  min-height: var(--touch);
+  padding: 0 16px;
+  border: var(--panel-border);
+  border-radius: var(--panel-radius);
+  background: var(--accent);
+  color: var(--accent-ink);
+  box-shadow: var(--panel-shadow);
+  font: inherit;
+  font-style: italic;
+  cursor: pointer;
+}
+
+.gazetteer .refresh:disabled {
+  opacity: 0.55;
+  cursor: progress;
+}
+
+.gazetteer .refresh:focus-visible {
+  outline: 2px solid var(--ornament);
+  outline-offset: 2px;
+}
+
 .imports .empty {
   color: var(--panel-muted);
   font-style: italic;

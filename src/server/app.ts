@@ -4,6 +4,7 @@ import pg from "pg";
 import { Readable } from "node:stream";
 import { lockExploration, recomputeOutdatedZones, updateZones } from "./exploration.ts";
 import { queryFog, type Rectangle } from "./fog-query.ts";
+import { openGazetteer, type GazetteerStatus } from "./gazetteer.ts";
 import { addToHistory } from "./history.ts";
 import { listImports, recordImport } from "./imports.ts";
 import { migrate } from "./migrate.ts";
@@ -37,26 +38,46 @@ export interface AppOptions {
   databaseUrl: string;
   /** The Settings used while the user has chosen none (the environment's); when absent, the initial values. */
   settings?: Settings;
+  /**
+   * Where the Gazetteer is loaded from: a URL, ending in `/`, of a directory with GeoNames' `cities500.zip` and
+   * `alternateNamesV2.zip` (https://download.geonames.org/export/dump/ in production). When absent, it is never loaded.
+   */
+  geoNames?: URL;
   /** Directory with the built frontend; when absent, only the API is served. */
   webRoot?: string;
   logger?: boolean;
 }
 
+const rectangleProperties = {
+  west: { type: "number", minimum: -180, maximum: 180 },
+  south: { type: "number", minimum: -90, maximum: 90 },
+  east: { type: "number", minimum: -180, maximum: 180 },
+  north: { type: "number", minimum: -90, maximum: 90 },
+} as const;
+
 const fogQuerySchema = {
   querystring: {
     type: "object",
     required: ["west", "south", "east", "north", "zoom"],
-    properties: {
-      west: { type: "number", minimum: -180, maximum: 180 },
-      south: { type: "number", minimum: -90, maximum: 90 },
-      east: { type: "number", minimum: -180, maximum: 180 },
-      north: { type: "number", minimum: -90, maximum: 90 },
-      zoom: { type: "number", minimum: 0, maximum: 24 },
-    },
+    properties: { ...rectangleProperties, zoom: { type: "number", minimum: 0, maximum: 24 } },
   },
 } as const;
 
 type FogQueryString = Rectangle & { zoom: number };
+
+const placesSchema = {
+  querystring: { type: "object", required: ["west", "south", "east", "north"], properties: rectangleProperties },
+} as const;
+
+/** The most places listed at once. */
+const MAX_PLACES_LISTED = 1_000;
+
+/** Rectangles crossing the antimeridian are not supported: the client splits or clamps them. */
+const isRectangle = (rectangle: Rectangle) => rectangle.west < rectangle.east && rectangle.south < rectangle.north;
+const NOT_A_RECTANGLE = { error: "The rectangle needs west < east and south < north" };
+
+/** The Gazetteer's status as the API reports it. */
+const gazetteerReport = (status: GazetteerStatus) => ({ ...status, loadedAt: status.loadedAt?.toISOString() ?? null });
 
 /** The fow HTTP API, connected to its database with migrations applied. */
 export async function buildApp(options: AppOptions): Promise<App> {
@@ -83,15 +104,18 @@ export async function buildApp(options: AppOptions): Promise<App> {
   });
 
   const app = Fastify({ logger: options.logger ?? false });
+  const gazetteer = openGazetteer(pool, options.geoNames, (error) => {
+    app.log.error(error, "Loading the Gazetteer failed");
+  });
   app.addHook("onClose", async () => {
+    await gazetteer.close();
     await pool.end();
   });
 
   app.get<{ Querystring: FogQueryString }>("/api/fog", { schema: fogQuerySchema }, async (request, reply) => {
     const { zoom, ...rectangle } = request.query;
-    // Rectangles crossing the antimeridian are not supported: the client splits or clamps them.
-    if (rectangle.west >= rectangle.east || rectangle.south >= rectangle.north) {
-      return reply.code(400).send({ error: "The rectangle needs west < east and south < north" });
+    if (!isRectangle(rectangle)) {
+      return reply.code(400).send(NOT_A_RECTANGLE);
     }
     const fog = await queryFog(pool, settings, rectangle, zoom);
     return reply.type("application/geo+json").send(fog);
@@ -139,9 +163,30 @@ export async function buildApp(options: AppOptions): Promise<App> {
     return settings;
   });
 
+  app.get("/api/gazetteer", async () => gazetteerReport(await gazetteer.status()));
+
+  // Answers at once: the client asks again until the refresh is over.
+  app.post("/api/gazetteer/refresh", async (_request, reply) => {
+    if (!gazetteer.refresh()) {
+      return reply.code(409).send({ error: "The app has nowhere to load the Gazetteer from" });
+    }
+    return reply.code(202).send(gazetteerReport(await gazetteer.status()));
+  });
+
+  app.get<{ Querystring: Rectangle }>("/api/gazetteer/places", { schema: placesSchema }, async (request, reply) => {
+    if (!isRectangle(request.query)) {
+      return reply.code(400).send(NOT_A_RECTANGLE);
+    }
+    const places = await gazetteer.placesIn(request.query, MAX_PLACES_LISTED);
+    return reply.type("application/geo+json").send(places);
+  });
+
   if (options.webRoot) {
     await app.register(fastifyStatic, { root: options.webRoot });
   }
+
+  // The first start loads the Gazetteer by itself, in the background: the map doesn't wait for it.
+  if ((await gazetteer.status()).loadedAt === null) gazetteer.refresh();
 
   return app;
 }

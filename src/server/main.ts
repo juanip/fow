@@ -7,10 +7,14 @@ if (!databaseUrl) {
   throw new Error("DATABASE_URL is not set");
 }
 const port = Number(process.env.PORT ?? 3000);
+/** Where GeoNames' dump is read from, to load the Gazetteer. */
+const geoNames = new URL(process.env.FOW_GEONAMES_URL?.trim() || "https://download.geonames.org/export/dump/");
+if (!geoNames.pathname.endsWith("/")) geoNames.pathname += "/";
 
 const app = await buildApp({
   databaseUrl,
   settings: settingsFromEnv(process.env),
+  geoNames,
   webRoot: fileURLToPath(new URL("../../dist/web/", import.meta.url)),
   logger: true,
 });
