@@ -11,6 +11,10 @@ A personal fog-of-war world map: the Fog covers everything the user hasn't explo
 
 Real location data never reaches the repo or GitHub: no exports, no database dumps, no excerpts or "anonymized" samples. Tests and fixtures use synthetic data only. See ADR 0003.
 
+## Finishing a feature
+
+A feature is done once the running app shows it, so the user can try it right away. After `npm run check` passes, rebuild and restart the app with `docker compose up -d --build app`, and confirm the new container serves the change (port 4747 answers, and the changed API responds). The compose database holds the user's real History: check against it read-only, and leave Imports to the user.
+
 ## Agent skills
 
 ### Issue tracker
