@@ -1,6 +1,7 @@
 import type pg from "pg";
 
-const SIGHT_RADIUS_METERS = 100;
+/** What a person makes out clearly around them. */
+export const SIGHT_RADIUS_METERS = 100;
 // Arbitrary key so that concurrent recomputations run one after the other, each seeing the previous one's Points.
 const RECOMPUTE_LOCK = 4_242_002;
 

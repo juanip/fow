@@ -1,0 +1,42 @@
+import { expect } from "vitest";
+import type { App } from "../../src/server/app.ts";
+import type { FogQueryResult, Rectangle } from "../../src/server/fog-query.ts";
+
+/** Imports a `Timeline.json` exported from Android. */
+export function importTimeline(app: App, contents: string) {
+  return app.inject({
+    method: "POST",
+    url: "/api/imports?source=android-timeline",
+    headers: { "content-type": "application/octet-stream" },
+    payload: contents,
+  });
+}
+
+/** Runs the Fog Query for a rectangle and a zoom level. */
+export async function queryFog(app: App, rectangle: Rectangle, zoom: number): Promise<FogQueryResult> {
+  const response = await app.inject({
+    method: "GET",
+    url: "/api/fog",
+    query: {
+      west: String(rectangle.west),
+      south: String(rectangle.south),
+      east: String(rectangle.east),
+      north: String(rectangle.north),
+      zoom: String(zoom),
+    },
+  });
+  expect(response.statusCode).toBe(200);
+  return response.json<FogQueryResult>();
+}
+
+/** Whether the spot shows as explored on the map at the zoom level (street level unless told otherwise). */
+export async function isExplored(app: App, lat: number, lon: number, zoom = 18): Promise<boolean> {
+  // A rectangle about 1 m across: the Fog Query returns a zone for it only if the spot is cleared.
+  const half = 0.000005;
+  const fog = await queryFog(
+    app,
+    { west: Math.max(lon - half, -180), south: lat - half, east: Math.min(lon + half, 180), north: lat + half },
+    zoom,
+  );
+  return fog.features.some((feature) => feature.properties.zone === "explored");
+}

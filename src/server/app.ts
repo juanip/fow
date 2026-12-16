@@ -58,13 +58,12 @@ export async function buildApp(options: AppOptions): Promise<App> {
   });
 
   app.get<{ Querystring: FogQueryString }>("/api/fog", { schema: fogQuerySchema }, async (request, reply) => {
-    // The zoom is part of the contract but unused until the Minimum Visible Size and simplification arrive.
     const { zoom, ...rectangle } = request.query;
     // Rectangles crossing the antimeridian are not supported: the client splits or clamps them.
     if (rectangle.west >= rectangle.east || rectangle.south >= rectangle.north) {
       return reply.code(400).send({ error: "The rectangle needs west < east and south < north" });
     }
-    const fog = await queryFog(pool, rectangle);
+    const fog = await queryFog(pool, rectangle, zoom);
     return reply.type("application/geo+json").send(fog);
   });
 
