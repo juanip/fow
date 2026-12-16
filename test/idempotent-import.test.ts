@@ -103,8 +103,8 @@ describe("List of Imports", () => {
     const imports = await listImports(app);
 
     expect(imports).toMatchObject([
-      { source: "android-timeline", read: 2, new: 1, duplicates: 1 },
-      { source: "android-timeline", read: 2, new: 2, duplicates: 0 },
+      { source: "android-timeline", read: 2, new: 1, duplicates: 1, invalid: 0 },
+      { source: "android-timeline", read: 2, new: 2, duplicates: 0, invalid: 0 },
     ]);
     for (const { importedAt } of imports) {
       expect(Date.parse(importedAt)).toBeGreaterThanOrEqual(startedAt - 1000);

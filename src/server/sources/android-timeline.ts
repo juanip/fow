@@ -1,51 +1,123 @@
-import { type SourcePoint, type SourceReader, UnrecognizedFormatError } from "./source-reader.ts";
+import { JsonObjectSyntaxError, readJsonObject } from "./json-object-stream.ts";
+import { InvalidEntry, type SourcePoint, type SourceReader, UnrecognizedFormatError } from "./source-reader.ts";
 
-/** The `Timeline.json` exported by the on-device Timeline on Android. For now, only its recorded paths are read. */
+type Entry = SourcePoint | InvalidEntry;
+
+/**
+ * The `Timeline.json` exported by the on-device Timeline on Android: its recorded paths, its visits and its raw
+ * position signals. Activities, and raw signals other than positions, are not read yet.
+ */
 export const androidTimeline: SourceReader = {
   source: "android-timeline",
 
   async *read(contents) {
-    for (const segment of semanticSegmentsOf(await parse(contents))) {
-      if (!isObject(segment) || !Array.isArray(segment.timelinePath)) continue;
-      const { timelinePath, ...rest } = segment;
-      for (const entry of timelinePath as unknown[]) {
-        const point = pointFrom(entry, rest);
-        if (point) yield point;
+    let hasSegments = false;
+    try {
+      for await (const event of readJsonObject(contents, ["semanticSegments", "rawSignals"])) {
+        if (event.kind === "property") {
+          if (event.key === "semanticSegments") hasSegments = event.isArray;
+          continue;
+        }
+        if (event.kind === "malformed-element") yield new InvalidEntry(`An entry of ${event.key} isn't valid JSON`);
+        else if (event.key === "semanticSegments") yield* fromSegment(event.value);
+        else yield* fromRawSignal(event.value);
       }
+    } catch (error) {
+      if (!(error instanceof JsonObjectSyntaxError)) throw error;
+      throw new UnrecognizedFormatError(`This is not a Timeline.json: ${error.message}`);
+    }
+    if (!hasSegments) {
+      throw new UnrecognizedFormatError("This is not a Timeline.json exported from Android: it has no semanticSegments");
     }
   },
 };
 
-async function parse(contents: AsyncIterable<Uint8Array>): Promise<unknown> {
-  const chunks: Uint8Array[] = [];
-  for await (const chunk of contents) chunks.push(chunk);
-  try {
-    return JSON.parse(Buffer.concat(chunks).toString("utf8"));
-  } catch (error) {
-    if (!(error instanceof SyntaxError)) throw error;
-    throw new UnrecognizedFormatError("This is not a Timeline.json: the file is not valid JSON");
+/** Semantic segments the Source Reader understands but doesn't take Points from. */
+const UNREAD_SEGMENTS = ["activity", "timelineMemory"];
+
+function* fromSegment(segment: unknown): Generator<Entry> {
+  if (!isObject(segment)) {
+    yield new InvalidEntry("A semantic segment isn't an object");
+    return;
+  }
+  const { timelinePath, ...rest } = segment;
+  if (timelinePath !== undefined) yield* fromPath(timelinePath, rest);
+  if (rest.visit !== undefined) yield* fromVisit(rest);
+  if (timelinePath === undefined && rest.visit === undefined && !UNREAD_SEGMENTS.some((kind) => kind in rest)) {
+    yield new InvalidEntry("A semantic segment has no timelinePath or visit, nor any other known kind");
   }
 }
 
-function semanticSegmentsOf(file: unknown): unknown[] {
-  if (!isObject(file) || !Array.isArray(file.semanticSegments)) {
-    throw new UnrecognizedFormatError("This is not a Timeline.json exported from Android: it has no semanticSegments");
+function* fromPath(path: unknown, segment: Record<string, unknown>): Generator<Entry> {
+  if (!Array.isArray(path)) {
+    yield new InvalidEntry("A timelinePath isn't a list");
+    return;
   }
-  return file.semanticSegments as unknown[];
+  for (const entry of path as unknown[]) {
+    const place = isObject(entry) ? whereAndWhen(entry.point, entry.time) : null;
+    if (!place) yield new InvalidEntry("An entry of a timelinePath has no valid point and time");
+    else yield { ...place, accuracyMeters: null, metadata: { dataType: "timelinePath", segment, entry } };
+  }
+}
+
+/** A visit brings a Point at the place when it started and, if later, another when it ended. */
+function* fromVisit(segment: Record<string, unknown>): Generator<Entry> {
+  const { visit } = segment;
+  const location = isObject(visit) && isObject(visit.topCandidate) ? visit.topCandidate.placeLocation : undefined;
+  const latLng = isObject(location) ? location.latLng : undefined;
+  const start = whereAndWhen(latLng, segment.startTime);
+  const end = whereAndWhen(latLng, segment.endTime);
+  if (!start || !end) {
+    yield new InvalidEntry("A visit has no valid place location, startTime and endTime");
+    return;
+  }
+  yield { ...start, accuracyMeters: null, metadata: { dataType: "visit", recordedAs: "startTime", segment } };
+  if (end.recordedAt.getTime() !== start.recordedAt.getTime()) {
+    yield { ...end, accuracyMeters: null, metadata: { dataType: "visit", recordedAs: "endTime", segment } };
+  }
+}
+
+/** Raw signals the Source Reader understands but doesn't take Points from. */
+const UNREAD_RAW_SIGNALS = ["activityRecord", "wifiScan"];
+
+function* fromRawSignal(signal: unknown): Generator<Entry> {
+  if (!isObject(signal)) {
+    yield new InvalidEntry("A raw signal isn't an object");
+    return;
+  }
+  const { position } = signal;
+  if (position === undefined) {
+    if (!UNREAD_RAW_SIGNALS.some((kind) => kind in signal)) yield new InvalidEntry("A raw signal of an unknown kind");
+    return;
+  }
+  const place = isObject(position) ? whereAndWhen(position.LatLng ?? position.latLng, position.timestamp) : null;
+  const accuracyMeters = isObject(position) ? accuracyOf(position.accuracyMeters) : undefined;
+  if (!place || accuracyMeters === undefined) {
+    yield new InvalidEntry("A raw position signal has no valid LatLng, timestamp and accuracy");
+    return;
+  }
+  yield { ...place, accuracyMeters, metadata: { dataType: "position", signal } };
+}
+
+/** The accuracy reported, null when none was, or undefined when what was reported isn't an accuracy. */
+function accuracyOf(reported: unknown): number | null | undefined {
+  if (reported === undefined || reported === null) return null;
+  return typeof reported === "number" && Number.isFinite(reported) && reported >= 0 ? reported : undefined;
 }
 
 // "-34.6037°, -58.3816°": latitude, then longitude.
 const COORDINATES = /^\s*(-?\d+(?:\.\d+)?)°?\s*,\s*(-?\d+(?:\.\d+)?)°?\s*$/;
 
-function pointFrom(entry: unknown, segment: Record<string, unknown>): SourcePoint | null {
-  if (!isObject(entry) || typeof entry.point !== "string" || typeof entry.time !== "string") return null;
-  const match = COORDINATES.exec(entry.point);
+/** Where and when, from coordinates as Android writes them and an ISO 8601 time; null if either is not valid. */
+function whereAndWhen(latLng: unknown, time: unknown): Pick<SourcePoint, "lat" | "lon" | "recordedAt"> | null {
+  if (typeof latLng !== "string" || typeof time !== "string") return null;
+  const match = COORDINATES.exec(latLng);
   if (!match) return null;
   const lat = Number(match[1]);
   const lon = Number(match[2]);
-  const recordedAt = new Date(entry.time);
+  const recordedAt = new Date(time);
   if (Math.abs(lat) > 90 || Math.abs(lon) > 180 || Number.isNaN(recordedAt.getTime())) return null;
-  return { lat, lon, recordedAt, accuracyMeters: null, metadata: { dataType: "timelinePath", segment, entry } };
+  return { lat, lon, recordedAt };
 }
 
 function isObject(value: unknown): value is Record<string, unknown> {

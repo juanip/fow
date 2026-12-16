@@ -1,5 +1,5 @@
 import type pg from "pg";
-import type { SourcePoint } from "./sources/source-reader.ts";
+import { InvalidEntry, type SourcePoint } from "./sources/source-reader.ts";
 
 export interface ImportSummary {
   /** Points the Source Reader found in the file. */
@@ -8,6 +8,8 @@ export interface ImportSummary {
   new: number;
   /** Duplicate Points: already in the History, or earlier in the same file. */
   duplicates: number;
+  /** Invalid Entries: entries of the file the Source Reader couldn't understand, skipped. */
+  invalid: number;
 }
 
 /** A Duplicate Point lies within this distance of the Point it repeats... */
@@ -19,16 +21,17 @@ const BATCH_SIZE = 5_000;
 const IMPORT_LOCK = 4_242_003;
 
 /**
- * Adds the Points of a Source to the History. A Duplicate Point is not added again: the Point it repeats remembers
- * this Source too. Run it inside a transaction, so that a failure adds nothing.
+ * Adds the Points of a Source to the History, counting the Invalid Entries skipped. A Duplicate Point is not
+ * added again: the Point it repeats remembers this Source too. Run it inside a transaction, so that a failure adds
+ * nothing.
  */
 export async function addToHistory(
   client: pg.ClientBase,
   source: string,
-  points: AsyncIterable<SourcePoint>,
+  entries: AsyncIterable<SourcePoint | InvalidEntry>,
 ): Promise<ImportSummary> {
   await client.query("SELECT pg_advisory_xact_lock($1)", [IMPORT_LOCK]);
-  const summary: ImportSummary = { read: 0, new: 0, duplicates: 0 };
+  const summary: ImportSummary = { read: 0, new: 0, duplicates: 0, invalid: 0 };
   let batch: SourcePoint[] = [];
   const flush = async () => {
     for (const layer of layersOf(batch)) {
@@ -38,9 +41,13 @@ export async function addToHistory(
     }
     batch = [];
   };
-  for await (const point of points) {
+  for await (const entry of entries) {
+    if (entry instanceof InvalidEntry) {
+      summary.invalid += 1;
+      continue;
+    }
     summary.read += 1;
-    batch.push(point);
+    batch.push(entry);
     if (batch.length === BATCH_SIZE) await flush();
   }
   if (batch.length > 0) await flush();
@@ -71,7 +78,7 @@ async function insertLayer(
   client: pg.ClientBase,
   source: string,
   layer: SourcePoint[],
-): Promise<Omit<ImportSummary, "read">> {
+): Promise<Pick<ImportSummary, "new" | "duplicates">> {
   // The Point of the History each incoming Point repeats, if any: one this Source already brought, so that importing
   // again never moves a Source to another Point, else the nearest in time, then in place. The others get an id and
   // are added. Every incoming Point records its Source on the Point it ends up as, once per Source.

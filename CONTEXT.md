@@ -18,6 +18,10 @@ _Avoid_: Provider, input
 The act of bringing a Source's Points into the user's History. It is idempotent: importing the same thing twice, or overlapping exports, never duplicates Points.
 _Avoid_: Upload, load, sync
 
+**Invalid Entry**:
+An entry of a Source's file that can't be understood (malformed, or of an unknown kind). It is skipped and counted in the Import's summary, without aborting the Import.
+_Avoid_: Bad record, error, broken point
+
 **Duplicate Point**:
 A Point that matches an existing one in time (±1 s) and position (within ~20 m), whether from the same Source or another. Only one is stored, remembering all of its Sources.
 _Avoid_: Repeated point, collision

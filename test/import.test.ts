@@ -5,7 +5,7 @@ import { readHistory } from "../src/server/history.ts";
 import { importTimeline, isExplored } from "./support/api.ts";
 import { freshDatabase } from "./support/fresh-database.ts";
 import { metersAway, spot } from "./support/spot.ts";
-import { timelineJson } from "./support/timeline-builder.ts";
+import { positionSignal, timeline, timelineJson, visitSegment } from "./support/timeline-builder.ts";
 
 let databaseUrl: string;
 let app: App;
@@ -59,7 +59,38 @@ describe("Import", () => {
       ),
     );
 
-    expect(response.json()).toMatchObject({ source: "android-timeline", read: 3, new: 3, duplicates: 0 });
+    expect(response.json()).toMatchObject({ source: "android-timeline", read: 3, new: 3, duplicates: 0, invalid: 0 });
+  });
+
+  it("clears the Fog around visits and raw position signals", async () => {
+    const [stayLat, stayLon] = north(2000);
+    const [fixLat, fixLon] = east(2000);
+
+    await importTimeline(
+      app,
+      timeline({
+        semanticSegments: [
+          visitSegment({ lat: stayLat, lon: stayLon, startTime: spot.time, endTime: "2024-05-01T11:00:00.000-03:00" }),
+        ],
+        rawSignals: [positionSignal({ lat: fixLat, lon: fixLon, time: "2024-05-01T12:00:00.000-03:00", accuracyMeters: 10 })],
+      }),
+    );
+
+    expect(await isExplored(app, stayLat, stayLon)).toBe(true);
+    expect(await isExplored(app, fixLat, fixLon)).toBe(true);
+  });
+
+  it("skips the entries it doesn't understand and reports them in the summary", async () => {
+    const file = timeline({
+      semanticSegments: [{ startTime: spot.time, timelinePath: [{ point: "nowhere", time: spot.time }, { time: spot.time }] }],
+      rawSignals: [positionSignal(spot), { position: "broken" }],
+    });
+
+    const response = await importTimeline(app, file);
+
+    expect(response.statusCode).toBe(201);
+    expect(response.json()).toMatchObject({ read: 1, new: 1, duplicates: 0, invalid: 3 });
+    expect(await isExplored(app, spot.lat, spot.lon)).toBe(true);
   });
 
   it("keeps each Point in the History with its Source and its original metadata", async () => {
@@ -94,6 +125,8 @@ describe("Import", () => {
   it.each([
     ["isn't JSON", "a photo of my cat"],
     ["is some other JSON", JSON.stringify({ locations: [] })],
+    ["is cut short", timelineJson([spot]).slice(0, -30)],
+    ["has Points but no semanticSegments", JSON.stringify({ rawSignals: [positionSignal(spot)] })],
   ])("rejects a file that %s with a clear error, leaving the History untouched", async (_case, contents) => {
     const response = await importTimeline(app, contents);
 

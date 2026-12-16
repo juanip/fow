@@ -15,8 +15,22 @@ export interface SourcePoint {
 export interface SourceReader {
   /** Identifies the Source in the History and in the API. */
   source: string;
-  /** Throws `UnrecognizedFormatError` if the contents aren't a file of this Source. */
-  read(contents: AsyncIterable<Uint8Array>): AsyncIterable<SourcePoint>;
+  /**
+   * Reads the contents as they arrive, never holding them whole. Yields an `InvalidEntry` for each entry of the file
+   * it can't understand, and goes on. Throws `UnrecognizedFormatError` if the contents aren't a file of this Source,
+   * possibly after yielding some Points.
+   */
+  read(contents: AsyncIterable<Uint8Array>): AsyncIterable<SourcePoint | InvalidEntry>;
+}
+
+/** An entry of a Source's file that its Source Reader can't understand: skipped and counted, never stored. */
+export class InvalidEntry {
+  /** Why it was skipped, for whoever debugs the Source Reader. */
+  readonly reason: string;
+
+  constructor(reason: string) {
+    this.reason = reason;
+  }
 }
 
 export class UnrecognizedFormatError extends Error {}

@@ -17,10 +17,10 @@ afterEach(async () => {
   await pool.end();
 });
 
-/** Brings the database to where it was before Points remembered their Sources. */
-async function applyUpTo0002(): Promise<void> {
+/** Brings the database to where it was after applying the given migrations only. */
+async function applyOnly(...names: string[]): Promise<void> {
   await pool.query("CREATE TABLE schema_migration (name text PRIMARY KEY, applied_at timestamptz NOT NULL DEFAULT now())");
-  for (const name of ["0001_zones.sql", "0002_points.sql"]) {
+  for (const name of names) {
     await pool.query(await readFile(new URL(`../migrations/${name}`, import.meta.url), "utf8"));
     await pool.query("INSERT INTO schema_migration (name) VALUES ($1)", [name]);
   }
@@ -28,7 +28,8 @@ async function applyUpTo0002(): Promise<void> {
 
 describe("Migrations", () => {
   it("keep the Points imported before Duplicate Points existed, each with its Source and metadata", async () => {
-    await applyUpTo0002();
+    // Before Points remembered their Sources.
+    await applyOnly("0001_zones.sql", "0002_points.sql");
     const metadata = { dataType: "timelinePath", entry: { point: "-34.6037°, -58.3816°", time: spot.time } };
     await pool.query(
       `INSERT INTO point (geom, recorded_at, accuracy_m, source, metadata)
@@ -53,5 +54,18 @@ describe("Migrations", () => {
     } finally {
       client.release();
     }
+  });
+
+  it("leave unknown how many Invalid Entries the Imports done before they were counted skipped", async () => {
+    await applyOnly("0001_zones.sql", "0002_points.sql", "0003_sources_and_imports.sql");
+    await pool.query(
+      "INSERT INTO import (source, points_read, points_new, points_duplicate) VALUES ('android-timeline', 3, 2, 1)",
+    );
+
+    await migrate(pool);
+
+    expect(await listImports(pool)).toMatchObject([
+      { source: "android-timeline", read: 3, new: 2, duplicates: 1, invalid: null },
+    ]);
   });
 });

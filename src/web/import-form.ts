@@ -22,7 +22,7 @@ export function setUpImportForm(form: HTMLFormElement, onImported: () => void): 
     void sendImport(file)
       .then((summary) => {
         show(
-          `Points read: ${String(summary.read)}. New: ${String(summary.new)}. Already in the History: ${String(summary.duplicates)}.`,
+          `Points read: ${String(summary.read)}. New: ${String(summary.new)}. Already in the History: ${String(summary.duplicates)}. Invalid Entries skipped: ${String(summary.invalid ?? 0)}.`,
           "done",
         );
         form.reset();

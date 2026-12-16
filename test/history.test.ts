@@ -50,8 +50,8 @@ describe("History", () => {
     // The same Source again adds nothing to the Point.
     await withinTransaction(client, () => addToHistory(client, "another-source", pointsOf(fromElsewhere)));
 
-    expect(first).toEqual({ read: 1, new: 1, duplicates: 0 });
-    expect(second).toEqual({ read: 1, new: 0, duplicates: 1 });
+    expect(first).toEqual({ read: 1, new: 1, duplicates: 0, invalid: 0 });
+    expect(second).toEqual({ read: 1, new: 0, duplicates: 1, invalid: 0 });
     expect(await readHistory(client)).toEqual([
       {
         lat: spot.lat,
