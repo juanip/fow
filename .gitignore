@@ -1,0 +1,17 @@
+# Datos reales de ubicación: NUNCA al repo (ADR 0003)
+data/
+Timeline*.json
+Records*.json
+Takeout/
+takeout-*.zip
+*.zip
+pgdata/
+*.sql.gz
+
+# Entorno y dependencias
+.env
+.env.*
+!.env.example
+node_modules/
+dist/
+coverage/
