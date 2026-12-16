@@ -1,6 +1,7 @@
 import * as maplibregl from "maplibre-gl";
 import workerUrl from "maplibre-gl/dist/maplibre-gl-worker.mjs?url";
 import { fogFrom, MAX_LATITUDE, type FogQueryResult } from "./fog.ts";
+import { setUpImportForm } from "./import-form.ts";
 
 const FOG_COLOR = "#14171f";
 // Fully opaque: nothing of the base map shows outside the Explored Zone.
@@ -63,3 +64,7 @@ async function refreshFog(): Promise<void> {
 
 map.on("load", () => void refreshFog());
 map.on("moveend", () => void refreshFog());
+
+const importForm = document.querySelector<HTMLFormElement>("#import");
+if (!importForm) throw new Error("The Import form is missing");
+setUpImportForm(importForm, () => void refreshFog());

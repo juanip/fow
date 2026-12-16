@@ -9,6 +9,12 @@
   </head>
   <body>
     <div id="map"></div>
+    <form id="import">
+      <label for="import-file">Import a Timeline.json</label>
+      <input id="import-file" name="file" type="file" required />
+      <button type="submit">Import</button>
+      <output for="import-file"></output>
+    </form>
     <script type="module" src="./main.ts"></script>
   </body>
 </html>

@@ -1,5 +1,6 @@
 import { readdir, readFile } from "node:fs/promises";
 import type pg from "pg";
+import { withinTransaction } from "./transaction.ts";
 
 const MIGRATIONS_DIR = new URL("../../migrations/", import.meta.url);
 // Arbitrary key so that concurrent starts (e.g. parallel test files) apply migrations once.
@@ -19,15 +20,10 @@ export async function migrate(pool: pg.Pool): Promise<void> {
 
     for (const file of files.filter((name) => !appliedNames.has(name))) {
       const sql = await readFile(new URL(file, MIGRATIONS_DIR), "utf8");
-      await client.query("BEGIN");
-      try {
+      await withinTransaction(client, async () => {
         await client.query(sql);
         await client.query("INSERT INTO schema_migration (name) VALUES ($1)", [file]);
-        await client.query("COMMIT");
-      } catch (error) {
-        await client.query("ROLLBACK");
-        throw error;
-      }
+      });
     }
   } finally {
     await client.query("SELECT pg_advisory_unlock($1)", [MIGRATION_LOCK]);

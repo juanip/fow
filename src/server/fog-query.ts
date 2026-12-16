@@ -1,3 +1,4 @@
+import type { MultiPolygon, Polygon } from "geojson";
 import type pg from "pg";
 
 export type ZoneKind = "explored" | "transit";
@@ -13,7 +14,7 @@ export interface Rectangle {
 export interface ZoneFeature {
   type: "Feature";
   properties: { zone: ZoneKind };
-  geometry: unknown;
+  geometry: Polygon | MultiPolygon;
 }
 
 export interface FogQueryResult {
@@ -23,11 +24,14 @@ export interface FogQueryResult {
 
 /** The Explored Zone and the Transit Zone, clipped to the rectangle. */
 export async function queryFog(pool: pg.Pool, rectangle: Rectangle): Promise<FogQueryResult> {
-  const { rows } = await pool.query<{ kind: ZoneKind; geometry: unknown }>(
-    `SELECT zone.kind, ST_AsGeoJSON(ST_Intersection(zone.geom, envelope))::json AS geometry
-       FROM zone, ST_MakeEnvelope($1, $2, $3, $4, 4326) AS envelope
+  const { rows } = await pool.query<{ kind: ZoneKind; geometry: Polygon | MultiPolygon }>(
+    // Where the rectangle only touches a zone, the intersection is a line or a point: only polygons are kept.
+    `SELECT zone.kind, ST_AsGeoJSON(clipped.geom)::json AS geometry
+       FROM zone,
+            ST_MakeEnvelope($1, $2, $3, $4, 4326) AS envelope,
+            ST_CollectionExtract(ST_Intersection(zone.geom, envelope), 3) AS clipped (geom)
       WHERE zone.geom && envelope
-        AND NOT ST_IsEmpty(ST_Intersection(zone.geom, envelope))`,
+        AND NOT ST_IsEmpty(clipped.geom)`,
     [rectangle.west, rectangle.south, rectangle.east, rectangle.north],
   );
   return {

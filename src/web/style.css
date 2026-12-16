@@ -10,3 +10,53 @@ body,
   height: 100dvh;
   background: #14171f;
 }
+
+#import {
+  position: fixed;
+  top: calc(10px + env(safe-area-inset-top));
+  left: calc(10px + env(safe-area-inset-left));
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  box-sizing: border-box;
+  /* Leaves room for the zoom controls on the right, also on a phone. */
+  width: min(280px, calc(100% - 60px - env(safe-area-inset-left) - env(safe-area-inset-right)));
+  padding: 12px;
+  border-radius: 10px;
+  background: rgb(255 255 255 / 0.94);
+  color: #14171f;
+  font: 14px/1.4 system-ui, sans-serif;
+  box-shadow: 0 1px 6px rgb(0 0 0 / 0.35);
+}
+
+#import label {
+  font-weight: 600;
+}
+
+#import input {
+  min-width: 0;
+  font: inherit;
+}
+
+#import button {
+  min-height: 40px;
+  border: 0;
+  border-radius: 6px;
+  background: #14171f;
+  color: #fff;
+  font: inherit;
+  cursor: pointer;
+}
+
+#import button:disabled {
+  opacity: 0.5;
+  cursor: progress;
+}
+
+#import output:empty {
+  display: none;
+}
+
+#import output[data-state="error"] {
+  color: #a4262c;
+}

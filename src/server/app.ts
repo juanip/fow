@@ -1,8 +1,26 @@
 import fastifyStatic from "@fastify/static";
 import Fastify, { type FastifyInstance } from "fastify";
 import pg from "pg";
+import { Readable } from "node:stream";
+import { recomputeExploredZone } from "./exploration.ts";
 import { queryFog, type Rectangle } from "./fog-query.ts";
+import { addToHistory } from "./history.ts";
 import { migrate } from "./migrate.ts";
+import { androidTimeline } from "./sources/android-timeline.ts";
+import { type SourceReader, UnrecognizedFormatError } from "./sources/source-reader.ts";
+import { inTransaction } from "./transaction.ts";
+
+const sourceReaders = new Map<string, SourceReader>([androidTimeline].map((reader) => [reader.source, reader]));
+
+const importSchema = {
+  querystring: {
+    type: "object",
+    required: ["source"],
+    properties: {
+      source: { type: "string", enum: [...sourceReaders.keys()] },
+    },
+  },
+};
 
 export type App = FastifyInstance;
 
@@ -48,6 +66,31 @@ export async function buildApp(options: AppOptions): Promise<App> {
     }
     const fog = await queryFog(pool, rectangle);
     return reply.type("application/geo+json").send(fog);
+  });
+
+  // Handed to the Source Reader as a stream: the uploaded file is never written anywhere.
+  app.addContentTypeParser("application/octet-stream", (_request, payload, done) => {
+    done(null, payload);
+  });
+
+  app.post<{ Querystring: { source: string } }>("/api/imports", { schema: importSchema }, async (request, reply) => {
+    const reader = sourceReaders.get(request.query.source);
+    if (!reader) throw new Error(`No Source Reader for ${request.query.source}`); // The schema rules this out.
+    if (!(request.body instanceof Readable)) {
+      return reply.code(415).send({ error: "Send the file as application/octet-stream" });
+    }
+    const contents = request.body as AsyncIterable<Uint8Array>;
+    try {
+      const summary = await inTransaction(pool, async (client) => {
+        const added = await addToHistory(client, reader.source, reader.read(contents));
+        await recomputeExploredZone(client);
+        return added;
+      });
+      return await reply.code(201).send(summary);
+    } catch (error) {
+      if (!(error instanceof UnrecognizedFormatError)) throw error;
+      return reply.code(400).send({ error: error.message });
+    }
   });
 
   if (options.webRoot) {
