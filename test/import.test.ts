@@ -50,15 +50,16 @@ describe("Import", () => {
     }
   });
 
-  it("summarizes the Points read and the Points stored", async () => {
-    const response = await importTimeline(app, 
+  it("summarizes the Points read, the new ones and the duplicates", async () => {
+    const response = await importTimeline(
+      app,
       timelineJson(
         [spot, { lat: -34.6083, lon: -58.3712, time: "2024-05-01T10:15:00.000-03:00" }],
         [{ lat: 41.0082, lon: 28.9784, time: "2024-06-10T18:30:00.000+03:00" }],
       ),
     );
 
-    expect(response.json()).toEqual({ read: 3, stored: 3 });
+    expect(response.json()).toMatchObject({ source: "android-timeline", read: 3, new: 3, duplicates: 0 });
   });
 
   it("keeps each Point in the History with its Source and its original metadata", async () => {
@@ -69,16 +70,20 @@ describe("Import", () => {
     try {
       expect(await readHistory(client)).toEqual([
         {
-          source: "android-timeline",
           lat: spot.lat,
           lon: spot.lon,
           recordedAt: new Date("2024-05-01T13:05:00Z"),
           accuracyMeters: null,
-          metadata: {
-            dataType: "timelinePath",
-            segment: { startTime: spot.time, endTime: spot.time },
-            entry: { point: "-34.6037°, -58.3816°", time: spot.time },
-          },
+          sources: [
+            {
+              source: "android-timeline",
+              metadata: {
+                dataType: "timelinePath",
+                segment: { startTime: spot.time, endTime: spot.time },
+                entry: { point: "-34.6037°, -58.3816°", time: spot.time },
+              },
+            },
+          ],
         },
       ]);
     } finally {

@@ -5,21 +5,37 @@ export interface ImportSummary {
   /** Points the Source Reader found in the file. */
   read: number;
   /** Points added to the History. */
-  stored: number;
+  new: number;
+  /** Duplicate Points: already in the History, or earlier in the same file. */
+  duplicates: number;
 }
 
+/** A Duplicate Point lies within this distance of the Point it repeats... */
+const DUPLICATE_DISTANCE_METERS = 20;
+/** ...and within this time of it, either way. */
+const DUPLICATE_TIME_MS = 1000;
 const BATCH_SIZE = 5_000;
+// Arbitrary key so that concurrent Imports run one after the other, each seeing the Points of the one before.
+const IMPORT_LOCK = 4_242_003;
 
-/** Adds the Points of a Source to the History. Run it inside a transaction, so that a failure adds nothing. */
+/**
+ * Adds the Points of a Source to the History. A Duplicate Point is not added again: the Point it repeats remembers
+ * this Source too. Run it inside a transaction, so that a failure adds nothing.
+ */
 export async function addToHistory(
   client: pg.ClientBase,
   source: string,
   points: AsyncIterable<SourcePoint>,
 ): Promise<ImportSummary> {
-  const summary: ImportSummary = { read: 0, stored: 0 };
+  await client.query("SELECT pg_advisory_xact_lock($1)", [IMPORT_LOCK]);
+  const summary: ImportSummary = { read: 0, new: 0, duplicates: 0 };
   let batch: SourcePoint[] = [];
   const flush = async () => {
-    summary.stored += await insertBatch(client, source, batch);
+    for (const layer of layersOf(batch)) {
+      const added = await insertLayer(client, source, layer);
+      summary.new += added.new;
+      summary.duplicates += added.duplicates;
+    }
     batch = [];
   };
   for await (const point of points) {
@@ -31,34 +47,98 @@ export async function addToHistory(
   return summary;
 }
 
-async function insertBatch(client: pg.ClientBase, source: string, batch: SourcePoint[]): Promise<number> {
-  const { rowCount } = await client.query(
-    `INSERT INTO point (geom, recorded_at, accuracy_m, source, metadata)
-     SELECT ST_SetSRID(ST_MakePoint(lon, lat), 4326), recorded_at, accuracy_m, $1, metadata
-       FROM unnest($2::float8[], $3::float8[], $4::timestamptz[], $5::float8[], $6::json[])
-         AS t (lon, lat, recorded_at, accuracy_m, metadata)`,
+/**
+ * Splits a batch into layers in which no two Points are close enough in time to be duplicates of each other, so
+ * that each layer can be checked against the History at once, and the next layer sees the Points the one before
+ * it added. The database alone decides what is a Duplicate Point: this only orders the work, so it leaves a wide
+ * margin.
+ */
+function layersOf(batch: SourcePoint[]): SourcePoint[][] {
+  const apart = 2 * DUPLICATE_TIME_MS;
+  const layers: SourcePoint[][] = [];
+  const byTime = batch.toSorted((a, b) => a.recordedAt.getTime() - b.recordedAt.getTime());
+  for (const point of byTime) {
+    const time = point.recordedAt.getTime();
+    const layer = layers.find((points) => time - (points.at(-1)?.recordedAt.getTime() ?? -Infinity) > apart);
+    if (layer) layer.push(point);
+    else layers.push([point]);
+  }
+  return layers;
+}
+
+/** Adds Points that can't be duplicates of each other, each one unless the History already has it. */
+async function insertLayer(
+  client: pg.ClientBase,
+  source: string,
+  layer: SourcePoint[],
+): Promise<Omit<ImportSummary, "read">> {
+  // The Point of the History each incoming Point repeats, if any: one this Source already brought, so that importing
+  // again never moves a Source to another Point, else the nearest in time, then in place. The others get an id and
+  // are added. Every incoming Point records its Source on the Point it ends up as, once per Source.
+  const { rows } = await client.query<{ new: number; duplicates: number }>(
+    `WITH incoming AS (
+       SELECT ST_SetSRID(ST_MakePoint(lon, lat), 4326) AS geom, recorded_at, accuracy_m, metadata
+         FROM unnest($2::float8[], $3::float8[], $4::timestamptz[], $5::float8[], $6::json[])
+           AS t (lon, lat, recorded_at, accuracy_m, metadata)
+     ), matched AS (
+       SELECT incoming.*,
+              (SELECT point.id
+                 FROM point
+                WHERE point.recorded_at BETWEEN incoming.recorded_at - $7 * interval '1 millisecond'
+                                            AND incoming.recorded_at + $7 * interval '1 millisecond'
+                  AND ST_DWithin(point.geom::geography, incoming.geom::geography, $8)
+                ORDER BY EXISTS (SELECT FROM point_source
+                                  WHERE point_source.point_id = point.id AND point_source.source = $1) DESC,
+                         abs(extract(epoch FROM point.recorded_at - incoming.recorded_at)),
+                         ST_Distance(point.geom::geography, incoming.geom::geography),
+                         point.id
+                LIMIT 1) AS existing_id
+         FROM incoming
+     ), fresh AS (
+       SELECT matched.*, nextval(pg_get_serial_sequence('point', 'id')) AS id
+         FROM matched
+        WHERE existing_id IS NULL
+     ), new_point AS (
+       INSERT INTO point (id, geom, recorded_at, accuracy_m) OVERRIDING SYSTEM VALUE
+       SELECT id, geom, recorded_at, accuracy_m FROM fresh
+     ), new_source AS (
+       INSERT INTO point_source (point_id, source, metadata)
+       SELECT id, $1, metadata FROM fresh
+       UNION ALL
+       SELECT existing_id, $1, metadata FROM matched WHERE existing_id IS NOT NULL
+       ON CONFLICT (point_id, source) DO NOTHING
+     )
+     SELECT count(*) FILTER (WHERE existing_id IS NULL)::int AS new,
+            count(*) FILTER (WHERE existing_id IS NOT NULL)::int AS duplicates
+       FROM matched`,
     [
       source,
-      batch.map((point) => point.lon),
-      batch.map((point) => point.lat),
-      batch.map((point) => point.recordedAt.toISOString()),
-      batch.map((point) => point.accuracyMeters),
-      batch.map((point) => JSON.stringify(point.metadata)),
+      layer.map((point) => point.lon),
+      layer.map((point) => point.lat),
+      layer.map((point) => point.recordedAt.toISOString()),
+      layer.map((point) => point.accuracyMeters),
+      layer.map((point) => JSON.stringify(point.metadata)),
+      DUPLICATE_TIME_MS,
+      DUPLICATE_DISTANCE_METERS,
     ],
   );
-  return rowCount ?? 0;
+  const [counts] = rows;
+  if (!counts) throw new Error("Adding Points to the History returned no counts");
+  return counts;
 }
 
-/** A Point as kept in the History. */
-export interface StoredPoint extends SourcePoint {
-  source: string;
+/** A Point as kept in the History: where and when, with every Source it came from and what each one said. */
+export interface StoredPoint extends Omit<SourcePoint, "metadata"> {
+  sources: { source: string; metadata: SourcePoint["metadata"] }[];
 }
 
-/** Every Point in the History, oldest first. */
+/** Every Point in the History, oldest first, with its Sources in the order they brought it. */
 export async function readHistory(client: pg.ClientBase): Promise<StoredPoint[]> {
   const { rows } = await client.query<StoredPoint>(
-    `SELECT source, ST_Y(geom) AS lat, ST_X(geom) AS lon,
-            recorded_at AS "recordedAt", accuracy_m AS "accuracyMeters", metadata
+    `SELECT ST_Y(geom) AS lat, ST_X(geom) AS lon, recorded_at AS "recordedAt", accuracy_m AS "accuracyMeters",
+            (SELECT json_agg(json_build_object('source', source, 'metadata', metadata) ORDER BY id)
+               FROM point_source
+              WHERE point_id = point.id) AS sources
        FROM point
       ORDER BY recorded_at, id`,
   );

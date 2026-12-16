@@ -1,6 +1,7 @@
 import { expect } from "vitest";
 import type { App } from "../../src/server/app.ts";
 import type { FogQueryResult, Rectangle } from "../../src/server/fog-query.ts";
+import type { Import } from "../../src/server/imports.ts";
 
 /** Imports a `Timeline.json` exported from Android. */
 export function importTimeline(app: App, contents: string) {
@@ -39,4 +40,14 @@ export async function isExplored(app: App, lat: number, lon: number, zoom = 18):
     zoom,
   );
   return fog.features.some((feature) => feature.properties.zone === "explored");
+}
+
+/** An Import as the API reports it: as the server keeps it, with its date as JSON writes it. */
+export type ImportReport = Omit<Import, "importedAt"> & { importedAt: string };
+
+/** The Imports done, as the API lists them. */
+export async function listImports(app: App): Promise<ImportReport[]> {
+  const response = await app.inject({ method: "GET", url: "/api/imports" });
+  expect(response.statusCode).toBe(200);
+  return response.json<ImportReport[]>();
 }

@@ -1,7 +1,4 @@
-interface ImportSummary {
-  read: number;
-  stored: number;
-}
+import type { Import } from "./imports-list.ts";
 
 /** Wires the Import form: sends the chosen file as an Import, shows its summary, and calls `onImported`. */
 export function setUpImportForm(form: HTMLFormElement, onImported: () => void): void {
@@ -24,7 +21,10 @@ export function setUpImportForm(form: HTMLFormElement, onImported: () => void): 
     show("Importing…", "busy");
     void sendImport(file)
       .then((summary) => {
-        show(`Points read: ${String(summary.read)}. Points stored: ${String(summary.stored)}.`, "done");
+        show(
+          `Points read: ${String(summary.read)}. New: ${String(summary.new)}. Already in the History: ${String(summary.duplicates)}.`,
+          "done",
+        );
         form.reset();
         onImported();
       })
@@ -37,7 +37,7 @@ export function setUpImportForm(form: HTMLFormElement, onImported: () => void): 
   });
 }
 
-async function sendImport(file: File): Promise<ImportSummary> {
+async function sendImport(file: File): Promise<Import> {
   const response = await fetch("/api/imports?source=android-timeline", {
     method: "POST",
     headers: { "content-type": "application/octet-stream" },
@@ -51,5 +51,5 @@ async function sendImport(file: File): Promise<ImportSummary> {
     if (response.status === 400 && typeof body?.error === "string") throw new Error(body.error);
     throw new Error(`The Import failed (${String(response.status)})`);
   }
-  return (await response.json()) as ImportSummary;
+  return (await response.json()) as Import;
 }

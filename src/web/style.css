@@ -60,3 +60,30 @@ body,
 #import output[data-state="error"] {
   color: #a4262c;
 }
+
+#imports h2 {
+  margin: 4px 0 0;
+  font-size: inherit;
+}
+
+#imports ol {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-height: 30vh;
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+}
+
+#imports li {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+#imports .details {
+  color: #5a5f6b;
+  text-align: right;
+}

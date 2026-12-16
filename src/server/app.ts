@@ -5,6 +5,7 @@ import { Readable } from "node:stream";
 import { recomputeExploredZone } from "./exploration.ts";
 import { queryFog, type Rectangle } from "./fog-query.ts";
 import { addToHistory } from "./history.ts";
+import { listImports, recordImport } from "./imports.ts";
 import { migrate } from "./migrate.ts";
 import { androidTimeline } from "./sources/android-timeline.ts";
 import { type SourceReader, UnrecognizedFormatError } from "./sources/source-reader.ts";
@@ -80,17 +81,19 @@ export async function buildApp(options: AppOptions): Promise<App> {
     }
     const contents = request.body as AsyncIterable<Uint8Array>;
     try {
-      const summary = await inTransaction(pool, async (client) => {
-        const added = await addToHistory(client, reader.source, reader.read(contents));
+      const recorded = await inTransaction(pool, async (client) => {
+        const summary = await addToHistory(client, reader.source, reader.read(contents));
         await recomputeExploredZone(client);
-        return added;
+        return recordImport(client, reader.source, summary);
       });
-      return await reply.code(201).send(summary);
+      return await reply.code(201).send(recorded);
     } catch (error) {
       if (!(error instanceof UnrecognizedFormatError)) throw error;
       return reply.code(400).send({ error: error.message });
     }
   });
+
+  app.get("/api/imports", async () => listImports(pool));
 
   if (options.webRoot) {
     await app.register(fastifyStatic, { root: options.webRoot });
