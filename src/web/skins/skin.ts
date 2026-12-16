@@ -1,0 +1,88 @@
+import type {
+  ExpressionSpecification,
+  FillLayerSpecification,
+  LineLayerSpecification,
+  SymbolLayerSpecification,
+} from "maplibre-gl";
+
+export type FillPaint = NonNullable<FillLayerSpecification["paint"]>;
+export type LinePaint = NonNullable<LineLayerSpecification["paint"]>;
+export type TextPaint = NonNullable<SymbolLayerSpecification["paint"]>;
+export type TextSize = NonNullable<SymbolLayerSpecification["layout"]>["text-size"];
+
+/**
+ * How a Skin draws the base map: a paint for each kind of feature it shows, and the typefaces and sizes of the names.
+ * Which features show, and from which zoom, is the same for every Skin.
+ */
+export interface BaseMapLook {
+  land: string;
+  landcover: FillPaint;
+  park: FillPaint;
+  urban: FillPaint;
+  water: FillPaint;
+  waterway: LinePaint;
+  building: FillPaint;
+  minorRoad: LinePaint;
+  majorRoad: LinePaint;
+  motorway: LinePaint;
+  boundary: LinePaint;
+  names: {
+    paint: TextPaint;
+    /** Font stacks, named as the base map's glyph server names them. */
+    streetFont: string[];
+    streetSize: TextSize;
+    placeFont: string[];
+    /** May depend on the place's `class` (city, town, village…). */
+    placeSize: TextSize;
+  };
+}
+
+/** The CSS custom properties the interface's stylesheet is written with: every Skin gives them all. */
+export interface InterfaceProperties {
+  "--map-background": string;
+  "--panel-background": string;
+  "--panel-ink": string;
+  "--panel-muted": string;
+  "--panel-border": string;
+  "--panel-radius": string;
+  "--panel-shadow": string;
+  "--button-background": string;
+  "--button-ink": string;
+  "--error-ink": string;
+  "--font": string;
+}
+
+/**
+ * One of the interchangeable looks of the map and the interface. The map's layers, and the interface's structure, are
+ * the same for every Skin: a Skin only says how each of them looks.
+ */
+export interface Skin {
+  baseMap: BaseMapLook;
+  /** The wash over the Explored Zone, under the Fog: a fill, and a line bleeding out along its edge. */
+  wash: { fill: FillPaint; bleed: LinePaint };
+  transitZone: FillPaint;
+  /** Opaque: nothing of the base map's detail shows through it. */
+  fog: FillPaint;
+  /** Lines along the Fog's frontier, the bottom one first. */
+  fogEdge: LinePaint[];
+  /** What shows of the land through the Fog: the water and the country borders. */
+  silhouette: { water: FillPaint; borders: LinePaint };
+  /** The images the paints use as patterns, by name, built when the map first needs them. */
+  images: Record<string, () => ImageData>;
+  interface: InterfaceProperties;
+  /** The colour of the browser's own interface around the app (`theme-color`). */
+  themeColor: string;
+}
+
+/** A value that changes with the zoom, through its values at world (2), country (7) and city (12) zoom. */
+export const byZoom = (world: number, country: number, city: number): ExpressionSpecification => [
+  "interpolate",
+  ["linear"],
+  ["zoom"],
+  2,
+  world,
+  7,
+  country,
+  12,
+  city,
+];

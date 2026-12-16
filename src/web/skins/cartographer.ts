@@ -1,0 +1,132 @@
+import type { ExpressionSpecification } from "maplibre-gl";
+import { byZoom, type Skin } from "./skin.ts";
+import { mix, rgb, seededRandom, tileableNoise } from "./textures.ts";
+
+const PARCHMENT_LIGHT = "#ead9b0";
+const PARCHMENT_DARK = "#cdb27c";
+const AGED_PAPER = "#e6d3a8";
+const LAND = "#efe0b9";
+const PAPER = "#f1e3bf";
+const MEADOW = "#b9b98a";
+const WATER = "#a9bdb6";
+const INK = "#4a3520";
+const SEPIA = "#3e2f1c";
+const BROWN_INK = "#7a5a36";
+const FADED_INK = "#a88a62";
+const OXBLOOD = "#8b3a2b";
+const OCHRE = "#d08a2e";
+const DEEP_OCHRE = "#c27a20";
+const BURNT_EDGE = "#9b7a48";
+
+const PARCHMENT_SIZE = 256;
+
+/** Aged paper: soft blotches of a lighter and a darker tone, with a few specks. */
+function parchment(): ImageData {
+  const noise = tileableNoise(PARCHMENT_SIZE, 8, 5, 99);
+  const specks = seededRandom(7);
+  const [light, dark] = [rgb(PARCHMENT_LIGHT), rgb(PARCHMENT_DARK)];
+  const image = new ImageData(PARCHMENT_SIZE, PARCHMENT_SIZE);
+  noise.forEach((value, i) => {
+    const speck = specks() < 0.004 ? 0.5 : 0;
+    const tone = Math.min(1, Math.max(0, (value - 0.35) * 1.8) + speck);
+    image.data.set([...mix(light, dark, tone), 255], i * 4);
+  });
+  return image;
+}
+
+const HATCH_SIZE = 12;
+
+/** Diagonal ink strokes on a thin wash of paper, through which the base map still shows. */
+function hatch(): ImageData {
+  const image = new ImageData(HATCH_SIZE, HATCH_SIZE);
+  const stroke = [...rgb("#6e502d"), 150];
+  const paper = [...rgb(PARCHMENT_LIGHT), 70];
+  for (let y = 0; y < HATCH_SIZE; y++) {
+    for (let x = 0; x < HATCH_SIZE; x++) {
+      image.data.set((x + y) % HATCH_SIZE <= 1 ? stroke : paper, (y * HATCH_SIZE + x) * 4);
+    }
+  }
+  return image;
+}
+
+/** A width at zoom 8, 13 and 17: the frontier stays thin far out, so it doesn't swallow small zones. */
+const frontierWidth = (z8: number, z13: number, z17: number): ExpressionSpecification => [
+  "interpolate",
+  ["linear"],
+  ["zoom"],
+  8,
+  z8,
+  13,
+  z13,
+  17,
+  z17,
+];
+
+/** A road's width, through pairs of zoom and width, growing faster the closer the map is zoomed in. */
+const roadWidth = (...stops: number[]): ExpressionSpecification =>
+  ["interpolate", ["exponential", 1.6], ["zoom"], ...stops] as ExpressionSpecification;
+
+/** The antique cartographer: a parchment world where the explored land is inked and washed in ochre watercolour. */
+export const cartographer: Skin = {
+  baseMap: {
+    land: LAND,
+    landcover: { "fill-color": MEADOW, "fill-opacity": 0.55 },
+    park: { "fill-color": MEADOW, "fill-opacity": 0.5 },
+    urban: { "fill-color": "#e2cfa3", "fill-opacity": 0.7 },
+    water: { "fill-color": WATER },
+    waterway: { "line-color": WATER, "line-width": ["interpolate", ["linear"], ["zoom"], 8, 0.5, 15, 3] },
+    building: { "fill-color": "#d9c294", "fill-outline-color": "#8a6a44" },
+    minorRoad: { "line-color": FADED_INK, "line-width": roadWidth(12, 0.5, 18, 10) },
+    majorRoad: { "line-color": BROWN_INK, "line-width": roadWidth(6, 0.4, 12, 2, 18, 16) },
+    motorway: { "line-color": OXBLOOD, "line-width": roadWidth(5, 0.6, 12, 3, 18, 20) },
+    boundary: { "line-color": OXBLOOD, "line-width": 1, "line-dasharray": [3, 2] },
+    names: {
+      paint: { "text-color": SEPIA, "text-halo-color": LAND, "text-halo-width": 1.5 },
+      streetFont: ["Noto Sans Italic"],
+      streetSize: 12,
+      placeFont: ["Noto Sans Italic"],
+      placeSize: ["match", ["get", "class"], "city", 16, "town", 14, 12],
+    },
+  },
+  // Strong far out, so the explored places stand out on the world map; faint up close, so the streets read clearly.
+  wash: {
+    fill: { "fill-color": OCHRE, "fill-opacity": byZoom(0.75, 0.4, 0.1) },
+    bleed: {
+      "line-color": DEEP_OCHRE,
+      "line-width": byZoom(4, 6, 8),
+      "line-blur": byZoom(3, 5, 8),
+      "line-opacity": byZoom(0.8, 0.5, 0.15),
+    },
+  },
+  transitZone: { "fill-pattern": "hatch" },
+  fog: { "fill-pattern": "parchment" },
+  // A burnt band and a thin hand-drawn ink line.
+  fogEdge: [
+    {
+      "line-color": BURNT_EDGE,
+      "line-width": frontierWidth(2, 8, 18),
+      "line-blur": frontierWidth(2, 7, 16),
+      "line-opacity": 0.55,
+    },
+    { "line-color": INK, "line-width": frontierWidth(1, 1.3, 1.8), "line-opacity": 0.85 },
+  ],
+  silhouette: {
+    water: { "fill-color": "#8fa59c", "fill-opacity": 0.5 },
+    borders: { "line-color": "#6b4a2a", "line-opacity": 0.45, "line-width": 1, "line-dasharray": [4, 3] },
+  },
+  images: { parchment, hatch },
+  interface: {
+    "--map-background": AGED_PAPER,
+    "--panel-background": PAPER,
+    "--panel-ink": SEPIA,
+    "--panel-muted": "#7a6040",
+    "--panel-border": `1.5px solid ${INK}`,
+    "--panel-radius": "2px",
+    "--panel-shadow": "2px 3px 0 rgb(74 53 32 / 0.25)",
+    "--button-background": INK,
+    "--button-ink": PAPER,
+    "--error-ink": OXBLOOD,
+    "--font": 'Georgia, "Iowan Old Style", "Palatino Linotype", serif',
+  },
+  themeColor: AGED_PAPER,
+};

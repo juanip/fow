@@ -25,12 +25,21 @@ function polygonsOfZone(zones: FogQueryResult, kind: ZoneKind): Position[][][] {
     .flatMap((feature) => polygonsOf(feature.geometry));
 }
 
-/** The Transit Zone, which the map covers with the Fog at 50%. */
+/** The Transit Zone, which the map shows half-cleared. */
 export function transitFogFrom(zones: FogQueryResult): Feature<MultiPolygon> {
+  return zoneFrom(zones, "transit");
+}
+
+/** The Explored Zone alone. */
+export function exploredFrom(zones: FogQueryResult): Feature<MultiPolygon> {
+  return zoneFrom(zones, "explored");
+}
+
+function zoneFrom(zones: FogQueryResult, kind: ZoneKind): Feature<MultiPolygon> {
   return {
     type: "Feature",
     properties: {},
-    geometry: { type: "MultiPolygon", coordinates: polygonsOfZone(zones, "transit") },
+    geometry: { type: "MultiPolygon", coordinates: polygonsOfZone(zones, kind) },
   };
 }
 
