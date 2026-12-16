@@ -1,0 +1,14 @@
+# Same exclusions as .gitignore: real location data never enters the build context (ADR 0003).
+data/
+Timeline*.json
+Records*.json
+Takeout/
+*.zip
+pgdata/
+*.sql.gz
+.env
+.env.*
+node_modules/
+dist/
+coverage/
+.git/

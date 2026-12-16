@@ -1,0 +1,36 @@
+name: fow
+
+services:
+  db:
+    # Keep in step with POSTGIS_IMAGE in test/postgis.global-setup.ts.
+    image: postgis/postgis:17-3.5
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: fow
+      POSTGRES_DB: fow
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-fow}
+    volumes:
+      # The database survives restarts here; it is a Docker volume, never a folder in the repo (ADR 0003).
+      - db-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U fow -d fow"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    # No published ports: only the app reaches the database.
+
+  app:
+    build: .
+    restart: unless-stopped
+    environment:
+      DATABASE_URL: postgres://fow:${POSTGRES_PASSWORD:-fow}@db:5432/fow
+      PORT: "3000"
+    ports:
+      # Published on every interface, which makes it reachable over Tailscale.
+      - "${FOW_PORT:-4747}:3000"
+    depends_on:
+      db:
+        condition: service_healthy
+
+volumes:
+  db-data:
