@@ -1,4 +1,4 @@
-import { counter, percent, type Catalogue } from "./messages.ts";
+import { counter, percent, settingValue, type Catalogue } from "./messages.ts";
 
 const SOURCES: Record<string, string> = { "android-timeline": "Cronología de Android" };
 
@@ -57,6 +57,26 @@ export const es: Catalogue = {
       importsHeading: "Importaciones",
       importsEmpty: "Todavía no se importó nada.",
       languageHeading: "Idioma",
+
+      explorationHeading: "Exploración",
+      settingNames: {
+        sightRadiusMeters: "Radio de visión",
+        explorationSpeedKmh: "Velocidad de exploración",
+        accuracyThresholdMeters: "Umbral de precisión",
+        minimumVisibleSizePx: "Tamaño mínimo visible",
+      },
+      settingHints: {
+        sightRadiusMeters: "Cuánto se despeja alrededor de cada punto y a lo largo de cada tramo.",
+        explorationSpeedKmh: "Un tramo más rápido, como un vuelo, queda a medio despejar.",
+        accuracyThresholdMeters: "Un punto con una precisión peor no despeja la niebla.",
+        minimumVisibleSizePx: "Lo más chica que se ve una zona despejada al alejar el mapa.",
+      },
+      settingValue: settingValue(locale),
+      settingsSaving: "Redibujando el mapa…",
+      settingsFailure: (status) =>
+        status === null
+          ? "El servidor no responde: el ajuste no se guardó."
+          : `Algo falló en el servidor (error ${String(status)}): el ajuste no se guardó.`,
 
       mapControls: {
         "Map.Title": "Mapa",

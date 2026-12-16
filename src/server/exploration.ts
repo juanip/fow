@@ -34,6 +34,14 @@ const cellX = (lon: string) =>
 const cellY = (lat: string) =>
   `least(${String(180 / CELL_DEGREES - 1)}, floor((${lat} + 90) / ${String(CELL_DEGREES)}))::int`;
 
+/**
+ * Waits for the right to change the stored zones, and holds it until the transaction ends: whatever changes them, or
+ * what they derive from, runs one after the other, each seeing what the previous one committed.
+ */
+export async function lockExploration(client: pg.ClientBase): Promise<void> {
+  await client.query("SELECT pg_advisory_xact_lock($1)", [RECOMPUTE_LOCK]);
+}
+
 /** What the stored zones depend on besides the History, in the order of the `exploration` table's columns. */
 function computedWith(settings: Settings): number[] {
   return [EXPLORATION_VERSION, settings.sightRadiusMeters, settings.explorationSpeedKmh, settings.accuracyThresholdMeters];
@@ -44,7 +52,7 @@ function computedWith(settings: Settings): number[] {
  * transaction.
  */
 export async function recomputeOutdatedZones(client: pg.ClientBase, settings: Settings): Promise<void> {
-  await client.query("SELECT pg_advisory_xact_lock($1)", [RECOMPUTE_LOCK]);
+  await lockExploration(client);
   const { rowCount } = await client.query(
     `SELECT FROM exploration
       WHERE version >= $1 AND sight_radius_m = $2 AND exploration_speed_kmh = $3 AND accuracy_threshold_m = $4`,
@@ -57,7 +65,7 @@ export async function recomputeOutdatedZones(client: pg.ClientBase, settings: Se
  * Recomputes the stored Legs, Explored Zone and Transit Zone from the whole History. Run it inside a transaction.
  */
 export async function recomputeZones(client: pg.ClientBase, settings: Settings): Promise<void> {
-  await client.query("SELECT pg_advisory_xact_lock($1)", [RECOMPUTE_LOCK]);
+  await lockExploration(client);
   await client.query("DELETE FROM exploration");
   await client.query(
     `INSERT INTO exploration (version, sight_radius_m, exploration_speed_kmh, accuracy_threshold_m)
@@ -86,7 +94,7 @@ export async function recomputeZones(client: pg.ClientBase, settings: Settings):
  * computed: only the cells those Points change are touched. Run it inside a transaction.
  */
 export async function updateZones(client: pg.ClientBase, settings: Settings): Promise<void> {
-  await client.query("SELECT pg_advisory_xact_lock($1)", [RECOMPUTE_LOCK]);
+  await lockExploration(client);
   // With no Legs yet, the whole History is new: deriving all of its Legs at once is faster.
   const { rowCount } = await client.query("SELECT FROM leg LIMIT 1");
   if (rowCount === 0) {

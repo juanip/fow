@@ -25,7 +25,8 @@ services:
     environment:
       DATABASE_URL: postgres://fow:${POSTGRES_PASSWORD:-fow}@db:5432/fow
       PORT: "3000"
-      # The Settings (see .env.example). Passed empty when unset, which the app takes as the initial value.
+      # The initial Settings, used while none are stored (see .env.example). Passed empty when unset, which the app takes
+      # as the initial value.
       FOW_SIGHT_RADIUS_METERS: ${FOW_SIGHT_RADIUS_METERS:-}
       FOW_EXPLORATION_SPEED_KMH: ${FOW_EXPLORATION_SPEED_KMH:-}
       FOW_ACCURACY_THRESHOLD_METERS: ${FOW_ACCURACY_THRESHOLD_METERS:-}

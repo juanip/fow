@@ -2,12 +2,19 @@ import fastifyStatic from "@fastify/static";
 import Fastify, { type FastifyInstance } from "fastify";
 import pg from "pg";
 import { Readable } from "node:stream";
-import { recomputeOutdatedZones, updateZones } from "./exploration.ts";
+import { lockExploration, recomputeOutdatedZones, updateZones } from "./exploration.ts";
 import { queryFog, type Rectangle } from "./fog-query.ts";
 import { addToHistory } from "./history.ts";
 import { listImports, recordImport } from "./imports.ts";
 import { migrate } from "./migrate.ts";
-import { DEFAULT_SETTINGS, type Settings } from "./settings.ts";
+import {
+  DEFAULT_SETTINGS,
+  pickSettings,
+  settingsSchema,
+  storedSettings,
+  storeSettings,
+  type Settings,
+} from "./settings.ts";
 import { androidTimeline } from "./sources/android-timeline.ts";
 import { type SourceReader, UnrecognizedFormatError } from "./sources/source-reader.ts";
 import { inTransaction } from "./transaction.ts";
@@ -28,7 +35,7 @@ export type App = FastifyInstance;
 
 export interface AppOptions {
   databaseUrl: string;
-  /** When absent, the initial values. */
+  /** The Settings used while the user has chosen none (the environment's); when absent, the initial values. */
   settings?: Settings;
   /** Directory with the built frontend; when absent, only the API is served. */
   webRoot?: string;
@@ -53,12 +60,27 @@ type FogQueryString = Rectangle & { zoom: number };
 
 /** The fow HTTP API, connected to its database with migrations applied. */
 export async function buildApp(options: AppOptions): Promise<App> {
-  const settings = options.settings ?? DEFAULT_SETTINGS;
+  const initialSettings = options.settings ?? DEFAULT_SETTINGS;
   // No JIT compiling: PostGIS functions declare costs so high that every query looks worth compiling, which takes
   // far longer than running it.
   const pool = new pg.Pool({ connectionString: options.databaseUrl, options: "-c jit=off" });
   await migrate(pool);
-  await inTransaction(pool, (client) => recomputeOutdatedZones(client, settings));
+
+  /**
+   * Takes the exploration lock for the rest of the transaction, and reads the Settings in force: as stored, or the
+   * initial ones while the user has chosen none. With the lock held, a change of Settings is either over or yet to start.
+   */
+  const lockAndReadSettings = async (client: pg.ClientBase): Promise<Settings> => {
+    await lockExploration(client);
+    return (await storedSettings(client)) ?? initialSettings;
+  };
+
+  /** The Settings in force, as of the last start or change of Settings: what the Fog Query works with. */
+  let settings = await inTransaction(pool, async (client) => {
+    const current = await lockAndReadSettings(client);
+    await recomputeOutdatedZones(client, current);
+    return current;
+  });
 
   const app = Fastify({ logger: options.logger ?? false });
   app.addHook("onClose", async () => {
@@ -89,6 +111,7 @@ export async function buildApp(options: AppOptions): Promise<App> {
     const contents = request.body as AsyncIterable<Uint8Array>;
     try {
       const recorded = await inTransaction(pool, async (client) => {
+        const settings = await lockAndReadSettings(client);
         const summary = await addToHistory(client, settings, reader.source, reader.read(contents));
         await updateZones(client, settings);
         return recordImport(client, reader.source, summary);
@@ -101,6 +124,20 @@ export async function buildApp(options: AppOptions): Promise<App> {
   });
 
   app.get("/api/imports", async () => listImports(pool));
+
+  app.get("/api/settings", (_request, reply) => reply.send(settings));
+
+  // Answers once what derives from the Settings has been recomputed, which may take minutes with a large History.
+  app.put<{ Body: Settings }>("/api/settings", { schema: { body: settingsSchema } }, async (request) => {
+    const chosen = pickSettings(request.body);
+    settings = await inTransaction(pool, async (client) => {
+      await lockExploration(client);
+      await storeSettings(client, chosen);
+      await recomputeOutdatedZones(client, chosen);
+      return chosen;
+    });
+    return settings;
+  });
 
   if (options.webRoot) {
     await app.register(fastifyStatic, { root: options.webRoot });

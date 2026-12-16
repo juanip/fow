@@ -392,6 +392,63 @@ button {
 
 /* ---------- Settings panel ---------- */
 
+.exploration .sliders {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.setting {
+  display: flex;
+  flex-direction: column;
+}
+
+.setting label {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.setting label output {
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+/* As tall as a touch target, so that a finger finds the thumb. */
+.setting input[type="range"] {
+  width: 100%;
+  min-height: var(--touch);
+  margin: 0;
+  accent-color: var(--accent);
+}
+
+.setting input[type="range"]:disabled {
+  opacity: 0.55;
+}
+
+.setting small {
+  color: var(--panel-muted);
+  font-size: 13px;
+}
+
+.exploration output.status {
+  display: block;
+  margin-top: 10px;
+  font-style: italic;
+}
+
+.exploration output.status:empty {
+  display: none;
+}
+
+.exploration output.status[data-state="busy"] {
+  cursor: progress;
+}
+
+.exploration output.status[data-state="error"] {
+  color: var(--error-ink);
+}
+
 .language select {
   width: 100%;
   min-height: var(--touch);

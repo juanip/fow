@@ -1,6 +1,8 @@
+import type pg from "pg";
+
 /**
- * What the user can tune about how the History turns into the map. Changing them needs no new Import: the zones are
- * recomputed from the History when the app starts with other values.
+ * What the user can tune about how the History turns into the map, from the Settings panel. Changing them needs no new Import:
+ * what derives from them is recomputed from the History.
  */
 export interface Settings {
   /** The Sight Radius, in meters. */
@@ -20,7 +22,15 @@ export const DEFAULT_SETTINGS: Settings = {
   minimumVisibleSizePx: 8,
 };
 
-/** The environment variable each Setting is read from. */
+/** The Settings' names, in the order the API and the Settings panel list them. */
+export const SETTING_NAMES = [
+  "sightRadiusMeters",
+  "explorationSpeedKmh",
+  "accuracyThresholdMeters",
+  "minimumVisibleSizePx",
+] as const satisfies readonly (keyof Settings)[];
+
+/** The environment variable each Setting's initial value is read from. */
 const ENV_VARIABLES: Record<keyof Settings, string> = {
   sightRadiusMeters: "FOW_SIGHT_RADIUS_METERS",
   explorationSpeedKmh: "FOW_EXPLORATION_SPEED_KMH",
@@ -29,7 +39,7 @@ const ENV_VARIABLES: Record<keyof Settings, string> = {
 };
 
 /**
- * The Settings as the environment gives them, with the initial value for each variable that is unset or empty. Throws
+ * The initial Settings as the environment gives them, with the initial value for each variable that is unset or empty. Throws
  * on a value that is not a positive number, so that a typo doesn't recompute the zones into something else.
  */
 export function settingsFromEnv(env: Record<string, string | undefined>): Settings {
@@ -45,4 +55,47 @@ export function settingsFromEnv(env: Record<string, string | undefined>): Settin
     settings[setting] = value;
   }
   return settings;
+}
+
+/** The Settings as JSON Schema: each a positive number, all of them required. */
+export const settingsSchema = {
+  type: "object",
+  required: [...SETTING_NAMES],
+  properties: Object.fromEntries(SETTING_NAMES.map((name) => [name, { type: "number", exclusiveMinimum: 0 }])),
+} as const;
+
+/** Only the Settings, of an object that has them and maybe more. */
+export function pickSettings(source: Settings): Settings {
+  return {
+    sightRadiusMeters: source.sightRadiusMeters,
+    explorationSpeedKmh: source.explorationSpeedKmh,
+    accuracyThresholdMeters: source.accuracyThresholdMeters,
+    minimumVisibleSizePx: source.minimumVisibleSizePx,
+  };
+}
+
+/** The column each Setting is stored in. */
+const COLUMNS: Record<keyof Settings, string> = {
+  sightRadiusMeters: "sight_radius_m",
+  explorationSpeedKmh: "exploration_speed_kmh",
+  accuracyThresholdMeters: "accuracy_threshold_m",
+  minimumVisibleSizePx: "minimum_visible_size_px",
+};
+
+/** The Settings the user chose, or null while they have chosen none. */
+export async function storedSettings(client: pg.ClientBase): Promise<Settings | null> {
+  const { rows } = await client.query<Settings>(
+    `SELECT ${SETTING_NAMES.map((name) => `${COLUMNS[name]} AS "${name}"`).join(", ")} FROM settings`,
+  );
+  return rows[0] ?? null;
+}
+
+/** Keeps the Settings the user chose, in place of any chosen before. */
+export async function storeSettings(client: pg.ClientBase, settings: Settings): Promise<void> {
+  const columns = SETTING_NAMES.map((name) => COLUMNS[name]);
+  await client.query(
+    `INSERT INTO settings (${columns.join(", ")}) VALUES (${columns.map((_, i) => `$${String(i + 1)}`).join(", ")})
+     ON CONFLICT (only_row) DO UPDATE SET ${columns.map((column) => `${column} = EXCLUDED.${column}`).join(", ")}`,
+    SETTING_NAMES.map((name) => settings[name]),
+  );
 }

@@ -1,4 +1,4 @@
-import { counter, percent, type Catalogue } from "./messages.ts";
+import { counter, percent, settingValue, type Catalogue } from "./messages.ts";
 
 const SOURCES: Record<string, string> = { "android-timeline": "Android Timeline" };
 
@@ -57,6 +57,26 @@ export const en: Catalogue = {
       importsHeading: "Imports",
       importsEmpty: "Nothing has been imported yet.",
       languageHeading: "Language",
+
+      explorationHeading: "Exploration",
+      settingNames: {
+        sightRadiusMeters: "Sight radius",
+        explorationSpeedKmh: "Exploration speed",
+        accuracyThresholdMeters: "Accuracy threshold",
+        minimumVisibleSizePx: "Minimum visible size",
+      },
+      settingHints: {
+        sightRadiusMeters: "How much clears around each point and along each leg.",
+        explorationSpeedKmh: "A faster leg, like a flight, shows half-cleared.",
+        accuracyThresholdMeters: "A point with worse accuracy clears no fog.",
+        minimumVisibleSizePx: "The smallest a cleared zone shows as the map zooms out.",
+      },
+      settingValue: settingValue(locale),
+      settingsSaving: "Redrawing the map…",
+      settingsFailure: (status) =>
+        status === null
+          ? "The server doesn't answer: the setting wasn't saved."
+          : `Something failed on the server (error ${String(status)}): the setting wasn't saved.`,
 
       mapControls: {
         "Map.Title": "Map",

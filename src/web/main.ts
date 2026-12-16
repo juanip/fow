@@ -11,6 +11,8 @@ import { setUpMapControls } from "./map-controls.ts";
 import { provideImages, showNamesIn, showZones, styleFor } from "./map-layers.ts";
 import { showTexts } from "./page-texts.ts";
 import { setUpPanels } from "./panels.ts";
+import { setUpSettingSliders } from "./setting-sliders.ts";
+import { fetchSettings } from "./settings.ts";
 import { applyToInterface, DEFAULT_SKIN } from "./skins/index.ts";
 
 const skin = DEFAULT_SKIN;
@@ -122,6 +124,18 @@ const importAction = setUpImportAction(
   },
 );
 
+// A change of Settings recomputes the map without a new Import.
+const settingSliders = setUpSettingSliders(
+  required("#settings .exploration"),
+  () => texts,
+  () => void refreshFog(),
+);
+fetchSettings()
+  .then((settings) => {
+    settingSliders.show(settings);
+  })
+  .catch(console.error);
+
 /** Switches the whole interface, and the map's names, to `chosen`, and keeps the choice on this device. */
 function switchLanguage(chosen: Language): void {
   language = chosen;
@@ -130,6 +144,7 @@ function switchLanguage(chosen: Language): void {
   showTexts(document, texts);
   showImports(importsSection, imports, texts);
   importAction.retell();
+  settingSliders.retell();
   mapControls.localize(texts);
   // The style takes the names' language from its start; until it is loaded, it can't take another.
   if (map.isStyleLoaded()) showNamesIn(map, chosen);

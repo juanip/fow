@@ -1,4 +1,5 @@
 import type { Import, ImportFailure } from "../imports.ts";
+import type { SettingName } from "../settings.ts";
 import type { Locale } from "./locale.ts";
 import type { ConceptNames } from "./thematic-names.ts";
 
@@ -37,6 +38,18 @@ export interface Messages {
   importsEmpty: string;
   languageHeading: string;
 
+  /** The heading of the Settings that shape the map. */
+  explorationHeading: string;
+  settingNames: Record<SettingName, string>;
+  /** What each Setting does, in a line under its slider. */
+  settingHints: Record<SettingName, string>;
+  /** A Setting's value, with its unit. */
+  settingValue: (name: SettingName, value: number) => string;
+  /** While a change of Settings is stored and the map recomputed. */
+  settingsSaving: string;
+  /** The server failed with an HTTP status, or couldn't be reached (null). */
+  settingsFailure: (status: number | null) => string;
+
   /** MapLibre's own texts, by its keys. */
   mapControls: Record<
     | "Map.Title"
@@ -67,3 +80,17 @@ export const counter =
 export const percent = (locale: Locale, part: number): string =>
   // Nudged, so that a part such as 0.29, a hair under it in binary, isn't rounded down a whole percent.
   new Intl.NumberFormat(locale, { style: "percent", maximumFractionDigits: 0 }).format(Math.floor(part * 100 + 1e-9) / 100);
+
+/** Each Setting's unit, the same in every language. */
+const SETTING_UNITS: Record<SettingName, string> = {
+  sightRadiusMeters: "m",
+  explorationSpeedKmh: "km/h",
+  accuracyThresholdMeters: "m",
+  minimumVisibleSizePx: "px",
+};
+
+/** A Setting's value in `locale`'s numerals, and its unit, kept on the same line. */
+export const settingValue =
+  (locale: Locale) =>
+  (name: SettingName, value: number): string =>
+    `${value.toLocaleString(locale)}\u00a0${SETTING_UNITS[name]}`;
