@@ -20,3 +20,5 @@ npm run check   # type-check, lint, tests and frontend build; CI runs the same o
 ```
 
 Real location data never enters the repo: tests and fixtures are synthetic only (ADR 0003).
+
+To see how the app copes with a large History, `npm run bench` imports years of a synthetic one into a throwaway PostGIS and times the Import and the Fog Query; `npm run --silent synthetic-history > Timeline-synthetic.json` writes such a History as a `Timeline.json` to import by hand. See [`docs/benchmark.md`](docs/benchmark.md).

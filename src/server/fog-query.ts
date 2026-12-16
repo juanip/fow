@@ -1,6 +1,14 @@
 import type { MultiPolygon, Polygon } from "geojson";
 import type pg from "pg";
 import type { Settings } from "./settings.ts";
+import {
+  EARTH_RADIUS_METERS,
+  FINEST_LEVEL,
+  MAX_LATITUDE,
+  mercatorMetersPerPixel,
+  overviewError,
+  refreshOutdatedZoneOverview,
+} from "./zone-overview.ts";
 
 export type ZoneKind = "explored" | "transit";
 
@@ -28,20 +36,14 @@ export interface FogQueryResult {
   outline?: Polygon | MultiPolygon;
 }
 
-/** How far the simplified geometry may stray from the real one: less than the eye can tell. */
+/** How far the geometry shown may stray inside the real one: less than the eye can tell. */
 const SIMPLIFICATION_TOLERANCE_PX = 0.5;
-/** The Web Mercator limit, where the map ends. */
-const MAX_LATITUDE = 85.051_128_78;
-/** The sphere Web Mercator projects. */
-const EARTH_RADIUS_METERS = 6_378_137;
-/** MapLibre's zoom levels: the whole world is 512 px wide at zoom 0, and doubles at each level. */
-const WORLD_SIZE_AT_ZOOM_0_PX = 512;
-
-/** How many Web Mercator meters one pixel spans at a zoom level, the same everywhere on the map. */
-function mercatorMetersPerPixel(zoom: number): number {
-  return (2 * Math.PI * EARTH_RADIUS_METERS) / (WORLD_SIZE_AT_ZOOM_0_PX * 2 ** zoom);
-}
-
+/**
+ * How much less than that zones grow by. The map stretches the ground more on the side of a zone further from the
+ * equator, so growing it by the full allowance would leave it a little more than that allowance wider than the Minimum
+ * Visible Size.
+ */
+const GROWTH_SHORTFALL_PX = 0.05;
 /**
  * The Explored Zone and the Transit Zone as the map shows them at a zoom level, clipped to the rectangle.
  *
@@ -62,54 +64,87 @@ export async function queryFog(
   if (south >= north) return { type: "FeatureCollection", features: [] };
 
   const metersPerPixel = mercatorMetersPerPixel(zoom);
+  // Seen from far, the zones are read from their overview at the zoom level, which strays from them by a small
+  // fraction of a pixel; simplifying for the zoom then strays less, so that both together stray no more than
+  // simplifying the zones themselves would. Closer, the zones themselves are read.
+  const fromOverview = zoom < FINEST_LEVEL + 1;
+  const level = Math.max(0, Math.floor(zoom));
+  const overviewStray = fromOverview ? overviewError(level) : 0;
+  if (fromOverview) await refreshOutdatedZoneOverview(pool);
+  const parts = fromOverview
+    ? `SELECT overview.kind, polygon.geom
+         FROM zone_overview AS overview,
+              nearby,
+              setting,
+              ST_Dump(CASE WHEN ST_Covers(nearby.mercator_box, overview.geom) THEN overview.geom
+                           ELSE ST_CollectionExtract(ST_Intersection(overview.geom, nearby.mercator_box), 3)
+                      END) AS polygon
+        WHERE overview.level = setting.level AND overview.geom && nearby.mercator_box`
+    : `SELECT zone.kind, ST_Transform(polygon.geom, 3857) AS geom
+         FROM zone,
+              nearby,
+              ST_Dump(CASE WHEN ST_Covers(nearby.box, zone.geom) THEN zone.geom
+                           ELSE ST_CollectionExtract(ST_Intersection(zone.geom, nearby.box), 3)
+                      END) AS polygon
+        WHERE zone.geom && nearby.box`;
   // Everything is worked out in Web Mercator (EPSG:3857), where a pixel spans the same distance anywhere on the
   // map. There the Sight Radius spans more the further from the equator, as the map stretches the ground, so a
   // zone grows by what its circles lack where they look smallest: at its latitude nearest the equator.
-  // Simplifying can cut up to its tolerance into a zone, so the growth makes up for it too.
+  // Simplifying can cut up to its tolerance into a zone, so the growth makes up for it too, and for what the overview
+  // may have cut into it: the simplification tolerance is what is left of the allowance. The cells of the overview
+  // overlap, like the zones they come from, so simplifying each on its own leaves no cracks between them.
   // The rectangle is widened by the most a zone can grow, so that zones just outside it grow into it too.
   // Clipping the zone and the rectangle in the same projection keeps their shared edges exactly equal, and where
   // the rectangle only touches a zone, the intersection is a line or a point: only polygons are kept.
   const { rows } = await pool.query<{ kind: ZoneKind | "outline"; geometry: Polygon | MultiPolygon }>(
     `WITH setting AS (
        SELECT $5::float8 AS max_growth, $6::float8 AS max_latitude,
-              $7::float8 AS sight_radius, $8::float8 AS tolerance
+              $7::float8 AS sight_radius, $8::float8 AS tolerance, $9::smallint AS level,
+              $10::float8 AS overview_stray, $11::float8 AS earth_radius
      ), shown AS (
        SELECT ST_Transform(ST_MakeEnvelope($1, $2, $3, $4, 4326), 3857) AS envelope
+     ), map_edges AS (
+       SELECT ST_MakeEnvelope(-180, -setting.max_latitude, 180, setting.max_latitude, 4326) AS box FROM setting
      ), nearby AS (
-       SELECT ST_Intersection(
-                ST_Transform(ST_Expand(shown.envelope, setting.max_growth), 4326),
-                ST_MakeEnvelope(-180, -setting.max_latitude, 180, setting.max_latitude, 4326)) AS box
-         FROM shown, setting
+       SELECT ST_Intersection(ST_Transform(ST_Expand(shown.envelope, setting.max_growth), 4326), map_edges.box) AS box,
+              ST_Intersection(ST_Expand(shown.envelope, setting.max_growth), ST_Transform(map_edges.box, 3857))
+                AS mercator_box
+         FROM shown, setting, map_edges
      ), part AS (
-       SELECT zone.kind, part.geom,
+       ${parts}
+     ), placed AS (
+       SELECT part.kind, part.geom,
               CASE WHEN ST_YMin(part.geom) <= 0 AND ST_YMax(part.geom) >= 0 THEN 0
-                   ELSE LEAST(abs(ST_YMin(part.geom)), abs(ST_YMax(part.geom)))
+                   ELSE degrees(atan(sinh(LEAST(abs(ST_YMin(part.geom)), abs(ST_YMax(part.geom)))
+                                          / setting.earth_radius)))
               END AS latitude_nearest_equator
-         FROM zone, nearby, ST_CollectionExtract(ST_Intersection(zone.geom, nearby.box), 3) AS part (geom)
-        WHERE zone.geom && nearby.box
-          AND NOT ST_IsEmpty(part.geom)
-     ), grown AS (
-       SELECT part.kind,
-              ST_Buffer(ST_Transform(part.geom, 3857),
-                        GREATEST(0, setting.max_growth
-                                    - setting.sight_radius / cos(radians(part.latitude_nearest_equator)))) AS geom
          FROM part, setting
+        WHERE NOT ST_IsEmpty(part.geom)
+     ), growth AS (
+       SELECT placed.kind, placed.geom,
+              setting.max_growth - setting.sight_radius / cos(radians(placed.latitude_nearest_equator)) AS meters
+         FROM placed, setting
+     ), grown AS (
+       SELECT kind, CASE WHEN meters > 0 THEN ST_Buffer(geom, meters) ELSE geom END AS geom FROM growth
      ), merged AS (
        SELECT COALESCE(ST_Union(geom) FILTER (WHERE kind = 'explored'), 'SRID=3857;POLYGON EMPTY') AS explored,
               COALESCE(ST_Union(geom) FILTER (WHERE kind = 'transit'), 'SRID=3857;POLYGON EMPTY') AS transit
          FROM grown
      ), simplified AS (
        SELECT ST_SimplifyPreserveTopology(explored, setting.tolerance) AS explored,
-              ST_SimplifyPreserveTopology(ST_Difference(transit, explored), setting.tolerance) AS transit
+              ST_SimplifyPreserveTopology(transit, setting.tolerance) AS transit
          FROM merged, setting
      ), zone_shown AS (
-       -- Each was simplified on its own, so the Explored Zone is taken out of the Transit Zone once more.
+       -- What is explored is not transited: the Explored Zone is taken out of the Transit Zone, once both are simplified
+       -- (each on its own). With nothing transited, the outline is just the Explored Zone.
        SELECT kind, geom
          FROM simplified,
               ST_Difference(transit, explored) AS transit_only,
               LATERAL (VALUES ('explored', explored),
                               ('transit', transit_only),
-                              ('outline', ST_Union(explored, transit_only))) AS of_kind (kind, geom)
+                              ('outline', CASE WHEN ST_IsEmpty(transit_only) THEN explored
+                                               ELSE ST_Union(explored, transit_only)
+                                          END)) AS of_kind (kind, geom)
      )
      SELECT zone_shown.kind, ST_AsGeoJSON(ST_Transform(visible.geom, 4326))::json AS geometry
        FROM zone_shown,
@@ -121,10 +156,13 @@ export async function queryFog(
       south,
       rectangle.east,
       north,
-      (settings.minimumVisibleSizePx / 2 + SIMPLIFICATION_TOLERANCE_PX) * metersPerPixel,
+      (settings.minimumVisibleSizePx / 2 + SIMPLIFICATION_TOLERANCE_PX - GROWTH_SHORTFALL_PX) * metersPerPixel,
       MAX_LATITUDE,
       settings.sightRadiusMeters,
-      SIMPLIFICATION_TOLERANCE_PX * metersPerPixel,
+      (SIMPLIFICATION_TOLERANCE_PX - GROWTH_SHORTFALL_PX) * metersPerPixel - overviewStray,
+      level,
+      overviewStray,
+      EARTH_RADIUS_METERS,
     ],
   );
   const features: ZoneFeature[] = [];

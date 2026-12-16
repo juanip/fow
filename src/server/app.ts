@@ -2,7 +2,7 @@ import fastifyStatic from "@fastify/static";
 import Fastify, { type FastifyInstance } from "fastify";
 import pg from "pg";
 import { Readable } from "node:stream";
-import { recomputeOutdatedZones, recomputeZones } from "./exploration.ts";
+import { recomputeOutdatedZones, updateZones } from "./exploration.ts";
 import { queryFog, type Rectangle } from "./fog-query.ts";
 import { addToHistory } from "./history.ts";
 import { listImports, recordImport } from "./imports.ts";
@@ -54,7 +54,9 @@ type FogQueryString = Rectangle & { zoom: number };
 /** The fow HTTP API, connected to its database with migrations applied. */
 export async function buildApp(options: AppOptions): Promise<App> {
   const settings = options.settings ?? DEFAULT_SETTINGS;
-  const pool = new pg.Pool({ connectionString: options.databaseUrl });
+  // No JIT compiling: PostGIS functions declare costs so high that every query looks worth compiling, which takes
+  // far longer than running it.
+  const pool = new pg.Pool({ connectionString: options.databaseUrl, options: "-c jit=off" });
   await migrate(pool);
   await inTransaction(pool, (client) => recomputeOutdatedZones(client, settings));
 
@@ -88,7 +90,7 @@ export async function buildApp(options: AppOptions): Promise<App> {
     try {
       const recorded = await inTransaction(pool, async (client) => {
         const summary = await addToHistory(client, settings, reader.source, reader.read(contents));
-        await recomputeZones(client, settings);
+        await updateZones(client, settings);
         return recordImport(client, reader.source, summary);
       });
       return await reply.code(201).send(recorded);

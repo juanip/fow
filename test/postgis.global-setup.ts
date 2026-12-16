@@ -8,7 +8,7 @@ declare module "vitest" {
 }
 
 // Keep in step with the db image in compose.yaml.
-const POSTGIS_IMAGE = "postgis/postgis:17-3.5";
+export const POSTGIS_IMAGE = "postgis/postgis:17-3.5";
 
 let container: StartedPostgreSqlContainer | undefined;
 

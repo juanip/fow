@@ -14,7 +14,9 @@
     "typecheck": "tsc",
     "lint": "eslint .",
     "test": "vitest run",
-    "check": "npm run typecheck && npm run lint && npm run test && npm run build"
+    "check": "npm run typecheck && npm run lint && npm run test && npm run build",
+    "bench": "jiti bench/benchmark.ts",
+    "synthetic-history": "jiti bench/generate-history.ts"
   },
   "dependencies": {
     "@fastify/static": "^11.0.0",
