@@ -61,7 +61,7 @@ The union of the Sight Radii of the user's Points and Legs that are neither impr
 _Avoid_: Visited place, cleared area, known zone
 
 **Minimum Visible Size**:
-The on-screen size below which an Explored Zone stops shrinking as the map zooms out, so a brief visit stays noticeable at country or continent scale. No administrative regions are used: setting foot in a province doesn't clear all of it.
+The on-screen size below which an Explored Zone or a Transit Zone stops shrinking as the map zooms out, so a brief visit stays noticeable at country or continent scale. No administrative regions are used: setting foot in a province doesn't clear all of it.
 _Avoid_: Generalization, level of detail
 
 ### Display

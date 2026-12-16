@@ -2,6 +2,10 @@ import type pg from "pg";
 
 /** What a person makes out clearly around them. */
 export const SIGHT_RADIUS_METERS = 100;
+/** A Leg faster than this is passed through without paying attention, as on a flight. */
+const EXPLORATION_SPEED_KMH = 300;
+/** Raise it whenever the same History gives different zones, so that the stored ones are recomputed. */
+const EXPLORATION_VERSION = 1;
 // Arbitrary key so that concurrent recomputations run one after the other, each seeing the previous one's Points.
 const RECOMPUTE_LOCK = 4_242_002;
 
@@ -12,48 +16,77 @@ const RECOMPUTE_LOCK = 4_242_002;
  */
 const LEG_PIECE_METERS = 10_000;
 
-/** Recomputes the stored Explored Zone from the whole History. Run it inside a transaction. */
-export async function recomputeExploredZone(client: pg.ClientBase): Promise<void> {
+/** Recomputes the stored zones if an older version of Exploration computed them. Run it inside a transaction. */
+export async function recomputeOutdatedZones(client: pg.ClientBase): Promise<void> {
   await client.query("SELECT pg_advisory_xact_lock($1)", [RECOMPUTE_LOCK]);
-  await client.query("DELETE FROM zone WHERE kind = 'explored'");
-  // Each Point brings the Leg from the Point before it in the History, or itself when no Leg joins them: when it
-  // has none, when both lie in the same place, or when they lie at opposite ends of the globe, where no single
-  // shortest line joins them. A Leg's buffer is rounded at its ends, so it covers the Sight Radius around both.
+  const { rowCount } = await client.query("SELECT FROM exploration WHERE version >= $1", [EXPLORATION_VERSION]);
+  if (rowCount === 0) await recomputeZones(client);
+}
+
+/** Recomputes the stored Explored Zone and Transit Zone from the whole History. Run it inside a transaction. */
+export async function recomputeZones(client: pg.ClientBase): Promise<void> {
+  await client.query("SELECT pg_advisory_xact_lock($1)", [RECOMPUTE_LOCK]);
+  await client.query("DELETE FROM zone");
+  await client.query("DELETE FROM exploration");
+  await client.query("INSERT INTO exploration (version) VALUES ($1)", [EXPLORATION_VERSION]);
+  // Each Point brings the Leg from the Point before it in the History, if any: there is none when both lie in the
+  // same place, or when they lie at opposite ends of the globe, where no single shortest line joins them. A Leg is
+  // fast when covering its great-circle distance in the time between its ends takes more than the Exploration Speed.
+  // A slow Leg's buffer is Explored Zone and, rounded at its ends, covers the Sight Radius around both. A fast one's
+  // is transited, so a Point no slow Leg arrives at clears its own Sight Radius.
   // Legs are cut into pieces along the great-circle arc (segmentizing as geography), and each piece is buffered
   // as geography, which measures the Sight Radius on the globe. A buffer that crosses the antimeridian comes back
   // with vertices near both -180 and 180, which as planar geometry spans the world, so it is split in two.
-  // One row per polygon of the union, for the spatial index.
+  // The Transit Zone is what was transited and not explored. One row per polygon, for the spatial index.
   await client.query(
     `WITH consecutive AS (
-       SELECT geom, lag(geom) OVER (ORDER BY recorded_at, id) AS previous FROM point
+       SELECT geom, recorded_at, lag(geom) OVER history AS previous, lag(recorded_at) OVER history AS previous_at
+         FROM point
+       WINDOW history AS (ORDER BY recorded_at, id)
      ), joined AS (
-       SELECT geom, previous,
+       SELECT *,
               previous IS NOT NULL
               AND NOT ST_Equals(previous, geom)
               AND NOT (ST_Y(previous) = -ST_Y(geom)
                        AND (abs(ST_Y(geom)) = 90 OR abs(ST_X(previous) - ST_X(geom)) = 180)) AS has_leg
          FROM consecutive
+     ), leg AS (
+       SELECT *,
+              has_leg
+              AND ST_Distance(previous::geography, geom::geography)
+                  > $3::float8 / 3.6 * extract(epoch FROM recorded_at - previous_at) AS fast
+         FROM joined
      ), piece AS (
-       SELECT geom FROM joined WHERE NOT has_leg
+       SELECT 'explored' AS kind, geom FROM leg WHERE NOT has_leg OR fast
        UNION ALL
-       SELECT leg_piece.geom
-         FROM joined,
-              ST_DumpSegments(ST_Segmentize(ST_MakeLine(joined.previous, joined.geom)::geography, $2)::geometry)
+       SELECT CASE WHEN leg.fast THEN 'transit' ELSE 'explored' END, leg_piece.geom
+         FROM leg,
+              ST_DumpSegments(ST_Segmentize(ST_MakeLine(leg.previous, leg.geom)::geography, $2)::geometry)
                 AS leg_piece
-        WHERE joined.has_leg
+        WHERE leg.has_leg
      ), sight AS (
-       SELECT ST_Buffer(geom::geography, $1)::geometry AS geom FROM piece
-     ), explored AS (
-       SELECT ST_Union(
+       SELECT kind, ST_Buffer(geom::geography, $1)::geometry AS geom FROM piece
+     ), buffered AS (
+       SELECT kind,
+              ST_Union(
                 CASE WHEN ST_XMax(geom) - ST_XMin(geom) > 180
                      THEN ST_WrapX(ST_ShiftLongitude(geom), 180, -360)
                      ELSE geom
                 END) AS geom
          FROM sight
+        GROUP BY kind
+     ), computed AS (
+       SELECT kind, geom FROM buffered WHERE kind = 'explored'
+       UNION ALL
+       -- There is always Explored Zone where there is something transited: at least around the Leg's ends.
+       SELECT transit.kind, ST_CollectionExtract(ST_Difference(transit.geom, explored.geom), 3)
+         FROM buffered AS transit, buffered AS explored
+        WHERE transit.kind = 'transit' AND explored.kind = 'explored'
      )
      INSERT INTO zone (kind, geom)
-     SELECT 'explored', ST_Multi(polygon.geom)
-       FROM explored, ST_Dump(explored.geom) AS polygon`,
-    [SIGHT_RADIUS_METERS, LEG_PIECE_METERS],
+     SELECT computed.kind, ST_Multi(polygon.geom)
+       FROM computed, ST_Dump(computed.geom) AS polygon
+      WHERE NOT ST_IsEmpty(polygon.geom)`,
+    [SIGHT_RADIUS_METERS, LEG_PIECE_METERS, EXPLORATION_SPEED_KMH],
   );
 }

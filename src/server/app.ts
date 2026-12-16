@@ -2,7 +2,7 @@ import fastifyStatic from "@fastify/static";
 import Fastify, { type FastifyInstance } from "fastify";
 import pg from "pg";
 import { Readable } from "node:stream";
-import { recomputeExploredZone } from "./exploration.ts";
+import { recomputeOutdatedZones, recomputeZones } from "./exploration.ts";
 import { queryFog, type Rectangle } from "./fog-query.ts";
 import { addToHistory } from "./history.ts";
 import { listImports, recordImport } from "./imports.ts";
@@ -52,6 +52,7 @@ type FogQueryString = Rectangle & { zoom: number };
 export async function buildApp(options: AppOptions): Promise<App> {
   const pool = new pg.Pool({ connectionString: options.databaseUrl });
   await migrate(pool);
+  await inTransaction(pool, recomputeOutdatedZones);
 
   const app = Fastify({ logger: options.logger ?? false });
   app.addHook("onClose", async () => {
@@ -83,7 +84,7 @@ export async function buildApp(options: AppOptions): Promise<App> {
     try {
       const recorded = await inTransaction(pool, async (client) => {
         const summary = await addToHistory(client, reader.source, reader.read(contents));
-        await recomputeExploredZone(client);
+        await recomputeZones(client);
         return recordImport(client, reader.source, summary);
       });
       return await reply.code(201).send(recorded);

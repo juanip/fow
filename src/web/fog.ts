@@ -11,25 +11,41 @@ const WORLD_RING: Position[] = [
 ];
 
 export type ZoneKind = "explored" | "transit";
-export type FogQueryResult = FeatureCollection<Polygon | MultiPolygon, { zone: ZoneKind }>;
+export type FogQueryResult = FeatureCollection<Polygon | MultiPolygon, { zone: ZoneKind }> & {
+  /** The outline of the Explored Zone and the Transit Zone together; present only when there is Transit Zone. */
+  outline?: Polygon | MultiPolygon;
+};
+
+const polygonsOf = (geometry: Polygon | MultiPolygon) =>
+  geometry.type === "Polygon" ? [geometry.coordinates] : geometry.coordinates;
+
+function polygonsOfZone(zones: FogQueryResult, kind: ZoneKind): Position[][][] {
+  return zones.features
+    .filter((feature) => feature.properties.zone === kind)
+    .flatMap((feature) => polygonsOf(feature.geometry));
+}
+
+/** The Transit Zone, which the map covers with the Fog at 50%. */
+export function transitFogFrom(zones: FogQueryResult): Feature<MultiPolygon> {
+  return {
+    type: "Feature",
+    properties: {},
+    geometry: { type: "MultiPolygon", coordinates: polygonsOfZone(zones, "transit") },
+  };
+}
 
 /**
- * The Fog: the whole world minus the Explored Zone. That is the world with a hole for each Explored Zone polygon,
- * plus a patch of Fog for each unexplored area that a polygon encloses (its inner rings).
- * The Transit Zone is not drawn yet.
+ * The opaque Fog: the whole world minus the Explored Zone and the Transit Zone. That is the world with a hole for each
+ * polygon of those zones, plus a patch of Fog for each area that a polygon encloses (its inner rings).
  */
 export function fogFrom(zones: FogQueryResult): Feature<MultiPolygon> {
-  const explored = zones.features
-    .filter((feature) => feature.properties.zone === "explored")
-    .flatMap((feature) =>
-      feature.geometry.type === "Polygon" ? [feature.geometry.coordinates] : feature.geometry.coordinates,
-    );
+  const uncovered = zones.outline ? polygonsOf(zones.outline) : polygonsOfZone(zones, "explored");
   const world = { outer: WORLD_RING, holes: [] as Position[][] };
-  const enclosed = explored.flatMap((polygon) => polygon.slice(1).map((ring) => ({ outer: ring, holes: [] as Position[][] })));
+  const enclosed = uncovered.flatMap((polygon) => polygon.slice(1).map((ring) => ({ outer: ring, holes: [] as Position[][] })));
 
-  for (const [outer] of explored) {
+  for (const [outer] of uncovered) {
     if (!outer) continue;
-    // An Explored Zone polygon can lie inside another one's inner ring: it is a hole in the innermost patch around it.
+    // A hole can lie inside another one's inner ring: it is a hole in the innermost patch around it.
     const around = enclosed
       .filter((patch) => isInside(outer, patch.outer))
       .reduce((innermost, patch) => (innermost === world || isInside(patch.outer, innermost.outer) ? patch : innermost), world);

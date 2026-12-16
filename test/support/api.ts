@@ -1,6 +1,6 @@
 import { expect } from "vitest";
 import type { App } from "../../src/server/app.ts";
-import type { FogQueryResult, Rectangle } from "../../src/server/fog-query.ts";
+import type { FogQueryResult, Rectangle, ZoneKind } from "../../src/server/fog-query.ts";
 import type { Import } from "../../src/server/imports.ts";
 
 /** Imports a `Timeline.json` exported from Android. */
@@ -30,16 +30,21 @@ export async function queryFog(app: App, rectangle: Rectangle, zoom: number): Pr
   return response.json<FogQueryResult>();
 }
 
-/** Whether the spot shows as explored on the map at the zoom level (street level unless told otherwise). */
-export async function isExplored(app: App, lat: number, lon: number, zoom = 18): Promise<boolean> {
-  // A rectangle about 1 m across: the Fog Query returns a zone for it only if the spot is cleared.
+/** The zones the spot shows as on the map at the zoom level (street level unless told otherwise): none under the Fog. */
+export async function zonesAt(app: App, lat: number, lon: number, zoom = 18): Promise<ZoneKind[]> {
+  // A rectangle about 1 m across: the Fog Query returns a zone for it only if the spot lies in that zone.
   const half = 0.000005;
   const fog = await queryFog(
     app,
     { west: Math.max(lon - half, -180), south: lat - half, east: Math.min(lon + half, 180), north: lat + half },
     zoom,
   );
-  return fog.features.some((feature) => feature.properties.zone === "explored");
+  return fog.features.map((feature) => feature.properties.zone).sort();
+}
+
+/** Whether the spot shows as explored on the map at the zoom level (street level unless told otherwise). */
+export async function isExplored(app: App, lat: number, lon: number, zoom = 18): Promise<boolean> {
+  return (await zonesAt(app, lat, lon, zoom)).includes("explored");
 }
 
 /** An Import as the API reports it: as the server keeps it, with its date as JSON writes it. */

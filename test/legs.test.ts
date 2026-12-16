@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { buildApp, type App } from "../src/server/app.ts";
-import { importTimeline, isExplored, queryFog } from "./support/api.ts";
+import { importTimeline, isExplored, queryFog, zonesAt } from "./support/api.ts";
 import { freshDatabase } from "./support/fresh-database.ts";
 import { greatCircleArc } from "./support/great-circle.ts";
 import { metersAway, spot } from "./support/spot.ts";
@@ -70,6 +70,7 @@ describe("Legs", () => {
     expect(await isExplored(app, ...metersAway(0, 1500))).toBe(false);
   });
 
+  // Both are flown in 10 hours, over 800 km/h: what they clear is Transit Zone.
   it.each([
     // Both at 45°N: the arc bends north, crossing the Greenwich meridian at about 63.4°N.
     ["from off Nova Scotia to Kazakhstan", { lat: 45, lon: -60 }, { lat: 45, lon: 60 }, { lat: 45, lon: 0 }],
@@ -88,13 +89,13 @@ describe("Legs", () => {
       const arc = greatCircleArc(from, to);
 
       for (const fraction of [0.1, 0.25, 0.4, 0.5, 0.6, 0.75, 0.9]) {
-        expect(await isExplored(app, ...arc.at(fraction)), `on the arc at ${String(fraction)}`).toBe(true);
-        for (const [side, explored] of [[95, true], [-95, true], [105, false], [-105, false]] as const) {
+        expect(await zonesAt(app, ...arc.at(fraction)), `on the arc at ${String(fraction)}`).toEqual(["transit"]);
+        for (const [side, zones] of [[95, ["transit"]], [-95, ["transit"]], [105, []], [-105, []]] as const) {
           const message = `${String(side)} m across at ${String(fraction)}`;
-          expect(await isExplored(app, ...arc.across(fraction, side)), message).toBe(explored);
+          expect(await zonesAt(app, ...arc.across(fraction, side)), message).toEqual(zones);
         }
       }
-      expect(await isExplored(app, offTheArc.lat, offTheArc.lon)).toBe(false);
+      expect(await zonesAt(app, offTheArc.lat, offTheArc.lon)).toEqual([]);
     },
   );
 
