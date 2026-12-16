@@ -1,17 +1,39 @@
 import * as maplibregl from "maplibre-gl";
 import workerUrl from "maplibre-gl/dist/maplibre-gl-worker.mjs?url";
 import { MAX_LATITUDE, type FogQueryResult } from "./fog.ts";
+import { chosenLanguage, localeFor, type Language } from "./i18n/locale.ts";
+import { textsFor, type Texts } from "./i18n/texts.ts";
 import { setUpImportAction } from "./import-action.ts";
-import { historyIsEmpty } from "./imports.ts";
+import { historyIsEmpty, type Import } from "./imports.ts";
 import { fetchImports, showImports } from "./imports-list.ts";
-import { provideImages, showZones, styleFor } from "./map-layers.ts";
+import { setUpLanguageSelector } from "./language-selector.ts";
+import { setUpMapControls } from "./map-controls.ts";
+import { provideImages, showNamesIn, showZones, styleFor } from "./map-layers.ts";
+import { showTexts } from "./page-texts.ts";
 import { setUpPanels } from "./panels.ts";
 import { applyToInterface, DEFAULT_SKIN } from "./skins/index.ts";
 
 const skin = DEFAULT_SKIN;
-// Spanish is the interface's default language; choosing it comes later.
-const LANGUAGE = "es";
 applyToInterface(skin, document);
+
+/** Where this device keeps the language chosen for the interface. */
+const LANGUAGE_KEY = "fow.language";
+
+/** Browser storage, where the browser allows it. */
+function storage(): Storage | undefined {
+  try {
+    return localStorage;
+  } catch {
+    return undefined;
+  }
+}
+
+/** The interface's texts in `language`, in the browser's regional variant of it, under the Skin's Thematic Names. */
+const textsIn = (language: Language): Texts => textsFor(localeFor(language, navigator.languages), skin.thematicNames);
+
+let language = chosenLanguage(storage()?.getItem(LANGUAGE_KEY) ?? null);
+let texts = textsIn(language);
+showTexts(document, texts);
 
 // MapLibre looks for its worker next to its own module, which bundling moves; point it at the emitted asset.
 maplibregl.setWorkerUrl(workerUrl);
@@ -22,11 +44,12 @@ const map = new maplibregl.Map({
   renderWorldCopies: false,
   center: [0, 20],
   zoom: 1.5,
-  style: styleFor(skin, LANGUAGE),
+  style: styleFor(skin, language),
+  locale: texts.mapControls,
+  attributionControl: false,
 });
 provideImages(map, skin);
-// The Skin styles the zoom controls; the compass is the interface's own.
-map.addControl(new maplibregl.NavigationControl({ showCompass: false }));
+const mapControls = setUpMapControls(map);
 
 let inFlightFogQuery: AbortController | undefined;
 
@@ -79,21 +102,45 @@ map.on("click", () => {
 const guide = required("#journal .guide");
 const importsSection = required("#settings .imports");
 
+let imports: readonly Import[] = [];
+
 /** Shows the Imports done, and the guide to the first Import while the History is empty. Returns whether it is. */
 async function refreshImports(): Promise<boolean> {
-  const imports = await fetchImports();
-  showImports(importsSection, imports, LANGUAGE);
+  imports = await fetchImports();
+  showImports(importsSection, imports, texts);
   const empty = historyIsEmpty(imports);
   guide.hidden = !empty;
   return empty;
 }
 
-setUpImportAction(required("#journal .import"), LANGUAGE, () => {
-  void refreshFog();
-  refreshImports().catch(console.error);
-});
+const importAction = setUpImportAction(
+  required("#journal .import"),
+  () => texts,
+  () => {
+    void refreshFog();
+    refreshImports().catch(console.error);
+  },
+);
 
-// With an empty History, the Bitácora greets the user with how to make the first Import.
+/** Switches the whole interface, and the map's names, to `chosen`, and keeps the choice on this device. */
+function switchLanguage(chosen: Language): void {
+  language = chosen;
+  storage()?.setItem(LANGUAGE_KEY, chosen);
+  texts = textsIn(chosen);
+  showTexts(document, texts);
+  showImports(importsSection, imports, texts);
+  importAction.retell();
+  mapControls.localize(texts);
+  // The style takes the names' language from its start; until it is loaded, it can't take another.
+  if (map.isStyleLoaded()) showNamesIn(map, chosen);
+  else map.once("idle", () => {
+    showNamesIn(map, language);
+  });
+}
+
+setUpLanguageSelector(required("#settings .language select") as HTMLSelectElement, language, switchLanguage);
+
+// With an empty History, the Journal greets the user with how to make the first Import.
 refreshImports()
   .then((empty) => {
     if (empty && !panels.open) panels.dispatch({ flap: "journal" });

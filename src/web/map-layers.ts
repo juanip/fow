@@ -6,6 +6,7 @@ import type {
   StyleSpecification,
 } from "maplibre-gl";
 import { exploredFrom, fogFrom, transitFogFrom, type FogQueryResult } from "./fog.ts";
+import type { Language } from "./i18n/locale.ts";
 import type { LinePaint, Skin } from "./skins/skin.ts";
 
 /** Vector tiles in the OpenMapTiles schema (ADR 0005). Any source in that schema can replace it. */
@@ -35,9 +36,9 @@ const empty = { type: "FeatureCollection", features: [] } satisfies FogQueryResu
  * base map, the wash on the Explored Zone, the Transit Zone, the Fog and its frontier, the land's silhouette through the
  * Fog, and the names above everything, shown only where `showZones` finds them explored.
  */
-export function styleFor(skin: Skin, language: string): StyleSpecification {
+export function styleFor(skin: Skin, language: Language): StyleSpecification {
   const look = skin.baseMap;
-  const name: ExpressionSpecification = ["coalesce", ["get", `name:${language}`], ["get", "name"]];
+  const name = nameIn(language);
   const layers: LayerSpecification[] = [
     { id: "land", type: "background", paint: { "background-color": look.land } },
     {
@@ -131,6 +132,18 @@ export function styleFor(skin: Skin, language: string): StyleSpecification {
     },
     layers,
   };
+}
+
+/** A feature's name in `language`, or in the local one where the base map has none in it. */
+const nameIn = (language: Language): ExpressionSpecification => [
+  "coalesce",
+  ["get", `name:${language}`],
+  ["get", "name"],
+];
+
+/** Shows the base map's names in `language`. */
+export function showNamesIn(map: maplibregl.Map, language: Language): void {
+  for (const layer of [STREET_NAMES, PLACE_NAMES]) map.setLayoutProperty(layer, "text-field", nameIn(language));
 }
 
 function road(id: string, classes: string[], paint: LinePaint, minzoom = 0): LayerSpecification {

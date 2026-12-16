@@ -12,35 +12,11 @@ export interface Import {
   invalid: number | null;
 }
 
-const SOURCE_NAMES: Record<string, string> = { "android-timeline": "Android Timeline" };
-
-const countIn = (locale: string) => (value: number, one: string, many: string) =>
-  `${value.toLocaleString(locale)} ${value === 1 ? one : many}`;
-
-/** The summary of an Import just done: the Points read, which were new, and the Imprecise Points and Invalid Entries. */
-export function importSummary(imported: Import, locale: string): string {
-  const count = countIn(locale);
-  return [
-    `${count(imported.read, "punto leído", "puntos leídos")}: ${count(imported.new, "nuevo", "nuevos")} y ${imported.duplicates.toLocaleString(locale)} que ya estaban en el historial.`,
-    imported.imprecise ? `${count(imported.imprecise, "punto impreciso", "puntos imprecisos")}.` : [],
-    imported.invalid ? `${count(imported.invalid, "entrada inválida omitida", "entradas inválidas omitidas")}.` : [],
-  ]
-    .flat()
-    .join(" ");
-}
-
-/** How the list of Imports describes one: its Source and how many new Points, Imprecise Points and Invalid Entries. */
-export function importDetails(imported: Import, locale: string): string {
-  const count = countIn(locale);
-  return [
-    SOURCE_NAMES[imported.source] ?? imported.source,
-    count(imported.new, "punto nuevo", "puntos nuevos"),
-    imported.imprecise ? count(imported.imprecise, "punto impreciso", "puntos imprecisos") : [],
-    imported.invalid ? count(imported.invalid, "entrada inválida", "entradas inválidas") : [],
-  ]
-    .flat()
-    .join(" · ");
-}
+/**
+ * Why an Import failed: the server couldn't be reached, the file isn't one the Source's reader understands, or the
+ * server failed otherwise (with the HTTP status).
+ */
+export type ImportFailure = { reason: "unreachable" } | { reason: "unrecognized" } | { reason: "failed"; status: number };
 
 /** Whether the History has no Points: every Point in it was new to some Import. */
 export function historyIsEmpty(imports: readonly Import[]): boolean {

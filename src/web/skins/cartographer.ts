@@ -133,4 +133,8 @@ export const cartographer: Skin = {
     "--font": 'Georgia, "Iowan Old Style", "Palatino Linotype", serif',
   },
   themeColor: AGED_PAPER,
+  thematicNames: {
+    es: { journal: "Bitácora", settings: "Instrumentos", import: "Asentar un viaje" },
+    en: { journal: "Logbook", settings: "Instruments", import: "Log a voyage" },
+  },
 };

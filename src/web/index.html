@@ -11,10 +11,10 @@
 
     <header class="cartouche">
       <h1>Terra Cognita</h1>
-      <p>Crónicas del explorador</p>
+      <p data-text="subtitle"></p>
     </header>
 
-    <button id="compass" type="button" aria-label="Orientar el mapa al norte" title="Norte">
+    <button id="compass" type="button" data-label="compassLabel" data-title="compassTitle">
       <svg viewBox="0 0 100 100" aria-hidden="true">
         <g class="rings">
           <circle cx="50" cy="50" r="38" />
@@ -28,36 +28,28 @@
     </button>
 
     <div id="drawer">
-      <nav class="flaps" aria-label="Paneles">
-        <button type="button" class="flap" data-panel="journal" aria-controls="journal" aria-expanded="false">
-          Bitácora
-        </button>
-        <button type="button" class="flap" data-panel="settings" aria-controls="settings" aria-expanded="false">
-          Ajustes
-        </button>
+      <nav class="flaps" data-label="panels">
+        <button type="button" class="flap" data-panel="journal" aria-controls="journal" aria-expanded="false" data-text="journal"></button>
+        <button type="button" class="flap" data-panel="settings" aria-controls="settings" aria-expanded="false" data-text="settings"></button>
       </nav>
 
       <aside id="journal" class="panel" aria-labelledby="journal-heading" hidden inert>
         <header>
-          <h2 id="journal-heading">Bitácora</h2>
-          <button type="button" class="close" aria-label="Cerrar">×</button>
+          <h2 id="journal-heading" data-text="journal"></h2>
+          <button type="button" class="close" data-label="close">×</button>
         </header>
 
         <section class="guide" aria-labelledby="guide-heading" hidden>
-          <h3 id="guide-heading">Para empezar</h3>
-          <p>Estas crónicas se escriben con la Cronología de tu teléfono Android:</p>
-          <ol>
-            <li>En el teléfono, abrí <em>Configuración › Ubicación › Servicios de ubicación › Cronología</em>.</li>
-            <li>Tocá <em>Exportar datos de Cronología</em> y guardá el archivo <code>Timeline.json</code>.</li>
-            <li>Volvé acá, tocá <em>Asentar un viaje</em> y elegí ese archivo.</li>
-          </ol>
+          <h3 id="guide-heading" data-text="guideHeading"></h3>
+          <p data-text="guideIntro"></p>
+          <ol data-rich-list="guideSteps"></ol>
         </section>
 
-        <section class="import" aria-label="Importar">
+        <section class="import" data-label="import">
           <label class="import-action">
             <input type="file" name="file" />
-            <span>Asentar un viaje</span>
-            <small>Importar un Timeline.json</small>
+            <span data-text="import"></span>
+            <small data-text="importHint"></small>
           </label>
           <progress hidden></progress>
           <output aria-live="polite"></output>
@@ -66,13 +58,18 @@
 
       <aside id="settings" class="panel" aria-labelledby="settings-heading" hidden inert>
         <header>
-          <h2 id="settings-heading">Ajustes</h2>
-          <button type="button" class="close" aria-label="Cerrar">×</button>
+          <h2 id="settings-heading" data-text="settings"></h2>
+          <button type="button" class="close" data-label="close">×</button>
         </header>
 
+        <section class="language" aria-labelledby="language-heading">
+          <h3 id="language-heading" data-text="languageHeading"></h3>
+          <select aria-labelledby="language-heading"></select>
+        </section>
+
         <section class="imports" aria-labelledby="imports-heading">
-          <h3 id="imports-heading">Importaciones</h3>
-          <p class="empty">Todavía no se importó nada.</p>
+          <h3 id="imports-heading" data-text="importsHeading"></h3>
+          <p class="empty" data-text="importsEmpty"></p>
           <ol></ol>
         </section>
       </aside>

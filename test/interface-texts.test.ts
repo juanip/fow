@@ -1,0 +1,116 @@
+import { describe, expect, test } from "vitest";
+import { textsFor } from "../src/web/i18n/texts.ts";
+import type { Import } from "../src/web/imports.ts";
+import { cartographer } from "../src/web/skins/cartographer.ts";
+
+const anImport = (overrides: Partial<Import> = {}): Import => ({
+  id: 1,
+  source: "android-timeline",
+  importedAt: "2026-03-05T14:30:00Z",
+  read: 0,
+  new: 0,
+  duplicates: 0,
+  imprecise: 0,
+  invalid: 0,
+  ...overrides,
+});
+
+const spanish = textsFor("es", {});
+const english = textsFor("en", {});
+
+describe("an Import in the list of Imports", () => {
+  const imported = anImport({ read: 60_000, new: 48_020, duplicates: 11_980, imprecise: 12_345, invalid: 10_001 });
+
+  test("tells its Source, new Points, Imprecise Points and Invalid Entries", () => {
+    expect(spanish.importDetails(imported)).toBe(
+      "Cronología de Android · 48.020 puntos nuevos · 12.345 puntos imprecisos · 10.001 entradas inválidas",
+    );
+  });
+
+  test("tells them in English", () => {
+    expect(english.importDetails(imported)).toBe(
+      "Android Timeline · 48,020 new points · 12,345 imprecise points · 10,001 invalid entries",
+    );
+  });
+
+  test("leaves out the Imprecise Points and Invalid Entries it had none of, or didn't count", () => {
+    expect(spanish.importDetails(anImport({ read: 1, new: 1, imprecise: 0, invalid: null }))).toBe(
+      "Cronología de Android · 1 punto nuevo",
+    );
+  });
+
+  test("counts one of each in the singular", () => {
+    const single = anImport({ read: 1, imprecise: 1, invalid: 1, duplicates: 1 });
+    expect(spanish.importDetails(single)).toBe(
+      "Cronología de Android · 0 puntos nuevos · 1 punto impreciso · 1 entrada inválida",
+    );
+    expect(english.importDetails(single)).toBe(
+      "Android Timeline · 0 new points · 1 imprecise point · 1 invalid entry",
+    );
+  });
+
+  test("names a Source the interface doesn't know by its identifier", () => {
+    expect(english.importDetails(anImport({ source: "some-source" }))).toBe("some-source · 0 new points");
+  });
+});
+
+describe("the summary of an Import just done", () => {
+  const imported = anImport({ read: 60_000, new: 48_020, duplicates: 11_980, imprecise: 12_345, invalid: 10_001 });
+
+  test("tells the Points read, new and already in the History, and the Imprecise Points and Invalid Entries", () => {
+    expect(spanish.importSummary(imported)).toBe(
+      "60.000 puntos leídos: 48.020 nuevos y 11.980 que ya estaban en el historial. 12.345 puntos imprecisos. 10.001 entradas inválidas omitidas.",
+    );
+  });
+
+  test("tells them in English", () => {
+    expect(english.importSummary(imported)).toBe(
+      "60,000 points read: 48,020 new and 11,980 already in the history. 12,345 imprecise points. 10,001 invalid entries skipped.",
+    );
+  });
+
+  test("leaves out the Imprecise Points and Invalid Entries it had none of, and counts one in the singular", () => {
+    expect(spanish.importSummary(anImport({ read: 1, new: 1 }))).toBe(
+      "1 punto leído: 1 nuevo y 0 que ya estaban en el historial.",
+    );
+    expect(english.importSummary(anImport({ read: 1, new: 1, imprecise: 1, invalid: 1 }))).toBe(
+      "1 point read: 1 new and 0 already in the history. 1 imprecise point. 1 invalid entry skipped.",
+    );
+  });
+});
+
+describe("the progress of an Import", () => {
+  test("tells how much of the file has been sent, in whole percents", () => {
+    // Spanish keeps the sign apart with a no-break space.
+    expect(spanish.importReading(0.429)).toBe("Leyendo el archivo… 42 %");
+    expect(english.importReading(0.429)).toBe("Reading the file… 42%");
+  });
+
+  test("doesn't fall a percent short of a part a hair under it in binary", () => {
+    expect(english.importReading(0.29)).toBe("Reading the file… 29%");
+    expect(english.importReading(1)).toBe("Reading the file… 100%");
+  });
+});
+
+describe("the interface's wording", () => {
+  test("follows the cartographer's Thematic Names in each language", () => {
+    const es = textsFor("es-AR", cartographer.thematicNames);
+    const en = textsFor("en-US", cartographer.thematicNames);
+    expect([es.journal, es.settings, es.import]).toEqual(["Bitácora", "Instrumentos", "Asentar un viaje"]);
+    expect([en.journal, en.settings, en.import]).toEqual(["Logbook", "Instruments", "Log a voyage"]);
+    expect(es.guideSteps.at(-1)).toContain("*Asentar un viaje*");
+  });
+
+  test("uses the domain's terms with a Skin that names nothing", () => {
+    const es = textsFor("es", {});
+    expect([es.journal, es.settings, es.import]).toEqual(["Diario", "Ajustes", "Importar"]);
+  });
+
+  test("differs between Spanish and English in every text", () => {
+    const strings = (texts: object) =>
+      Object.entries(texts).filter((entry): entry is [string, string] => typeof entry[1] === "string" && entry[0] !== "locale");
+    const englishTexts = new Map(strings(english));
+    const same = strings(spanish).filter(([key, text]) => englishTexts.get(key) === text);
+    expect(same).toEqual([]);
+  });
+});

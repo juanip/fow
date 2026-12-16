@@ -1,17 +1,30 @@
-import { importSummary, type Import } from "./imports.ts";
+import type { Texts } from "./i18n/texts.ts";
+import type { Import, ImportFailure } from "./imports.ts";
+
+/** The Import action, wired. */
+export interface ImportAction {
+  /** Tells what it last told again, in the texts in use now. */
+  retell(): void;
+}
 
 /**
  * Wires the Import action: choosing a file sends it as an Import at once, showing how much of it has been sent, then
- * the Import's summary, and calls `onImported`.
+ * the Import's summary, and calls `onImported`. It speaks with the texts `texts` gives at each moment.
  */
-export function setUpImportAction(section: HTMLElement, locale: string, onImported: (imported: Import) => void): void {
+export function setUpImportAction(
+  section: HTMLElement,
+  texts: () => Texts,
+  onImported: (imported: Import) => void,
+): ImportAction {
   const input = section.querySelector<HTMLInputElement>('input[type="file"]');
   const progress = section.querySelector("progress");
   const output = section.querySelector("output");
   if (!input || !progress || !output) throw new Error("The Import action is missing its controls");
 
-  const show = (message: string, state: "busy" | "done" | "error") => {
-    output.textContent = message;
+  let told: ((texts: Texts) => string) | undefined;
+  const tell = (message: (texts: Texts) => string, state: "busy" | "done" | "error") => {
+    told = message;
+    output.textContent = message(texts());
     output.dataset.state = state;
   };
   const showProgress = (sent: number | null) => {
@@ -19,10 +32,10 @@ export function setUpImportAction(section: HTMLElement, locale: string, onImport
     if (sent === null) {
       // Indeterminate: the server is still working the Points into the History.
       progress.removeAttribute("value");
-      show("Trazando el mapa…", "busy");
+      tell((t) => t.importDrawing, "busy");
     } else {
       progress.value = sent;
-      show(`Leyendo el viaje… ${Math.floor(sent * 100).toLocaleString(locale)} %`, "busy");
+      tell((t) => t.importReading(sent), "busy");
     }
   };
 
@@ -34,11 +47,13 @@ export function setUpImportAction(section: HTMLElement, locale: string, onImport
     showProgress(0);
     sendImport(file, showProgress)
       .then((imported) => {
-        show(importSummary(imported, locale), "done");
+        tell((t) => t.importSummary(imported), "done");
         onImported(imported);
       })
       .catch((error: unknown) => {
-        show(error instanceof Error ? error.message : String(error), "error");
+        const failure = error instanceof ImportFailed ? error.failure : null;
+        if (failure) tell((t) => t.importFailure(failure), "error");
+        else tell(() => (error instanceof Error ? error.message : String(error)), "error");
       })
       .finally(() => {
         progress.hidden = true;
@@ -47,6 +62,20 @@ export function setUpImportAction(section: HTMLElement, locale: string, onImport
         input.value = "";
       });
   });
+
+  return {
+    retell() {
+      if (told) output.textContent = told(texts());
+    },
+  };
+}
+
+class ImportFailed extends Error {
+  readonly failure: ImportFailure;
+  constructor(failure: ImportFailure) {
+    super(`The Import failed: ${JSON.stringify(failure)}`);
+    this.failure = failure;
+  }
 }
 
 /**
@@ -66,7 +95,7 @@ function sendImport(file: File, onProgress: (sent: number | null) => void): Prom
       onProgress(null);
     });
     request.addEventListener("error", () => {
-      reject(new Error("No se pudo asentar el viaje: el servidor no responde."));
+      reject(new ImportFailed({ reason: "unreachable" }));
     });
     request.addEventListener("load", () => {
       const body = request.response as unknown;
@@ -74,14 +103,10 @@ function sendImport(file: File, onProgress: (sent: number | null) => void): Prom
         resolve(body as Import);
         return;
       }
-      // Only a 400 carries a message meant for the user.
-      const message = (body as { error?: unknown } | null)?.error;
+      // A 400 is a file the reader doesn't understand; the server's own words about it are for the developer.
+      if (request.status === 400) console.warn((body as { error?: unknown } | null)?.error);
       reject(
-        new Error(
-          request.status === 400 && typeof message === "string"
-            ? message
-            : `No se pudo asentar el viaje (${String(request.status)}).`,
-        ),
+        new ImportFailed(request.status === 400 ? { reason: "unrecognized" } : { reason: "failed", status: request.status }),
       );
     });
     request.send(file);

@@ -1,0 +1,70 @@
+import { counter, percent, type Catalogue } from "./messages.ts";
+
+const SOURCES: Record<string, string> = { "android-timeline": "Cronología de Android" };
+
+/** Spanish, the interface's default language. */
+export const es: Catalogue = {
+  name: "Español",
+  concepts: { journal: "Diario", settings: "Ajustes", import: "Importar" },
+  messages: (locale, names) => {
+    const count = counter(locale);
+    return {
+      subtitle: "Crónicas del explorador",
+      compassLabel: "Orientar el mapa al norte",
+      compassTitle: "Norte",
+      panels: "Paneles",
+      close: "Cerrar",
+
+      guideHeading: "Para empezar",
+      guideIntro: "Estas crónicas se escriben con la Cronología de tu teléfono Android:",
+      guideSteps: [
+        "En el teléfono, abrí *Configuración › Ubicación › Servicios de ubicación › Cronología*.",
+        "Tocá *Exportar datos de Cronología* y guardá el archivo `Timeline.json`.",
+        `Volvé acá, tocá *${names.import}* y elegí ese archivo.`,
+      ],
+
+      importHint: "Un archivo Timeline.json",
+      importReading: (sent) => `Leyendo el archivo… ${percent(locale, sent)}`,
+      importDrawing: "Trazando el mapa…",
+      importFailure: (failure) => {
+        switch (failure.reason) {
+          case "unreachable":
+            return "El servidor no responde. Probá de nuevo en un rato.";
+          case "unrecognized":
+            return "Ese archivo no es una exportación de la Cronología de Android.";
+          case "failed":
+            return `Algo falló en el servidor (error ${String(failure.status)}).`;
+        }
+      },
+      importSummary: (imported) =>
+        [
+          `${count(imported.read, "punto leído", "puntos leídos")}: ${count(imported.new, "nuevo", "nuevos")} y ${imported.duplicates.toLocaleString(locale)} que ya estaban en el historial.`,
+          imported.imprecise ? `${count(imported.imprecise, "punto impreciso", "puntos imprecisos")}.` : [],
+          imported.invalid ? `${count(imported.invalid, "entrada inválida omitida", "entradas inválidas omitidas")}.` : [],
+        ]
+          .flat()
+          .join(" "),
+      importDetails: (imported) =>
+        [
+          SOURCES[imported.source] ?? imported.source,
+          count(imported.new, "punto nuevo", "puntos nuevos"),
+          imported.imprecise ? count(imported.imprecise, "punto impreciso", "puntos imprecisos") : [],
+          imported.invalid ? count(imported.invalid, "entrada inválida", "entradas inválidas") : [],
+        ]
+          .flat()
+          .join(" · "),
+
+      importsHeading: "Importaciones",
+      importsEmpty: "Todavía no se importó nada.",
+      languageHeading: "Idioma",
+
+      mapControls: {
+        "Map.Title": "Mapa",
+        "NavigationControl.ZoomIn": "Acercar",
+        "NavigationControl.ZoomOut": "Alejar",
+        "AttributionControl.ToggleAttribution": "Mostrar u ocultar los créditos",
+        "AttributionControl.MapFeedback": "Corregir el mapa",
+      },
+    };
+  },
+};

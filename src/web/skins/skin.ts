@@ -4,6 +4,7 @@ import type {
   LineLayerSpecification,
   SymbolLayerSpecification,
 } from "maplibre-gl";
+import type { ThematicNames } from "../i18n/thematic-names.ts";
 
 export type FillPaint = NonNullable<FillLayerSpecification["paint"]>;
 export type LinePaint = NonNullable<LineLayerSpecification["paint"]>;
@@ -78,6 +79,8 @@ export interface Skin {
   interface: InterfaceProperties;
   /** The colour of the browser's own interface around the app (`theme-color`). */
   themeColor: string;
+  /** What the interface calls the domain concepts under this Skin, by locale key. */
+  thematicNames: ThematicNames;
 }
 
 /** A value that changes with the zoom, through its values at world (2), country (7) and city (12) zoom. */

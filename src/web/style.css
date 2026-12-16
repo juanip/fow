@@ -392,6 +392,17 @@ button {
 
 /* ---------- Settings panel ---------- */
 
+.language select {
+  width: 100%;
+  min-height: var(--touch);
+  padding: 0 10px;
+  border: var(--panel-border);
+  border-radius: var(--panel-radius);
+  background: var(--panel-background);
+  color: var(--panel-ink);
+  font: inherit;
+}
+
 .imports .empty {
   color: var(--panel-muted);
   font-style: italic;
