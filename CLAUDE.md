@@ -1,5 +1,7 @@
 # fow
 
+**Terra Cognita** is the app's name; `fow` stays as the repo's and the code's internal name. Use "Terra Cognita" in new issues, PRs and user-facing docs (earlier issues keep "fow"; don't rename them).
+
 A personal fog-of-war world map: the Fog covers everything the user hasn't explored and clears around every place they've been. Domain vocabulary lives in `CONTEXT.md`; decisions in `docs/adr/`.
 
 ## Language
