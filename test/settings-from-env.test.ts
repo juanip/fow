@@ -8,6 +8,10 @@ describe("Settings from the environment", () => {
       explorationSpeedKmh: 300,
       accuracyThresholdMeters: 200,
       minimumVisibleSizePx: 8,
+      knownCityDistanceMeters: 2000,
+      knownTownDistanceMeters: 1000,
+      knownVillageDistanceMeters: 500,
+      knownNeighbourhoodDistanceMeters: 300,
     });
   });
 
@@ -18,12 +22,20 @@ describe("Settings from the environment", () => {
         FOW_EXPLORATION_SPEED_KMH: "250.5",
         FOW_ACCURACY_THRESHOLD_METERS: "500",
         FOW_MINIMUM_VISIBLE_SIZE_PX: "12",
+        FOW_KNOWN_CITY_DISTANCE_METERS: "3000",
+        FOW_KNOWN_TOWN_DISTANCE_METERS: "1500",
+        FOW_KNOWN_VILLAGE_DISTANCE_METERS: "750",
+        FOW_KNOWN_NEIGHBOURHOOD_DISTANCE_METERS: "250",
       }),
     ).toEqual({
       sightRadiusMeters: 150,
       explorationSpeedKmh: 250.5,
       accuracyThresholdMeters: 500,
       minimumVisibleSizePx: 12,
+      knownCityDistanceMeters: 3000,
+      knownTownDistanceMeters: 1500,
+      knownVillageDistanceMeters: 750,
+      knownNeighbourhoodDistanceMeters: 250,
     });
   });
 
@@ -38,6 +50,7 @@ describe("Settings from the environment", () => {
     ["FOW_EXPLORATION_SPEED_KMH", "-300"],
     ["FOW_ACCURACY_THRESHOLD_METERS", "Infinity"],
     ["FOW_MINIMUM_VISIBLE_SIZE_PX", "8px"],
+    ["FOW_KNOWN_TOWN_DISTANCE_METERS", "-1"],
   ])("are rejected when %s is %j, naming the variable", (variable, value) => {
     expect(() => settingsFromEnv({ [variable]: value })).toThrow(variable);
   });

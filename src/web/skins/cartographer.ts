@@ -85,7 +85,7 @@ export const cartographer: Skin = {
       streetFont: ["Noto Sans Italic"],
       streetSize: 12,
       placeFont: ["Noto Sans Italic"],
-      placeSize: ["match", ["get", "class"], "city", 16, "town", 14, 12],
+      placeSize: ["match", ["get", "kind"], "city", 16, "town", 14, 12],
     },
   },
   // Strong far out, so the explored places stand out on the world map; faint up close, so the streets read clearly.

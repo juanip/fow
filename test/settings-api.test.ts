@@ -45,6 +45,10 @@ const chosen: Settings = {
   explorationSpeedKmh: 450.5,
   accuracyThresholdMeters: 75,
   minimumVisibleSizePx: 12,
+  knownCityDistanceMeters: 3_500,
+  knownTownDistanceMeters: 1_200,
+  knownVillageDistanceMeters: 650.5,
+  knownNeighbourhoodDistanceMeters: 150,
 };
 
 describe("the Settings API", () => {
@@ -80,6 +84,8 @@ describe("the Settings API", () => {
     ["an accuracy threshold that is not a number", { ...chosen, accuracyThresholdMeters: "a lot" }],
     ["a missing Minimum Visible Size", { ...chosen, minimumVisibleSizePx: undefined }],
     ["a null Sight Radius", { ...chosen, sightRadiusMeters: null }],
+    ["a city's distance of zero", { ...chosen, knownCityDistanceMeters: 0 }],
+    ["a missing neighbourhood's distance", { ...chosen, knownNeighbourhoodDistanceMeters: undefined }],
     ["no Settings at all", {}],
   ])("rejects %s, and keeps the Settings as they were", async (_case, payload) => {
     await putSettings(chosen);

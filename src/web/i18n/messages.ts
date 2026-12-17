@@ -100,6 +100,10 @@ const SETTING_UNITS: Record<SettingName, string> = {
   explorationSpeedKmh: "km/h",
   accuracyThresholdMeters: "m",
   minimumVisibleSizePx: "px",
+  knownCityDistanceMeters: "m",
+  knownTownDistanceMeters: "m",
+  knownVillageDistanceMeters: "m",
+  knownNeighbourhoodDistanceMeters: "m",
 };
 
 /** A Setting's value in `locale`'s numerals, and its unit, kept on the same line. */

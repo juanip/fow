@@ -1,0 +1,108 @@
+import type { FeatureCollection, Point } from "geojson";
+import type pg from "pg";
+import type { Rectangle } from "./fog-query.ts";
+import { PLACE_KINDS, type PlaceKind } from "./gazetteer.ts";
+import type { NameLanguage } from "./geonames/dump.ts";
+import type { Settings } from "./settings.ts";
+
+/**
+ * Within how many meters of its position some Explored Zone makes a place of each kind a Known Place, as the Settings
+ * have it. The distance grows with the kind: entering a city makes it known, skirting it on a ring road doesn't.
+ */
+export function knownPlaceDistances(settings: Settings): Record<PlaceKind, number> {
+  return {
+    city: settings.knownCityDistanceMeters,
+    town: settings.knownTownDistanceMeters,
+    village: settings.knownVillageDistanceMeters,
+    neighbourhood: settings.knownNeighbourhoodDistanceMeters,
+  };
+}
+
+/**
+ * Fewer meters than a degree of latitude spans anywhere on the globe, and than a degree of longitude spans on the
+ * equator: a degree of longitude spans this times the cosine of the latitude, or more.
+ */
+const MIN_METERS_PER_DEGREE = 110_000;
+
+/** From this latitude on, the box around a place spans every longitude. */
+const POLAR_LATITUDE = 89;
+
+/**
+ * The Known Place rule, as a SQL condition: true for the Gazetteer place `place` (a row of `gazetteer_place`) when some
+ * geometry of `explored` (a table, or a subquery in parentheses, with a `geom` in WGS 84) lies within its kind's
+ * distance of its position. `distances` is the SQL of a jsonb parameter holding `knownPlaceDistances`.
+ *
+ * Whatever `explored` holds is all that counts: it must be Explored Zone, or what clears it, and never Transit Zone. The
+ * geometries are first narrowed down by a box around the place, as far as its distance reaches in any direction, which
+ * an index on them can answer; then measured on the globe. Rectangles don't cross the antimeridian (see the Fog Query),
+ * so neither does the box.
+ */
+export function knownPlaceCondition(place: string, explored: string, distances: string): string {
+  const distanceMeters = `(${distances}::jsonb ->> ${place}.kind)::float8`;
+  const reachDegrees = `${distanceMeters} / ${String(MIN_METERS_PER_DEGREE)}`;
+  const farthestLatitude = `abs(ST_Y(${place}.position)) + ${reachDegrees}`;
+  const reachLongitude = `CASE WHEN ${farthestLatitude} >= ${String(POLAR_LATITUDE)} THEN 360
+                               ELSE ${reachDegrees} / cos(radians(${farthestLatitude})) END`;
+  return `EXISTS (
+    SELECT FROM ${explored} AS explored
+     WHERE explored.geom && ST_Expand(${place}.position, ${reachLongitude}, ${reachDegrees})
+       AND ST_DWithin(explored.geom::geography, ${place}.position::geography, ${distanceMeters})
+  )`;
+}
+
+/**
+ * From which zoom level the map shows the names of each kind of place: the lower kinds are dropped as it zooms out, as
+ * base maps do.
+ */
+const KIND_MIN_ZOOM: Record<PlaceKind, number> = { city: 0, town: 7, village: 10, neighbourhood: 12 };
+
+/** The kinds of place whose names the map shows at a zoom level. */
+const kindsShownAt = (zoom: number): PlaceKind[] => PLACE_KINDS.filter((kind) => zoom >= KIND_MIN_ZOOM[kind]);
+
+/** Known Places, each with its kind and its name in one language. */
+export type KnownPlaceCollection = FeatureCollection<Point, { id: number; kind: PlaceKind; name: string }>;
+
+/**
+ * The Known Places in the rectangle whose names the map shows at the zoom level, named in `language` (or with
+ * GeoNames' name where they have none in it): the larger kinds first, and the most populated first within a kind, at
+ * most `limit` of them.
+ */
+export async function knownPlacesIn(
+  pool: pg.Pool,
+  settings: Settings,
+  rectangle: Rectangle,
+  zoom: number,
+  language: NameLanguage,
+  limit: number,
+): Promise<KnownPlaceCollection> {
+  const kinds = kindsShownAt(zoom);
+  const { rows } = await pool.query<{ id: number; kind: PlaceKind; lon: number; lat: number; name: string }>(
+    `SELECT place.id, place.kind, ST_X(place.position) AS lon, ST_Y(place.position) AS lat,
+            coalesce(CASE $6 WHEN 'es' THEN place.name_es WHEN 'en' THEN place.name_en END, place.name) AS name
+       FROM gazetteer_place AS place
+      WHERE place.position && ST_MakeEnvelope($1, $2, $3, $4, 4326)
+        AND place.kind = ANY ($5::text[])
+        AND ${knownPlaceCondition("place", "(SELECT geom FROM zone WHERE kind = 'explored')", "$7")}
+      ORDER BY array_position($8::text[], place.kind), place.population DESC, place.id
+      LIMIT $9`,
+    [
+      rectangle.west,
+      rectangle.south,
+      rectangle.east,
+      rectangle.north,
+      kinds,
+      language,
+      JSON.stringify(knownPlaceDistances(settings)),
+      PLACE_KINDS,
+      limit,
+    ],
+  );
+  return {
+    type: "FeatureCollection",
+    features: rows.map(({ id, kind, lon, lat, name }) => ({
+      type: "Feature",
+      geometry: { type: "Point", coordinates: [lon, lat] },
+      properties: { id, kind, name },
+    })),
+  };
+}

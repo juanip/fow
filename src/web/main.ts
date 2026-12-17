@@ -5,16 +5,18 @@ import { setUpGazetteerSection } from "./gazetteer.ts";
 import { chosenLanguage, localeFor, type Language } from "./i18n/locale.ts";
 import { textsFor, type Texts } from "./i18n/texts.ts";
 import { setUpImportAction } from "./import-action.ts";
+import { fetchKnownPlaces } from "./known-places.ts";
 import { historyIsEmpty, type Import } from "./imports.ts";
 import { fetchImports, showImports } from "./imports-list.ts";
 import { setUpLanguageSelector } from "./language-selector.ts";
 import { setUpMapControls } from "./map-controls.ts";
-import { provideImages, showNamesIn, showZones, styleFor } from "./map-layers.ts";
+import { provideImages, showKnownPlaces, showNamesIn, showZones, styleFor } from "./map-layers.ts";
 import { showTexts } from "./page-texts.ts";
 import { setUpPanels } from "./panels.ts";
 import { setUpSettingSliders } from "./setting-sliders.ts";
 import { fetchSettings } from "./settings.ts";
 import { applyToInterface, DEFAULT_SKIN } from "./skins/index.ts";
+import { viewQuery, type View } from "./view.ts";
 
 const skin = DEFAULT_SKIN;
 applyToInterface(skin, document);
@@ -54,6 +56,18 @@ const map = new maplibregl.Map({
 provideImages(map, skin);
 const mapControls = setUpMapControls(map);
 
+/** What the map shows now, within the one world it shows: a rectangle and a zoom level. */
+function currentView(): View {
+  const bounds = map.getBounds();
+  return {
+    west: Math.max(bounds.getWest(), -180),
+    south: Math.max(bounds.getSouth(), -MAX_LATITUDE),
+    east: Math.min(bounds.getEast(), 180),
+    north: Math.min(bounds.getNorth(), MAX_LATITUDE),
+    zoom: map.getZoom(),
+  };
+}
+
 let inFlightFogQuery: AbortController | undefined;
 
 async function refreshFog(): Promise<void> {
@@ -61,16 +75,8 @@ async function refreshFog(): Promise<void> {
   const controller = new AbortController();
   inFlightFogQuery = controller;
 
-  const bounds = map.getBounds();
-  const params = new URLSearchParams({
-    west: String(Math.max(bounds.getWest(), -180)),
-    south: String(Math.max(bounds.getSouth(), -MAX_LATITUDE)),
-    east: String(Math.min(bounds.getEast(), 180)),
-    north: String(Math.min(bounds.getNorth(), MAX_LATITUDE)),
-    zoom: String(map.getZoom()),
-  });
   try {
-    const response = await fetch(`/api/fog?${params.toString()}`, { signal: controller.signal });
+    const response = await fetch(`/api/fog?${viewQuery(currentView()).toString()}`, { signal: controller.signal });
     if (!response.ok) throw new Error(`Fog Query failed: ${String(response.status)}`);
     const zones = (await response.json()) as FogQueryResult;
     showZones(map, zones);
@@ -79,8 +85,28 @@ async function refreshFog(): Promise<void> {
   }
 }
 
-map.on("load", () => void refreshFog());
-map.on("moveend", () => void refreshFog());
+let inFlightKnownPlaces: AbortController | undefined;
+
+/** Shows the names of the Known Places in view, in the interface's language. */
+async function refreshKnownPlaces(): Promise<void> {
+  inFlightKnownPlaces?.abort();
+  const controller = new AbortController();
+  inFlightKnownPlaces = controller;
+  try {
+    showKnownPlaces(map, await fetchKnownPlaces(currentView(), language, controller.signal));
+  } catch (error) {
+    if (!controller.signal.aborted) console.error(error);
+  }
+}
+
+/** Shows the map anew, as the History, the Settings or the Gazetteer now make it. */
+function refreshMap(): void {
+  void refreshFog();
+  void refreshKnownPlaces();
+}
+
+map.on("load", refreshMap);
+map.on("moveend", refreshMap);
 
 /** Finds an element the page is built with. */
 function required(selector: string): HTMLElement {
@@ -120,7 +146,7 @@ const importAction = setUpImportAction(
   required("#journal .import"),
   () => texts,
   () => {
-    void refreshFog();
+    refreshMap();
     refreshImports().catch(console.error);
   },
 );
@@ -129,7 +155,7 @@ const importAction = setUpImportAction(
 const settingSliders = setUpSettingSliders(
   required("#settings .exploration"),
   () => texts,
-  () => void refreshFog(),
+  refreshMap,
 );
 fetchSettings()
   .then((settings) => {
@@ -137,7 +163,8 @@ fetchSettings()
   })
   .catch(console.error);
 
-const gazetteerSection = setUpGazetteerSection(required("#settings .gazetteer"), () => texts);
+// A Gazetteer just loaded may know places the map named none of.
+const gazetteerSection = setUpGazetteerSection(required("#settings .gazetteer"), () => texts, () => void refreshKnownPlaces());
 
 /** Switches the whole interface, and the map's names, to `chosen`, and keeps the choice on this device. */
 function switchLanguage(chosen: Language): void {
@@ -150,6 +177,7 @@ function switchLanguage(chosen: Language): void {
   settingSliders.retell();
   gazetteerSection.retell();
   mapControls.localize(texts);
+  void refreshKnownPlaces();
   // The style takes the names' language from its start; until it is loaded, it can't take another.
   if (map.isStyleLoaded()) showNamesIn(map, chosen);
   else map.once("idle", () => {

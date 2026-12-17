@@ -7,6 +7,7 @@ import type {
 } from "maplibre-gl";
 import { exploredFrom, fogFrom, transitFogFrom, type FogQueryResult } from "./fog.ts";
 import type { Language } from "./i18n/locale.ts";
+import type { KnownPlaces } from "./known-places.ts";
 import type { LinePaint, Skin } from "./skins/skin.ts";
 
 /** Vector tiles in the OpenMapTiles schema (ADR 0005). Any source in that schema can replace it. */
@@ -19,22 +20,19 @@ const ATTRIBUTION =
 const FOG = "fog";
 const TRANSIT_FOG = "transit-fog";
 const EXPLORED = "explored";
+const KNOWN_PLACES = "known-places";
 
 const STREET_NAMES = "street-names";
 const PLACE_NAMES = "place-names";
 
-const PLACE_KINDS: ExpressionSpecification = [
-  "in",
-  ["get", "class"],
-  ["literal", ["city", "town", "village", "suburb", "neighbourhood"]],
-];
-
 const empty = { type: "FeatureCollection", features: [] } satisfies FogQueryResult;
+const noPlaces = { type: "FeatureCollection", features: [] } satisfies KnownPlaces;
 
 /**
  * The map's layers in the Skin's looks, their names in `language` where the base map has them. From the bottom up: the
  * base map, the wash on the Explored Zone, the Transit Zone, the Fog and its frontier, the land's silhouette through the
- * Fog, and the names above everything, shown only where `showZones` finds them explored.
+ * Fog, and the names above everything: the streets' where `showZones` finds them explored, and the Known Places'
+ * (`showKnownPlaces`), whole. The base map's own place names aren't shown.
  */
 export function styleFor(skin: Skin, language: Language): StyleSpecification {
   const look = skin.baseMap;
@@ -113,10 +111,14 @@ export function styleFor(skin: Skin, language: Language): StyleSpecification {
     {
       id: PLACE_NAMES,
       type: "symbol",
-      source: BASE_MAP,
-      "source-layer": "place",
-      filter: false,
-      layout: { "text-field": name, "text-font": look.names.placeFont, "text-size": look.names.placeSize },
+      source: KNOWN_PLACES,
+      layout: {
+        "text-field": ["get", "name"],
+        "text-font": look.names.placeFont,
+        "text-size": look.names.placeSize,
+        // The larger kinds win where names collide; within a kind, the API lists the most populated first.
+        "symbol-sort-key": ["match", ["get", "kind"], "city", 0, "town", 1, "village", 2, 3],
+      },
       paint: look.names.paint,
     },
   ];
@@ -129,6 +131,7 @@ export function styleFor(skin: Skin, language: Language): StyleSpecification {
       [FOG]: { type: "geojson", data: fogFrom(empty) },
       [TRANSIT_FOG]: { type: "geojson", data: transitFogFrom(empty) },
       [EXPLORED]: { type: "geojson", data: exploredFrom(empty) },
+      [KNOWN_PLACES]: { type: "geojson", data: noPlaces },
     },
     layers,
   };
@@ -141,9 +144,14 @@ const nameIn = (language: Language): ExpressionSpecification => [
   ["get", "name"],
 ];
 
-/** Shows the base map's names in `language`. */
+/** Shows the base map's names (the streets') in `language`. */
 export function showNamesIn(map: maplibregl.Map, language: Language): void {
-  for (const layer of [STREET_NAMES, PLACE_NAMES]) map.setLayoutProperty(layer, "text-field", nameIn(language));
+  map.setLayoutProperty(STREET_NAMES, "text-field", nameIn(language));
+}
+
+/** Shows the names of these Known Places, as the API gave them, in place of those shown before. */
+export function showKnownPlaces(map: maplibregl.Map, places: KnownPlaces): void {
+  void map.getSource<maplibregl.GeoJSONSource>(KNOWN_PLACES)?.setData(places);
 }
 
 function road(id: string, classes: string[], paint: LinePaint, minzoom = 0): LayerSpecification {
@@ -168,8 +176,8 @@ export function provideImages(map: maplibregl.Map, skin: Skin): void {
 }
 
 /**
- * Shows the zones a Fog Query found. Names show whole above the Fog where they lie in the Explored Zone, and not at all
- * elsewhere: a street's where its segment lies in it, and (until Known Places) a place's where its point lies in it.
+ * Shows the zones a Fog Query found. A street's name shows whole above the Fog where its segment lies in the Explored
+ * Zone, and not at all elsewhere.
  */
 export function showZones(map: maplibregl.Map, zones: FogQueryResult): void {
   const explored = exploredFrom(zones);
@@ -179,5 +187,4 @@ export function showZones(map: maplibregl.Map, zones: FogQueryResult): void {
 
   const within: FilterSpecification = explored.geometry.coordinates.length > 0 ? ["within", explored.geometry] : false;
   map.setFilter(STREET_NAMES, within);
-  map.setFilter(PLACE_NAMES, within === false ? false : ["all", PLACE_KINDS, within]);
 }

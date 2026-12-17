@@ -33,7 +33,7 @@ export interface BaseMapLook {
     streetFont: string[];
     streetSize: TextSize;
     placeFont: string[];
-    /** May depend on the place's `class` (city, town, village…). */
+    /** May depend on the Known Place's `kind`: city, town, village or neighbourhood. */
     placeSize: TextSize;
   };
 }

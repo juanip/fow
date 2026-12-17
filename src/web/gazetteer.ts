@@ -57,9 +57,14 @@ export interface GazetteerSection {
 
 /**
  * Wires the section: its `output.status` tells the Gazetteer's age and size, or that it is being refreshed, and its
- * `button.refresh` asks for a refresh, which it then follows until it is over.
+ * `button.refresh` asks for a refresh, which it then follows until it is over. `onLoaded` is called whenever the
+ * Gazetteer is found loaded anew since the section first asked about it.
  */
-export function setUpGazetteerSection(section: HTMLElement, texts: () => Texts): GazetteerSection {
+export function setUpGazetteerSection(
+  section: HTMLElement,
+  texts: () => Texts,
+  onLoaded: () => void = () => undefined,
+): GazetteerSection {
   const output = section.querySelector("output.status");
   const button = section.querySelector<HTMLButtonElement>("button.refresh");
   if (!output || !button) throw new Error("The Gazetteer's section is missing its status or its button");
@@ -100,8 +105,10 @@ export function setUpGazetteerSection(section: HTMLElement, texts: () => Texts):
   const show = (request: GazetteerRequest) =>
     ask(request)
       .then((answer) => {
+        const reloaded = status !== undefined && answer.loadedAt !== status.loadedAt;
         status = answer;
         failure = undefined;
+        if (reloaded) onLoaded();
       })
       .catch((error: unknown) => {
         if (!(error instanceof GazetteerRequestFailed)) console.error(error);

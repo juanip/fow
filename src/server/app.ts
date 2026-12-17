@@ -5,8 +5,10 @@ import { Readable } from "node:stream";
 import { lockExploration, recomputeOutdatedZones, updateZones } from "./exploration.ts";
 import { queryFog, type Rectangle } from "./fog-query.ts";
 import { openGazetteer, type GazetteerStatus } from "./gazetteer.ts";
+import { NAME_LANGUAGES, type NameLanguage } from "./geonames/dump.ts";
 import { addToHistory } from "./history.ts";
 import { listImports, recordImport } from "./imports.ts";
+import { knownPlacesIn } from "./known-places.ts";
 import { migrate } from "./migrate.ts";
 import {
   DEFAULT_SETTINGS,
@@ -65,6 +67,16 @@ const fogQuerySchema = {
 
 type FogQueryString = Rectangle & { zoom: number };
 
+const knownPlacesSchema = {
+  querystring: {
+    type: "object",
+    required: [...fogQuerySchema.querystring.required, "lang"],
+    properties: { ...fogQuerySchema.querystring.properties, lang: { type: "string", enum: [...NAME_LANGUAGES] } },
+  },
+} as const;
+
+type KnownPlacesQueryString = FogQueryString & { lang: NameLanguage };
+
 const placesSchema = {
   querystring: { type: "object", required: ["west", "south", "east", "north"], properties: rectangleProperties },
 } as const;
@@ -120,6 +132,19 @@ export async function buildApp(options: AppOptions): Promise<App> {
     const fog = await queryFog(pool, settings, rectangle, zoom);
     return reply.type("application/geo+json").send(fog);
   });
+
+  app.get<{ Querystring: KnownPlacesQueryString }>(
+    "/api/known-places",
+    { schema: knownPlacesSchema },
+    async (request, reply) => {
+      const { zoom, lang, ...rectangle } = request.query;
+      if (!isRectangle(rectangle)) {
+        return reply.code(400).send(NOT_A_RECTANGLE);
+      }
+      const places = await knownPlacesIn(pool, settings, rectangle, zoom, lang, MAX_PLACES_LISTED);
+      return reply.type("application/geo+json").send(places);
+    },
+  );
 
   // Handed to the Source Reader as a stream: the uploaded file is never written anywhere.
   app.addContentTypeParser("application/octet-stream", (_request, payload, done) => {

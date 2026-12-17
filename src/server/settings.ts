@@ -13,6 +13,14 @@ export interface Settings {
   accuracyThresholdMeters: number;
   /** The Minimum Visible Size, in pixels. Only the Fog Query uses it: changing it recomputes nothing. */
   minimumVisibleSizePx: number;
+  /**
+   * Within how many meters of a city's position some Explored Zone makes it a Known Place; and likewise for the other
+   * kinds of place. Only what names the Known Places uses them: changing them recomputes nothing.
+   */
+  knownCityDistanceMeters: number;
+  knownTownDistanceMeters: number;
+  knownVillageDistanceMeters: number;
+  knownNeighbourhoodDistanceMeters: number;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -20,6 +28,10 @@ export const DEFAULT_SETTINGS: Settings = {
   explorationSpeedKmh: 300,
   accuracyThresholdMeters: 200,
   minimumVisibleSizePx: 8,
+  knownCityDistanceMeters: 2_000,
+  knownTownDistanceMeters: 1_000,
+  knownVillageDistanceMeters: 500,
+  knownNeighbourhoodDistanceMeters: 300,
 };
 
 /** The Settings' names, in the order the API and the Settings panel list them. */
@@ -28,6 +40,10 @@ export const SETTING_NAMES = [
   "explorationSpeedKmh",
   "accuracyThresholdMeters",
   "minimumVisibleSizePx",
+  "knownCityDistanceMeters",
+  "knownTownDistanceMeters",
+  "knownVillageDistanceMeters",
+  "knownNeighbourhoodDistanceMeters",
 ] as const satisfies readonly (keyof Settings)[];
 
 /** The environment variable each Setting's initial value is read from. */
@@ -36,6 +52,10 @@ const ENV_VARIABLES: Record<keyof Settings, string> = {
   explorationSpeedKmh: "FOW_EXPLORATION_SPEED_KMH",
   accuracyThresholdMeters: "FOW_ACCURACY_THRESHOLD_METERS",
   minimumVisibleSizePx: "FOW_MINIMUM_VISIBLE_SIZE_PX",
+  knownCityDistanceMeters: "FOW_KNOWN_CITY_DISTANCE_METERS",
+  knownTownDistanceMeters: "FOW_KNOWN_TOWN_DISTANCE_METERS",
+  knownVillageDistanceMeters: "FOW_KNOWN_VILLAGE_DISTANCE_METERS",
+  knownNeighbourhoodDistanceMeters: "FOW_KNOWN_NEIGHBOURHOOD_DISTANCE_METERS",
 };
 
 /**
@@ -66,12 +86,7 @@ export const settingsSchema = {
 
 /** Only the Settings, of an object that has them and maybe more. */
 export function pickSettings(source: Settings): Settings {
-  return {
-    sightRadiusMeters: source.sightRadiusMeters,
-    explorationSpeedKmh: source.explorationSpeedKmh,
-    accuracyThresholdMeters: source.accuracyThresholdMeters,
-    minimumVisibleSizePx: source.minimumVisibleSizePx,
-  };
+  return Object.fromEntries(SETTING_NAMES.map((name) => [name, source[name]])) as unknown as Settings;
 }
 
 /** The column each Setting is stored in. */
@@ -80,6 +95,10 @@ const COLUMNS: Record<keyof Settings, string> = {
   explorationSpeedKmh: "exploration_speed_kmh",
   accuracyThresholdMeters: "accuracy_threshold_m",
   minimumVisibleSizePx: "minimum_visible_size_px",
+  knownCityDistanceMeters: "known_city_distance_m",
+  knownTownDistanceMeters: "known_town_distance_m",
+  knownVillageDistanceMeters: "known_village_distance_m",
+  knownNeighbourhoodDistanceMeters: "known_neighbourhood_distance_m",
 };
 
 /** The Settings the user chose, or null while they have chosen none. */

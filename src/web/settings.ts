@@ -1,9 +1,16 @@
-/** The Settings as the API gives them: the Sight Radius, Exploration Speed, accuracy threshold and Minimum Visible Size. */
+/**
+ * The Settings as the API gives them: the Sight Radius, Exploration Speed, accuracy threshold, Minimum Visible Size,
+ * and the distance that makes each kind of place a Known Place.
+ */
 export interface Settings {
   sightRadiusMeters: number;
   explorationSpeedKmh: number;
   accuracyThresholdMeters: number;
   minimumVisibleSizePx: number;
+  knownCityDistanceMeters: number;
+  knownTownDistanceMeters: number;
+  knownVillageDistanceMeters: number;
+  knownNeighbourhoodDistanceMeters: number;
 }
 
 export type SettingName = keyof Settings;
@@ -22,6 +29,10 @@ export const SETTING_SLIDERS: readonly SettingSlider[] = [
   { name: "explorationSpeedKmh", min: 50, max: 1000, step: 10 },
   { name: "accuracyThresholdMeters", min: 10, max: 1000, step: 10 },
   { name: "minimumVisibleSizePx", min: 1, max: 32, step: 1 },
+  { name: "knownCityDistanceMeters", min: 100, max: 10_000, step: 100 },
+  { name: "knownTownDistanceMeters", min: 50, max: 5_000, step: 50 },
+  { name: "knownVillageDistanceMeters", min: 50, max: 3_000, step: 50 },
+  { name: "knownNeighbourhoodDistanceMeters", min: 50, max: 2_000, step: 50 },
 ];
 
 /**
