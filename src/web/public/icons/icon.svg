@@ -1,0 +1,33 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <!--
+    Terra Cognita's icon in the Cartographer Skin: the compass rose of the map, inked on parchment over an ochre-washed
+    clearing in the Fog. The PNG icons are rendered from this file and from icon-maskable.svg (see README, "Icons").
+  -->
+  <defs>
+    <radialGradient id="parchment" cx="50%" cy="50%" r="70%">
+      <stop offset="0" stop-color="#efe0b9" />
+      <stop offset="0.55" stop-color="#ead9b0" />
+      <stop offset="1" stop-color="#cdb27c" />
+    </radialGradient>
+    <filter id="bleed" x="-20%" y="-20%" width="140%" height="140%">
+      <feGaussianBlur stdDeviation="3" />
+    </filter>
+  </defs>
+  <rect width="512" height="512" rx="112" fill="url(#parchment)" />
+  <rect x="26" y="26" width="460" height="460" rx="90" fill="none" stroke="#4a3520" stroke-width="6" />
+  <rect x="40" y="40" width="432" height="432" rx="78" fill="none" stroke="#4a3520" stroke-width="2" />
+  <g transform="translate(256 256) scale(4.6)">
+    <circle r="36" fill="none" stroke="#9b7a48" stroke-width="4" opacity="0.55" filter="url(#bleed)" />
+    <circle r="36" fill="#d08a2e" opacity="0.4" />
+    <g fill="none" stroke="#4a3520" stroke-width="1.5">
+      <circle r="38" />
+      <circle r="33" stroke-dasharray="2 3" />
+    </g>
+    <path d="M0-27 4 0 0 27-4 0Z" fill="#8a6a44" opacity="0.7" transform="rotate(45)" />
+    <path d="M0-27 4 0 0 27-4 0Z" fill="#8a6a44" opacity="0.7" transform="rotate(-45)" />
+    <path d="M-40 0 0-8 40 0 0 8Z" fill="#8a6a44" />
+    <path d="M0-40 8 0 0 40-8 0Z" fill="#4a3520" />
+    <path d="M0-40 8 0H-8Z" fill="#8b3a2b" />
+    <circle r="2.2" fill="#f1e3bf" stroke="#4a3520" stroke-width="0.8" />
+  </g>
+</svg>

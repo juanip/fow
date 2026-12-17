@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <!--
+    The maskable variant of icon.svg: parchment to every edge, which the phone crops to its own shape, and the compass
+    rose within the safe zone (the centred circle 80% across).
+  -->
+  <defs>
+    <radialGradient id="parchment" cx="50%" cy="50%" r="70%">
+      <stop offset="0" stop-color="#efe0b9" />
+      <stop offset="0.55" stop-color="#ead9b0" />
+      <stop offset="1" stop-color="#cdb27c" />
+    </radialGradient>
+    <filter id="bleed" x="-20%" y="-20%" width="140%" height="140%">
+      <feGaussianBlur stdDeviation="3" />
+    </filter>
+  </defs>
+  <rect width="512" height="512" fill="url(#parchment)" />
+  <g transform="translate(256 256) scale(3.9)">
+    <circle r="36" fill="none" stroke="#9b7a48" stroke-width="4" opacity="0.55" filter="url(#bleed)" />
+    <circle r="36" fill="#d08a2e" opacity="0.4" />
+    <g fill="none" stroke="#4a3520" stroke-width="1.5">
+      <circle r="38" />
+      <circle r="33" stroke-dasharray="2 3" />
+    </g>
+    <path d="M0-27 4 0 0 27-4 0Z" fill="#8a6a44" opacity="0.7" transform="rotate(45)" />
+    <path d="M0-27 4 0 0 27-4 0Z" fill="#8a6a44" opacity="0.7" transform="rotate(-45)" />
+    <path d="M-40 0 0-8 40 0 0 8Z" fill="#8a6a44" />
+    <path d="M0-40 8 0 0 40-8 0Z" fill="#4a3520" />
+    <path d="M0-40 8 0H-8Z" fill="#8b3a2b" />
+    <circle r="2.2" fill="#f1e3bf" stroke="#4a3520" stroke-width="0.8" />
+  </g>
+</svg>

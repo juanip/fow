@@ -249,3 +249,9 @@ refreshImports()
     if (empty && !panels.open) panels.dispatch({ flap: "journal" });
   })
   .catch(console.error);
+
+// Installable as an app, where the browser allows it: only in a secure context (HTTPS, or localhost) is there a
+// service worker to register. The development server builds none.
+if (import.meta.env.PROD && "serviceWorker" in navigator) {
+  navigator.serviceWorker.register("/sw.js").catch(console.error);
+}
