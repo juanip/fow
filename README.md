@@ -18,7 +18,7 @@ Terra Cognita installs as an app, on a phone's home screen, opening full screen.
 tailscale serve --bg 4747
 ```
 
-On Linux this needs `sudo`, unless `sudo tailscale set --operator=$USER` has let your user manage Tailscale.
+On Linux this needs `sudo`, unless `sudo tailscale set --operator=$USER` has let your user manage Tailscale. With `--bg` the setting is kept across restarts of Tailscale and of the machine; `tailscale serve status` shows it, and `tailscale serve --https=443 off` takes it away.
 
 Open that address on the phone, and choose *Install app* (Chrome on Android) or *Add to Home Screen* (Safari on iOS). The app keeps only its own page and files on the phone; the map, its tiles and the History always come from the server, so it needs a connection to it.
 
