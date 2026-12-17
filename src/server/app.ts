@@ -8,6 +8,7 @@ import { openGazetteer, type GazetteerStatus } from "./gazetteer.ts";
 import { NAME_LANGUAGES, type NameLanguage } from "./geonames/dump.ts";
 import { addToHistory } from "./history.ts";
 import { listImports, recordImport } from "./imports.ts";
+import { readJournal, recomputeJournal, recomputeOutdatedJournal } from "./journal.ts";
 import { knownPlacesIn } from "./known-places.ts";
 import { migrate } from "./migrate.ts";
 import {
@@ -67,15 +68,26 @@ const fogQuerySchema = {
 
 type FogQueryString = Rectangle & { zoom: number };
 
+/** The language places are named in. */
+const languageProperty = { type: "string", enum: [...NAME_LANGUAGES] } as const;
+
 const knownPlacesSchema = {
   querystring: {
     type: "object",
     required: [...fogQuerySchema.querystring.required, "lang"],
-    properties: { ...fogQuerySchema.querystring.properties, lang: { type: "string", enum: [...NAME_LANGUAGES] } },
+    properties: { ...fogQuerySchema.querystring.properties, lang: languageProperty },
   },
 } as const;
 
 type KnownPlacesQueryString = FogQueryString & { lang: NameLanguage };
+
+const journalSchema = {
+  querystring: {
+    type: "object",
+    required: ["lang"],
+    properties: { lang: languageProperty },
+  },
+} as const;
 
 const placesSchema = {
   querystring: { type: "object", required: ["west", "south", "east", "north"], properties: rectangleProperties },
@@ -108,16 +120,28 @@ export async function buildApp(options: AppOptions): Promise<App> {
     return (await storedSettings(client)) ?? initialSettings;
   };
 
+  /** Recomputes the zones and the Journal, if other Settings, or older code, derived them. */
+  const recomputeOutdatedZonesAndJournal = async (client: pg.ClientBase, current: Settings) => {
+    if (await recomputeOutdatedZones(client, current)) await recomputeJournal(client, current);
+    else await recomputeOutdatedJournal(client, current);
+  };
+
   /** The Settings in force, as of the last start or change of Settings: what the Fog Query works with. */
   let settings = await inTransaction(pool, async (client) => {
     const current = await lockAndReadSettings(client);
-    await recomputeOutdatedZones(client, current);
+    await recomputeOutdatedZonesAndJournal(client, current);
     return current;
   });
 
   const app = Fastify({ logger: options.logger ?? false });
-  const gazetteer = openGazetteer(pool, options.geoNames, (error) => {
-    app.log.error(error, "Loading the Gazetteer failed");
+  const gazetteer = openGazetteer(pool, options.geoNames, {
+    // The Journal follows the Gazetteer's places, though not their names.
+    onLoaded: async (client) => {
+      await recomputeJournal(client, await lockAndReadSettings(client));
+    },
+    onFailure: (error) => {
+      app.log.error(error, "Loading the Gazetteer failed");
+    },
   });
   app.addHook("onClose", async () => {
     await gazetteer.close();
@@ -163,6 +187,7 @@ export async function buildApp(options: AppOptions): Promise<App> {
         const settings = await lockAndReadSettings(client);
         const summary = await addToHistory(client, settings, reader.source, reader.read(contents));
         await updateZones(client, settings);
+        await recomputeJournal(client, settings);
         return recordImport(client, reader.source, summary);
       });
       return await reply.code(201).send(recorded);
@@ -174,6 +199,10 @@ export async function buildApp(options: AppOptions): Promise<App> {
 
   app.get("/api/imports", async () => listImports(pool));
 
+  app.get<{ Querystring: { lang: NameLanguage } }>("/api/journal", { schema: journalSchema }, async (request) =>
+    readJournal(pool, request.query.lang),
+  );
+
   app.get("/api/settings", (_request, reply) => reply.send(settings));
 
   // Answers once what derives from the Settings has been recomputed, which may take minutes with a large History.
@@ -182,7 +211,7 @@ export async function buildApp(options: AppOptions): Promise<App> {
     settings = await inTransaction(pool, async (client) => {
       await lockExploration(client);
       await storeSettings(client, chosen);
-      await recomputeOutdatedZones(client, chosen);
+      await recomputeOutdatedZonesAndJournal(client, chosen);
       return chosen;
     });
     return settings;

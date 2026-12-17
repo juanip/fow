@@ -390,6 +390,62 @@ button {
   color: var(--error-ink);
 }
 
+.entries .empty {
+  margin: 0;
+  color: var(--panel-muted);
+  font-style: italic;
+}
+
+.entries ol {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.entries li {
+  border-bottom: 1px dashed var(--panel-muted);
+}
+
+.entries button {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  min-height: var(--touch);
+  padding: 8px 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
+.entries button:hover .places {
+  text-decoration: underline;
+}
+
+.entries button:focus-visible {
+  outline: 2px solid var(--ornament);
+  outline-offset: 2px;
+}
+
+.entries time {
+  color: var(--panel-muted);
+  font-size: 13px;
+  font-variant: small-caps;
+  letter-spacing: 0.5px;
+}
+
+.entries .places {
+  font-size: 17px;
+  font-style: italic;
+}
+
+.entries .via {
+  color: var(--panel-muted);
+  font-size: 13px;
+}
+
 /* ---------- Settings panel ---------- */
 
 .exploration .sliders {

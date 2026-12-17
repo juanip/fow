@@ -15,7 +15,7 @@ export interface Settings {
   minimumVisibleSizePx: number;
   /**
    * Within how many meters of a city's position some Explored Zone makes it a Known Place; and likewise for the other
-   * kinds of place. Only what names the Known Places uses them: changing them recomputes nothing.
+   * kinds of place. Only the Known Places and the Journal use them: changing them recomputes the Journal, not the zones.
    */
   knownCityDistanceMeters: number;
   knownTownDistanceMeters: number;

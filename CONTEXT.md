@@ -79,7 +79,7 @@ The chronicle of where the user has been, drawn from the History: a list of Jour
 _Avoid_: Log, timeline, trips, Imports list
 
 **Journal Entry**:
-A range of days and the cities and towns the user's Points made Known Places on them (Transit Zone aside). Consecutive days in the same place make one entry, even across days without Points; a day spent in several places, like a travel day, belongs to the entry of each of them. A day lasts one day at least, counted in the local time of where each Point was recorded. A day spent away from any town counts as near the closest one. Towns only passed through on a travel day, and in no neighbouring entry, are listed within that day's entries ("via") rather than getting entries of their own. A place keeps, in the Journal, the names it had when it first entered it: refreshing the Gazetteer never renames what the Journal already tells.
+A range of days and the cities, towns and villages the user's Points made Known Places on them (Transit Zone aside, and Points recorded in flight, between two Legs faster than the Exploration Speed). Consecutive days in the same place make one entry, even across days without Points; a day spent in several places, like a travel day, belongs to the entry of each of them. A day lasts one day at least, counted in the local time of where each Point was recorded. A day spent away from any town counts as near the closest one. Towns only passed through on a travel day, and in no neighbouring entry, are listed within that day's entries ("via") rather than getting entries of their own. A place keeps, in the Journal, the names it had when it first entered it: refreshing the Gazetteer never renames what the Journal already tells.
 _Avoid_: Stay, visit, trip
 
 ### Settings

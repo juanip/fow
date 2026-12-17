@@ -1,12 +1,20 @@
 import { rm } from "node:fs/promises";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { buildApp, type App } from "../src/server/app.ts";
 import type { Rectangle } from "../src/server/fog-query.ts";
 import type { KnownPlaceCollection } from "../src/server/known-places.ts";
 import { DEFAULT_SETTINGS, type Settings } from "../src/server/settings.ts";
 import { importTimeline } from "./support/api.ts";
 import { freshDatabase } from "./support/fresh-database.ts";
-import { geoNamesDirectory, writeGeoNames, type SyntheticName, type SyntheticPlace } from "./support/geonames.ts";
+import {
+  asCity,
+  asNeighbourhood,
+  asTown,
+  asVillage,
+  place,
+  startWithGazetteer,
+} from "./support/gazetteer-app.ts";
+import { geoNamesDirectory, type SyntheticName, type SyntheticPlace } from "./support/geonames.ts";
 import { metersAway, spot } from "./support/spot.ts";
 import { positionSignal, timeline, timelineJson, type PathStep } from "./support/timeline-builder.ts";
 
@@ -26,16 +34,7 @@ afterEach(async () => {
 
 /** Starts the app with a Gazetteer of these places, and waits for it to be loaded. */
 async function startWith(places: SyntheticPlace[], names: SyntheticName[] = []): Promise<void> {
-  await writeGeoNames(geoNames, { places, names });
-  app = await buildApp({ databaseUrl, geoNames });
-  await vi.waitFor(
-    async () => {
-      const response = await app.inject({ method: "GET", url: "/api/gazetteer" });
-      const report = response.json<{ places: number; refreshing: boolean }>();
-      if (report.refreshing || report.places < places.length) throw new Error("Still loading");
-    },
-    { timeout: 4_000, interval: 20 },
-  );
+  app = await startWithGazetteer(databaseUrl, geoNames, places, names);
 }
 
 const aroundTheSpot: Rectangle = { west: spot.lon - 1, south: spot.lat - 1, east: spot.lon + 1, north: spot.lat + 1 };
@@ -77,17 +76,6 @@ async function visit(northMeters: number, eastMeters: number): Promise<void> {
   const response = await importTimeline(app, timelineJson([at(metersAway(northMeters, eastMeters))]));
   expect(response.statusCode).toBe(201);
 }
-
-/** An invented place this many meters north and east of the spot (ADR 0003). */
-function place(id: number, name: string, northMeters: number, eastMeters: number, rest: Partial<SyntheticPlace> = {}) {
-  const [lat, lon] = metersAway(northMeters, eastMeters);
-  return { id, name, lat, lon, ...rest } satisfies SyntheticPlace;
-}
-
-const asCity = { population: 500_000 };
-const asTown = { population: 40_000 };
-const asVillage = { population: 2_000 };
-const asNeighbourhood = { featureCode: "PPLX", population: 8_000 };
 
 describe("Known Places", () => {
   it("are the places entered, and not those skirted beyond their kind's distance", async () => {

@@ -48,17 +48,19 @@ function computedWith(settings: Settings): number[] {
 }
 
 /**
- * Recomputes the stored zones if an older version of Exploration, or other Settings, computed them. Run it inside a
- * transaction.
+ * Recomputes the stored zones if an older version of Exploration, or other Settings, computed them, and tells whether
+ * it did. Run it inside a transaction.
  */
-export async function recomputeOutdatedZones(client: pg.ClientBase, settings: Settings): Promise<void> {
+export async function recomputeOutdatedZones(client: pg.ClientBase, settings: Settings): Promise<boolean> {
   await lockExploration(client);
   const { rowCount } = await client.query(
     `SELECT FROM exploration
       WHERE version >= $1 AND sight_radius_m = $2 AND exploration_speed_kmh = $3 AND accuracy_threshold_m = $4`,
     computedWith(settings),
   );
-  if (rowCount === 0) await recomputeZones(client, settings);
+  if (rowCount !== 0) return false;
+  await recomputeZones(client, settings);
+  return true;
 }
 
 /**

@@ -1,4 +1,4 @@
-import { ago, counter, percent, settingValue, type Catalogue } from "./messages.ts";
+import { ago, counter, dayRange, listed, percent, settingValue, type Catalogue } from "./messages.ts";
 
 const SOURCES: Record<string, string> = { "android-timeline": "Android Timeline" };
 
@@ -53,6 +53,16 @@ export const en: Catalogue = {
         ]
           .flat()
           .join(" · "),
+
+      journalDays: dayRange(locale),
+      journalPlaces: (places) =>
+        listed(
+          locale,
+          places.map(({ name, near }) => (near ? `near ${name}` : name)),
+        ),
+      journalVia: (names) => `via ${listed(locale, names)}`,
+      journalEmpty: "No known places yet.",
+      journalShow: "Show on the map",
 
       importsHeading: "Imports",
       importsEmpty: "Nothing has been imported yet.",

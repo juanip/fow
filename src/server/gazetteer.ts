@@ -68,11 +68,18 @@ const PLACES_AT_A_TIME = 10_000;
 // Arbitrary key, unlike the others, so that two refreshes of the same database, from two apps, write one after the other.
 const GAZETTEER_LOCK = 4_242_005;
 
+/** What else is done as the Gazetteer is loaded, and what is done when loading it fails. */
+export interface GazetteerHooks {
+  /** Run within the transaction that stores the places loaded, so that what derives from them changes with them. */
+  onLoaded: (client: pg.ClientBase) => Promise<void>;
+  onFailure: (error: unknown) => void;
+}
+
 /**
  * The Gazetteer stored in the database, loaded from GeoNames' dump at `geoNames` (a URL ending in `/`), or never
- * loaded if there is none. A failed refresh is told to `onFailure`.
+ * loaded if there is none.
  */
-export function openGazetteer(pool: pg.Pool, geoNames: URL | undefined, onFailure: (error: unknown) => void): Gazetteer {
+export function openGazetteer(pool: pg.Pool, geoNames: URL | undefined, hooks: GazetteerHooks): Gazetteer {
   let refreshing: Promise<void> | undefined;
   let controller: AbortController | undefined;
   let failed = false;
@@ -80,7 +87,7 @@ export function openGazetteer(pool: pg.Pool, geoNames: URL | undefined, onFailur
   const load = async (source: URL, signal: AbortSignal) => {
     const places = await readGeoNames(source, (place) => placeKind(place.featureCode, place.population) !== null, signal);
     signal.throwIfAborted();
-    await storePlaces(pool, places, signal);
+    await storePlaces(pool, places, signal, hooks.onLoaded);
   };
 
   return {
@@ -102,7 +109,7 @@ export function openGazetteer(pool: pg.Pool, geoNames: URL | undefined, onFailur
         .catch((error: unknown) => {
           if (ownController.signal.aborted) return;
           failed = true;
-          onFailure(error);
+          hooks.onFailure(error);
         })
         .finally(() => {
           refreshing = undefined;
@@ -145,8 +152,13 @@ export function openGazetteer(pool: pg.Pool, geoNames: URL | undefined, onFailur
   };
 }
 
-/** Replaces the stored places with these, all at once, and records when. */
-async function storePlaces(pool: pg.Pool, places: GeoNamesPlace[], signal: AbortSignal): Promise<void> {
+/** Replaces the stored places with these, all at once, and records when; then runs `onStored` in the same transaction. */
+async function storePlaces(
+  pool: pg.Pool,
+  places: GeoNamesPlace[],
+  signal: AbortSignal,
+  onStored: (client: pg.ClientBase) => Promise<void>,
+): Promise<void> {
   await inTransaction(pool, async (client) => {
     await client.query("SELECT pg_advisory_xact_lock($1)", [GAZETTEER_LOCK]);
     await client.query("DELETE FROM gazetteer_place");
@@ -175,5 +187,7 @@ async function storePlaces(pool: pg.Pool, places: GeoNamesPlace[], signal: Abort
     await client.query(
       `INSERT INTO gazetteer (loaded_at) VALUES (now()) ON CONFLICT (only_row) DO UPDATE SET loaded_at = EXCLUDED.loaded_at`,
     );
+    signal.throwIfAborted();
+    await onStored(client);
   });
 }

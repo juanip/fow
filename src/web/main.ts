@@ -8,6 +8,7 @@ import { setUpImportAction } from "./import-action.ts";
 import { fetchKnownPlaces } from "./known-places.ts";
 import { historyIsEmpty, type Import } from "./imports.ts";
 import { fetchImports, showImports } from "./imports-list.ts";
+import { fetchJournal, setUpJournalList } from "./journal.ts";
 import { setUpLanguageSelector } from "./language-selector.ts";
 import { setUpMapControls } from "./map-controls.ts";
 import { provideImages, showKnownPlaces, showNamesIn, showZones, styleFor } from "./map-layers.ts";
@@ -129,16 +130,45 @@ map.on("click", () => {
 });
 
 const guide = required("#journal .guide");
+const entriesSection = required("#journal .entries");
 const importsSection = required("#settings .imports");
+
+// Tapping a Journal Entry flies the map to it, with the panel out of the way.
+const journalList = setUpJournalList(
+  entriesSection,
+  () => texts,
+  (entry) => {
+    panels.dispatch("close");
+    map.fitBounds(entry.bounds, { padding: 40, maxZoom: 12 });
+  },
+);
+
+let inFlightJournal: AbortController | undefined;
+
+/** Shows the Journal, in the interface's language. */
+async function refreshJournal(): Promise<void> {
+  inFlightJournal?.abort();
+  const controller = new AbortController();
+  inFlightJournal = controller;
+  try {
+    journalList.show(await fetchJournal(language, controller.signal));
+  } catch (error) {
+    if (!controller.signal.aborted) console.error(error);
+  }
+}
 
 let imports: readonly Import[] = [];
 
-/** Shows the Imports done, and the guide to the first Import while the History is empty. Returns whether it is. */
+/**
+ * Shows the Imports done, and the guide to the first Import in place of the Journal while the History is empty. Returns
+ * whether it is.
+ */
 async function refreshImports(): Promise<boolean> {
   imports = await fetchImports();
   showImports(importsSection, imports, texts);
   const empty = historyIsEmpty(imports);
   guide.hidden = !empty;
+  entriesSection.hidden = empty;
   return empty;
 }
 
@@ -147,15 +177,19 @@ const importAction = setUpImportAction(
   () => texts,
   () => {
     refreshMap();
+    void refreshJournal();
     refreshImports().catch(console.error);
   },
 );
 
-// A change of Settings recomputes the map without a new Import.
+// A change of Settings recomputes the map and the Journal without a new Import.
 const settingSliders = setUpSettingSliders(
   required("#settings .exploration"),
   () => texts,
-  refreshMap,
+  () => {
+    refreshMap();
+    void refreshJournal();
+  },
 );
 fetchSettings()
   .then((settings) => {
@@ -163,8 +197,15 @@ fetchSettings()
   })
   .catch(console.error);
 
-// A Gazetteer just loaded may know places the map named none of.
-const gazetteerSection = setUpGazetteerSection(required("#settings .gazetteer"), () => texts, () => void refreshKnownPlaces());
+// A Gazetteer just loaded may know places the map and the Journal named none of.
+const gazetteerSection = setUpGazetteerSection(
+  required("#settings .gazetteer"),
+  () => texts,
+  () => {
+    void refreshKnownPlaces();
+    void refreshJournal();
+  },
+);
 
 /** Switches the whole interface, and the map's names, to `chosen`, and keeps the choice on this device. */
 function switchLanguage(chosen: Language): void {
@@ -174,10 +215,12 @@ function switchLanguage(chosen: Language): void {
   showTexts(document, texts);
   showImports(importsSection, imports, texts);
   importAction.retell();
+  journalList.retell();
   settingSliders.retell();
   gazetteerSection.retell();
   mapControls.localize(texts);
   void refreshKnownPlaces();
+  void refreshJournal();
   // The style takes the names' language from its start; until it is loaded, it can't take another.
   if (map.isStyleLoaded()) showNamesIn(map, chosen);
   else map.once("idle", () => {
@@ -186,6 +229,8 @@ function switchLanguage(chosen: Language): void {
 }
 
 setUpLanguageSelector(required("#settings .language select") as HTMLSelectElement, language, switchLanguage);
+
+void refreshJournal();
 
 // With an empty History, the Journal greets the user with how to make the first Import.
 refreshImports()

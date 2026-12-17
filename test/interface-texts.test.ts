@@ -114,3 +114,34 @@ describe("the interface's wording", () => {
     expect(same).toEqual([]);
   });
 });
+
+describe("a Journal Entry", () => {
+  test("tells its days as a range, sharing what its first and last days share", () => {
+    expect(spanish.journalDays("2024-05-03", "2024-05-10")).toBe("3–10 may 2024");
+    expect(english.journalDays("2024-05-03", "2024-05-10")).toBe("May 3\u2009–\u200910, 2024");
+    expect(spanish.journalDays("2024-12-30", "2025-01-02")).toBe("30 dic 2024\u2009–\u20092 ene 2025");
+  });
+
+  test("tells a single day as one date", () => {
+    expect(spanish.journalDays("2024-05-03", "2024-05-03")).toBe("3 may 2024");
+    expect(english.journalDays("2024-05-03", "2024-05-03")).toBe("May 3, 2024");
+  });
+
+  test("tells the days as they were where the user was, whatever the device's time zone", () => {
+    // The days are dates, not instants: the first of the month is the first wherever it is read.
+    expect(english.journalDays("2024-05-01", "2024-05-01")).toBe("May 1, 2024");
+  });
+
+  test("lists its places, telling those it was only near", () => {
+    expect(spanish.journalPlaces([{ name: "Ardencia", near: false }, { name: "Eastholm", near: false }])).toBe(
+      "Ardencia y Eastholm",
+    );
+    expect(spanish.journalPlaces([{ name: "Fennick", near: true }])).toBe("cerca de Fennick");
+    expect(english.journalPlaces([{ name: "Fennick", near: true }])).toBe("near Fennick");
+  });
+
+  test("lists the places it went via", () => {
+    expect(spanish.journalVia(["Corvel", "Dunmere", "Eastholm"])).toBe("vía Corvel, Dunmere y Eastholm");
+    expect(english.journalVia(["Corvel", "Dunmere", "Eastholm"])).toBe("via Corvel, Dunmere, and Eastholm");
+  });
+});

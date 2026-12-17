@@ -35,6 +35,17 @@ export interface Messages {
   /** How the list of Imports describes one. */
   importDetails: (imported: Import) => string;
 
+  /** A Journal Entry's days, from the first to the last: local dates, as `YYYY-MM-DD`. */
+  journalDays: (firstDay: string, lastDay: string) => string;
+  /** A Journal Entry's places, each by its name, or near it when the user was only near it. */
+  journalPlaces: (places: readonly { name: string; near: boolean }[]) => string;
+  /** The places a Journal Entry only went via. */
+  journalVia: (names: readonly string[]) => string;
+  /** While the History has Points, but the Journal tells no place yet. */
+  journalEmpty: string;
+  /** What tapping a Journal Entry does. */
+  journalShow: string;
+
   importsHeading: string;
   importsEmpty: string;
   languageHeading: string;
@@ -93,6 +104,22 @@ export const counter =
 export const percent = (locale: Locale, part: number): string =>
   // Nudged, so that a part such as 0.29, a hair under it in binary, isn't rounded down a whole percent.
   new Intl.NumberFormat(locale, { style: "percent", maximumFractionDigits: 0 }).format(Math.floor(part * 100 + 1e-9) / 100);
+
+/**
+ * A range of local dates (`YYYY-MM-DD`) in `locale`'s words, sharing what both ends share ("3–10 may 2024"); a single
+ * date when they are the same. Dates are read and told in UTC, so that the device's time zone never moves them.
+ */
+export const dayRange =
+  (locale: Locale) =>
+  (firstDay: string, lastDay: string): string => {
+    const format = new Intl.DateTimeFormat(locale, { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
+    const date = (day: string) => new Date(`${day}T00:00:00Z`);
+    return firstDay === lastDay ? format.format(date(firstDay)) : format.formatRange(date(firstDay), date(lastDay));
+  };
+
+/** Items listed in `locale`'s way: "A, B y C". */
+export const listed = (locale: Locale, items: readonly string[]): string =>
+  new Intl.ListFormat(locale, { type: "conjunction" }).format(items);
 
 /** Each Setting's unit, the same in every language. */
 const SETTING_UNITS: Record<SettingName, string> = {

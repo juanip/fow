@@ -28,26 +28,32 @@ const MIN_METERS_PER_DEGREE = 110_000;
 const POLAR_LATITUDE = 89;
 
 /**
- * The Known Place rule, as a SQL condition: true for the Gazetteer place `place` (a row of `gazetteer_place`) when some
- * geometry of `explored` (a table, or a subquery in parentheses, with a `geom` in WGS 84) lies within its kind's
- * distance of its position. `distances` is the SQL of a jsonb parameter holding `knownPlaceDistances`.
+ * The Known Place rule, as a SQL condition: true for the Gazetteer place `place` (a row of `gazetteer_place`) when the
+ * geometry `explored` (in WGS 84) clears the Fog within its kind's distance of its position. `distances` is the SQL of
+ * a jsonb parameter holding `knownPlaceDistances`. `sight` is how many meters around itself the geometry clears: none
+ * for Explored Zone, the Sight Radius for the Points and pieces of Legs that clear it (the SQL of a number).
  *
  * Whatever `explored` holds is all that counts: it must be Explored Zone, or what clears it, and never Transit Zone. The
- * geometries are first narrowed down by a box around the place, as far as its distance reaches in any direction, which
- * an index on them can answer; then measured on the globe. Rectangles don't cross the antimeridian (see the Fog Query),
- * so neither does the box.
+ * geometry is first matched against a box around the place, as far as its distance reaches in any direction, which an
+ * index on it can answer; then measured on the globe. Rectangles don't cross the antimeridian (see the Fog Query), so
+ * neither does the box.
  */
-export function knownPlaceCondition(place: string, explored: string, distances: string): string {
-  const distanceMeters = `(${distances}::jsonb ->> ${place}.kind)::float8`;
+export function knownPlaceMatch(place: string, explored: string, distances: string, sight = "0"): string {
+  const distanceMeters = `((${distances}::jsonb ->> ${place}.kind)::float8 + ${sight})`;
   const reachDegrees = `${distanceMeters} / ${String(MIN_METERS_PER_DEGREE)}`;
   const farthestLatitude = `abs(ST_Y(${place}.position)) + ${reachDegrees}`;
   const reachLongitude = `CASE WHEN ${farthestLatitude} >= ${String(POLAR_LATITUDE)} THEN 360
                                ELSE ${reachDegrees} / cos(radians(${farthestLatitude})) END`;
-  return `EXISTS (
-    SELECT FROM ${explored} AS explored
-     WHERE explored.geom && ST_Expand(${place}.position, ${reachLongitude}, ${reachDegrees})
-       AND ST_DWithin(explored.geom::geography, ${place}.position::geography, ${distanceMeters})
-  )`;
+  return `${explored} && ST_Expand(${place}.position, ${reachLongitude}, ${reachDegrees})
+          AND ST_DWithin(${explored}::geography, ${place}.position::geography, ${distanceMeters})`;
+}
+
+/**
+ * The Known Place rule over a whole Explored Zone: true for the Gazetteer place `place` when some geometry of
+ * `explored` (a table, or a subquery in parentheses, with a `geom`) makes it a Known Place (see `knownPlaceMatch`).
+ */
+export function knownPlaceCondition(place: string, explored: string, distances: string): string {
+  return `EXISTS (SELECT FROM ${explored} AS explored WHERE ${knownPlaceMatch(place, "explored.geom", distances)})`;
 }
 
 /**
