@@ -143,6 +143,16 @@ const journalList = setUpJournalList(
   },
 );
 
+/** Whether the History looks empty, as the Imports done tell, and whether the Journal has entries. */
+let historyLooksEmpty = false;
+let journalHasEntries = false;
+
+/** The Journal's list makes way for the guide to the first Import, unless it has something to tell. */
+function showJournalOrGuide(): void {
+  guide.hidden = !historyLooksEmpty;
+  entriesSection.hidden = historyLooksEmpty && !journalHasEntries;
+}
+
 let inFlightJournal: AbortController | undefined;
 
 /** Shows the Journal, in the interface's language. */
@@ -151,7 +161,10 @@ async function refreshJournal(): Promise<void> {
   const controller = new AbortController();
   inFlightJournal = controller;
   try {
-    journalList.show(await fetchJournal(language, controller.signal));
+    const entries = await fetchJournal(language, controller.signal);
+    journalList.show(entries);
+    journalHasEntries = entries.length > 0;
+    showJournalOrGuide();
   } catch (error) {
     if (!controller.signal.aborted) console.error(error);
   }
@@ -160,16 +173,14 @@ async function refreshJournal(): Promise<void> {
 let imports: readonly Import[] = [];
 
 /**
- * Shows the Imports done, and the guide to the first Import in place of the Journal while the History is empty. Returns
- * whether it is.
+ * Shows the Imports done, and the guide to the first Import while the History is empty. Returns whether it is.
  */
 async function refreshImports(): Promise<boolean> {
   imports = await fetchImports();
   showImports(importsSection, imports, texts);
-  const empty = historyIsEmpty(imports);
-  guide.hidden = !empty;
-  entriesSection.hidden = empty;
-  return empty;
+  historyLooksEmpty = historyIsEmpty(imports);
+  showJournalOrGuide();
+  return historyLooksEmpty;
 }
 
 const importAction = setUpImportAction(
