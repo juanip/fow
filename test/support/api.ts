@@ -50,6 +50,13 @@ export async function isExplored(app: App, lat: number, lon: number, zoom = 18):
 /** An Import as the API reports it: as the server keeps it, with its date as JSON writes it. */
 export type ImportReport = Omit<Import, "importedAt"> & { importedAt: string };
 
+/** Whether the History has no Points, as the API tells. */
+export async function historyIsEmpty(app: App): Promise<boolean> {
+  const response = await app.inject({ method: "GET", url: "/api/history" });
+  expect(response.statusCode).toBe(200);
+  return response.json<{ empty: boolean }>().empty;
+}
+
 /** The Imports done, as the API lists them. */
 export async function listImports(app: App): Promise<ImportReport[]> {
   const response = await app.inject({ method: "GET", url: "/api/imports" });

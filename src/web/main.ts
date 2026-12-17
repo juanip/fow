@@ -6,7 +6,8 @@ import { chosenLanguage, localeFor, type Language } from "./i18n/locale.ts";
 import { textsFor, type Texts } from "./i18n/texts.ts";
 import { setUpImportAction } from "./import-action.ts";
 import { fetchKnownPlaces } from "./known-places.ts";
-import { historyIsEmpty, type Import } from "./imports.ts";
+import { fetchHistoryIsEmpty } from "./history.ts";
+import type { Import } from "./imports.ts";
 import { fetchImports, showImports } from "./imports-list.ts";
 import { fetchJournal, setUpJournalList } from "./journal.ts";
 import { setUpLanguageSelector } from "./language-selector.ts";
@@ -143,14 +144,14 @@ const journalList = setUpJournalList(
   },
 );
 
-/** Whether the History looks empty, as the Imports done tell, and whether the Journal has entries. */
-let historyLooksEmpty = false;
+/** Whether the History is empty, as the server tells, and whether the Journal has entries. */
+let historyEmpty = false;
 let journalHasEntries = false;
 
 /** The Journal's list makes way for the guide to the first Import, unless it has something to tell. */
 function showJournalOrGuide(): void {
-  guide.hidden = !historyLooksEmpty;
-  entriesSection.hidden = historyLooksEmpty && !journalHasEntries;
+  guide.hidden = !historyEmpty;
+  entriesSection.hidden = historyEmpty && !journalHasEntries;
 }
 
 let inFlightJournal: AbortController | undefined;
@@ -172,15 +173,17 @@ async function refreshJournal(): Promise<void> {
 
 let imports: readonly Import[] = [];
 
-/**
- * Shows the Imports done, and the guide to the first Import while the History is empty. Returns whether it is.
- */
-async function refreshImports(): Promise<boolean> {
+/** Shows the Imports done. */
+async function refreshImports(): Promise<void> {
   imports = await fetchImports();
   showImports(importsSection, imports, texts);
-  historyLooksEmpty = historyIsEmpty(imports);
+}
+
+/** Shows the guide to the first Import while the History is empty. Returns whether it is. */
+async function refreshGuide(): Promise<boolean> {
+  historyEmpty = await fetchHistoryIsEmpty();
   showJournalOrGuide();
-  return historyLooksEmpty;
+  return historyEmpty;
 }
 
 const importAction = setUpImportAction(
@@ -190,6 +193,7 @@ const importAction = setUpImportAction(
     refreshMap();
     void refreshJournal();
     refreshImports().catch(console.error);
+    refreshGuide().catch(console.error);
   },
 );
 
@@ -243,8 +247,10 @@ setUpLanguageSelector(required("#settings .language select") as HTMLSelectElemen
 
 void refreshJournal();
 
+refreshImports().catch(console.error);
+
 // With an empty History, the Journal greets the user with how to make the first Import.
-refreshImports()
+refreshGuide()
   .then((empty) => {
     if (empty && !panels.open) panels.dispatch({ flap: "journal" });
   })

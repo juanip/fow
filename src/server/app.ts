@@ -6,7 +6,7 @@ import { lockExploration, recomputeOutdatedZones, updateZones } from "./explorat
 import { queryFog, type Rectangle } from "./fog-query.ts";
 import { openGazetteer, type GazetteerStatus } from "./gazetteer.ts";
 import { NAME_LANGUAGES, type NameLanguage } from "./geonames/dump.ts";
-import { addToHistory } from "./history.ts";
+import { addToHistory, historyIsEmpty } from "./history.ts";
 import { listImports, recordImport } from "./imports.ts";
 import { readJournal, recomputeJournal, recomputeOutdatedJournal } from "./journal.ts";
 import { knownPlacesIn } from "./known-places.ts";
@@ -198,6 +198,8 @@ export async function buildApp(options: AppOptions): Promise<App> {
   });
 
   app.get("/api/imports", async () => listImports(pool));
+
+  app.get("/api/history", async () => ({ empty: await historyIsEmpty(pool) }));
 
   app.get<{ Querystring: { lang: NameLanguage } }>("/api/journal", { schema: journalSchema }, async (request) =>
     readJournal(pool, request.query.lang),

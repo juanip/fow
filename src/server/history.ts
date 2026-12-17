@@ -165,3 +165,12 @@ export async function readHistory(client: pg.ClientBase): Promise<StoredPoint[]>
   );
   return rows;
 }
+
+/**
+ * Whether the History has no Points. Told by the Points themselves, not by the Imports recorded: the Points imported
+ * before Imports were recorded count too.
+ */
+export async function historyIsEmpty(client: pg.ClientBase | pg.Pool): Promise<boolean> {
+  const { rows } = await client.query<{ empty: boolean }>("SELECT NOT EXISTS (SELECT FROM point) AS empty");
+  return rows[0]?.empty ?? true;
+}

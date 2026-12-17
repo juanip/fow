@@ -17,8 +17,3 @@ export interface Import {
  * server failed otherwise (with the HTTP status).
  */
 export type ImportFailure = { reason: "unreachable" } | { reason: "unrecognized" } | { reason: "failed"; status: number };
-
-/** Whether the History has no Points: every Point in it was new to some Import. */
-export function historyIsEmpty(imports: readonly Import[]): boolean {
-  return imports.every((imported) => imported.new === 0);
-}
