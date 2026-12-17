@@ -11,12 +11,28 @@ A geographic position recorded at a given moment (latitude, longitude, date and 
 _Avoid_: Record, location, coordinate, sample
 
 **Source**:
-Where a set of Points comes from (for example, a Google Takeout export or a phone Timeline export).
+Where a set of Points comes from (for example, a phone Timeline export or a photo library). Through the file Connector, each kind of file is a Source; through a linked service, each link is a Source of its own, known by its alias. Every Source is either a Continuous Source or a Sporadic Source: the phone Timeline always is a continuous one, and a link's kind is chosen when linking it. Changing a link's kind redraws the map from the History, with nothing to import again.
 _Avoid_: Provider, input
 
+**Continuous Source**:
+A Source whose Points are dense enough to assume the user moved from each one to the next, so they form Legs (for example, the phone Timeline, which always is one).
+_Avoid_: Dense source, tracking source
+
+**Sporadic Source**:
+A Source whose Points are loose moments, like the photos of a photo library: they clear only their Sight Radius and take no part in Legs.
+_Avoid_: Sparse source, occasional source
+
+**Connector**:
+The means by which the app brings a Source's Points into the History: uploading a file, always available and never unlinked, or a service the user links by giving it what it needs to reach it (a photo library server, say). The same service can be linked several times, each link under an alias of the user's, and any link can be unlinked. Unlinking keeps its Points in the History.
+_Avoid_: Integration, plugin, importer
+
 **Import**:
-The act of bringing a Source's Points into the user's History. It is idempotent: importing the same thing twice, or overlapping exports, never duplicates Points.
+The act of bringing a Source's Points into the user's History through a Connector, all of them or only those within an Import Range. It is idempotent: importing the same thing twice, or overlapping exports, never duplicates Points.
 _Avoid_: Upload, load, sync
+
+**Import Range**:
+The days an Import is limited to, both included, counted in the local time of where each Point was recorded: only the Points recorded on them are brought, whenever they reached the Source (a photo taken in 2015 and added to the library in 2026 is outside a 2025–2026 range). An Import has no range at all, and is complete, or one with both dates, which it remembers as dates, never as relative to the day it was done. Points outside it aren't counted in its summary.
+_Avoid_: Filter, window, since-date
 
 **Invalid Entry**:
 An entry of a Source's file that can't be understood (malformed, or of an unknown kind). It is skipped and counted in the Import's summary, without aborting the Import.
@@ -45,7 +61,7 @@ The distance around a Point considered seen by the user; it approximates what a 
 _Avoid_: Buffer, clearing radius
 
 **Leg**:
-The stretch between two consecutive Points in the History, approximated by the shortest line between them on the globe (a great-circle arc) regardless of how much time passed between them. It clears Fog along its whole line, not just at its ends.
+The stretch between two consecutive Points of Continuous Sources in the History, approximated by the shortest line between them on the globe (a great-circle arc) regardless of how much time passed between them. Points of Sporadic Sources in between are skipped; a Point that came from several Sources counts if any of them is continuous. It clears Fog along its whole line, not just at its ends.
 _Avoid_: Segment, route, track
 
 **Exploration Speed**:
