@@ -1,6 +1,12 @@
+import type { LinkableConnector, SourceKind } from "../connectors.ts";
 import { ago, counter, dayRange, listed, percent, settingValue, type Catalogue } from "./messages.ts";
 
 const SOURCES: Record<string, string> = { "android-timeline": "Android Timeline" };
+
+const SOURCE_KINDS: Record<SourceKind, string> = { continuous: "Continuous", sporadic: "Sporadic" };
+
+/** The services the user can link, by their own names. */
+const CONNECTORS: Record<LinkableConnector, string> = { immich: "Immich" };
 
 /** English. */
 export const en: Catalogue = {
@@ -81,6 +87,54 @@ export const en: Catalogue = {
         return status === null
           ? `The server doesn't answer: ${outcome}.`
           : `Something failed on the server (error ${String(status)}): ${outcome}.`;
+      },
+
+      connectorsHeading: "Connectors",
+      fileConnector: "Android Timeline file",
+      fileConnectorHint: "Always available: import it from the journal.",
+      linkDetails: (link) => `${CONNECTORS[link.connector]} · ${SOURCE_KINDS[link.kind].toLowerCase()}`,
+      linkImmich: "Link Immich",
+      linkFields: { alias: "Alias", address: "Address", apiKey: "API key", kind: "Kind" },
+      linkKindHint: "The points of a continuous source form legs; those of a sporadic one, like photos, clear only their sight radius.",
+      sourceKinds: SOURCE_KINDS,
+      linkKeyKept: "Unchanged",
+      linkTest: "Test connection",
+      linkSave: "Save",
+      linkCancel: "Cancel",
+      linkEdit: "Edit",
+      linkUnlink: "Unlink",
+      linkEditLabel: (alias) => `Edit ${alias}`,
+      linkUnlinkLabel: (alias) => `Unlink ${alias}`,
+      linkUnlinkConfirm: (alias) => `Unlink ${alias}? Its points and imports stay in the history.`,
+      linkLinked: (alias) => `${alias} is linked.`,
+      linkEdited: (alias) => `${alias} is saved.`,
+      linkUnlinked: (alias) => `${alias} is unlinked; its points stay in the history.`,
+      linkTesting: "Testing the connection…",
+      connectionOutcome: (outcome) => {
+        switch (outcome.outcome) {
+          case "authorized":
+            return "Connected: the key can read the photos.";
+          case "unreachable":
+            return "No Immich answers at that address.";
+          case "rejected":
+            return "Immich rejected the key.";
+          case "forbidden":
+            return "The key has no permission to read photos (asset.read).";
+          case "failed":
+            return `Immich failed (error ${String(outcome.status)}).`;
+        }
+      },
+      linkFailure: (failure) => {
+        switch (failure.reason) {
+          case "unreachable":
+            return "The server isn't answering. Try again in a while.";
+          case "aliasTaken":
+            return "Another link already has that alias, perhaps an unlinked one.";
+          case "invalid":
+            return "Check the values: the alias can't be empty, and the address must start with http:// or https://.";
+          case "failed":
+            return `Something failed on the server (error ${String(failure.status)}).`;
+        }
       },
 
       explorationHeading: "Exploration",

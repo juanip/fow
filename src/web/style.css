@@ -556,6 +556,143 @@ button {
   outline-offset: 2px;
 }
 
+.connectors {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+ul.connector-list {
+  align-self: stretch;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+ul.connector-list li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 10px;
+  padding: 6px 0;
+  border-bottom: 1px dashed var(--panel-muted);
+}
+
+ul.connector-list strong {
+  font-weight: 400;
+  font-style: italic;
+}
+
+ul.connector-list small {
+  color: var(--panel-muted);
+  font-size: 13px;
+}
+
+ul.connector-list .actions {
+  display: flex;
+  gap: 4px;
+  margin-left: auto;
+}
+
+ul.connector-list .actions button {
+  min-height: var(--touch);
+  padding: 0 8px;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-size: 14px;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.connectors .link-immich,
+.link-form .buttons button {
+  min-width: var(--touch);
+  min-height: var(--touch);
+  padding: 0 16px;
+  border: var(--panel-border);
+  border-radius: var(--panel-radius);
+  background: var(--accent);
+  color: var(--accent-ink);
+  box-shadow: var(--panel-shadow);
+  font: inherit;
+  font-style: italic;
+  cursor: pointer;
+}
+
+.link-form .buttons .cancel {
+  background: var(--panel-background);
+  color: var(--panel-ink);
+}
+
+.connectors button:disabled {
+  opacity: 0.55;
+  cursor: progress;
+}
+
+.connectors button:focus-visible {
+  outline: 2px solid var(--ornament);
+  outline-offset: 2px;
+}
+
+.link-form {
+  display: flex;
+  flex-direction: column;
+  align-self: stretch;
+  gap: 10px;
+}
+
+.link-form[hidden] {
+  display: none;
+}
+
+.link-form label {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.link-form input,
+.link-form select {
+  min-height: var(--touch);
+  padding: 0 10px;
+  border: var(--panel-border);
+  border-radius: var(--panel-radius);
+  background: var(--panel-background);
+  color: var(--panel-ink);
+  font: inherit;
+}
+
+.link-form small {
+  color: var(--panel-muted);
+  font-size: 13px;
+}
+
+.link-form .buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.connectors .link-immich[hidden] {
+  display: none;
+}
+
+.connectors output.status:empty {
+  display: none;
+}
+
+.connectors output.status[data-state="busy"] {
+  font-style: italic;
+  cursor: progress;
+}
+
+.connectors output.status[data-state="error"] {
+  color: var(--error-ink);
+}
+
 .imports .empty {
   color: var(--panel-muted);
   font-style: italic;

@@ -87,6 +87,37 @@
           <button type="button" class="refresh" data-text="gazetteerRefresh" disabled></button>
         </section>
 
+        <section class="connectors" aria-labelledby="connectors-heading">
+          <h3 id="connectors-heading" data-text="connectorsHeading"></h3>
+          <ul class="connector-list"></ul>
+          <button type="button" class="link-immich" data-text="linkImmich"></button>
+          <form class="link-form" hidden>
+            <label>
+              <span data-field="alias"></span>
+              <input name="alias" required maxlength="100" autocomplete="off" />
+            </label>
+            <label>
+              <span data-field="address"></span>
+              <input name="address" type="url" required autocomplete="off" />
+            </label>
+            <label>
+              <span data-field="apiKey"></span>
+              <input name="apiKey" type="password" autocomplete="off" />
+            </label>
+            <label>
+              <span data-field="kind"></span>
+              <select name="kind"></select>
+              <small data-text="linkKindHint"></small>
+            </label>
+            <div class="buttons">
+              <button type="button" class="test" data-text="linkTest"></button>
+              <button type="submit" class="save" data-text="linkSave"></button>
+              <button type="button" class="cancel" data-text="linkCancel"></button>
+            </div>
+          </form>
+          <output class="status" aria-live="polite"></output>
+        </section>
+
         <section class="imports" aria-labelledby="imports-heading">
           <h3 id="imports-heading" data-text="importsHeading"></h3>
           <p class="empty" data-text="importsEmpty"></p>

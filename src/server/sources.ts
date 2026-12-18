@@ -6,16 +6,57 @@ import type pg from "pg";
  */
 export type SourceKind = "continuous" | "sporadic";
 
-/** Where a set of Points comes from, as the History knows it. */
+export const SOURCE_KINDS = ["continuous", "sporadic"] as const satisfies readonly SourceKind[];
+
+/** A Source of the file Connector: a kind of file, as the History knows it. */
 export interface Source {
-  /** How the app knows the Source: for a Source of the file Connector, the name of its kind of file. */
+  /** The name of its kind of file. */
   name: string;
   kind: SourceKind;
 }
 
-/** Every Source, in the order they became known. */
+/** The services the user can link, each a Connector of its own. */
+export type LinkableConnector = "immich";
+
+export const LINKABLE_CONNECTORS = ["immich"] as const satisfies readonly LinkableConnector[];
+
+/** A link to a service: a Source of its own, known by its alias. What reaching it takes is never told back. */
+export interface Link {
+  id: number;
+  connector: LinkableConnector;
+  alias: string;
+  /** Where the service is reached. */
+  address: string;
+  kind: SourceKind;
+}
+
+/** What linking a service takes. */
+export interface LinkValues {
+  connector: LinkableConnector;
+  alias: string;
+  address: string;
+  apiKey: string;
+  kind: SourceKind;
+}
+
+/** What editing a link may change: its alias and address, and its key unless it is kept. */
+export interface LinkChanges {
+  alias: string;
+  address: string;
+  /** Absent to keep the key as it is. */
+  apiKey?: string;
+}
+
+/** Another link, perhaps an unlinked one, already has the alias. */
+export class AliasTakenError extends Error {
+  constructor(alias: string) {
+    super(`Another link is already called ${JSON.stringify(alias)}`);
+  }
+}
+
+/** The Sources of the file Connector, in the order they became known. */
 export async function listSources(client: pg.ClientBase | pg.Pool): Promise<Source[]> {
-  const { rows } = await client.query<Source>("SELECT name, kind FROM source ORDER BY id");
+  const { rows } = await client.query<Source>("SELECT name, kind FROM source WHERE connector = 'file' ORDER BY id");
   return rows;
 }
 
@@ -27,7 +68,7 @@ export async function listSources(client: pg.ClientBase | pg.Pool): Promise<Sour
 export async function fileSourceId(client: pg.ClientBase, name: string): Promise<number> {
   const { rows } = await client.query<{ id: number }>(
     `WITH recorded AS (
-       INSERT INTO source (name, kind) VALUES ($1, 'continuous')
+       INSERT INTO source (connector, name, kind) VALUES ('file', $1, 'continuous')
        ON CONFLICT (name) DO NOTHING
        RETURNING id
      )
@@ -39,4 +80,79 @@ export async function fileSourceId(client: pg.ClientBase, name: string): Promise
   const [found] = rows;
   if (!found) throw new Error(`No Source named ${name}`);
   return found.id;
+}
+
+const LINK_COLUMNS = "id::int AS id, connector, alias, address, kind";
+
+/** The Sources that are links the user can choose from: not the file Connector's, and not unlinked. */
+const IS_LINKED = "connector <> 'file' AND unlinked_at IS NULL";
+
+/** The links the user can choose from (not unlinked), in the order they were linked. */
+export async function listLinks(client: pg.ClientBase | pg.Pool): Promise<Link[]> {
+  const { rows } = await client.query<Link>(
+    `SELECT ${LINK_COLUMNS} FROM source WHERE ${IS_LINKED} ORDER BY id`,
+  );
+  return rows;
+}
+
+/** Turns the database refusing a second link with the same alias into an AliasTakenError. */
+async function aliasMustBeFree<T>(alias: string, work: () => Promise<T>): Promise<T> {
+  try {
+    return await work();
+  } catch (error) {
+    const constraint = (error as { code?: string; constraint?: string } | null) ?? {};
+    if (constraint.code === "23505" && constraint.constraint === "source_link_alias") throw new AliasTakenError(alias);
+    throw error;
+  }
+}
+
+/** Links a service, as a Source of its own. Throws AliasTakenError if another link, even unlinked, has its alias. */
+export async function link(client: pg.ClientBase | pg.Pool, values: LinkValues): Promise<Link> {
+  return aliasMustBeFree(values.alias, async () => {
+    const { rows } = await client.query<Link>(
+      `INSERT INTO source (connector, alias, address, api_key, kind) VALUES ($1, $2, $3, $4, $5)
+       RETURNING ${LINK_COLUMNS}`,
+      [values.connector, values.alias, values.address, values.apiKey, values.kind],
+    );
+    const [linked] = rows;
+    if (!linked) throw new Error("Linking returned nothing");
+    return linked;
+  });
+}
+
+/**
+ * Changes a link's alias and address, and its key when given one. Returns the link as it is now, or null if there is no
+ * such link to choose from. Throws AliasTakenError if another link, even unlinked, has the alias.
+ */
+export async function editLink(client: pg.ClientBase | pg.Pool, id: number, changes: LinkChanges): Promise<Link | null> {
+  return aliasMustBeFree(changes.alias, async () => {
+    const { rows } = await client.query<Link>(
+      `UPDATE source SET alias = $2, address = $3, api_key = coalesce($4, api_key)
+        WHERE id = $1 AND ${IS_LINKED}
+       RETURNING ${LINK_COLUMNS}`,
+      [id, changes.alias, changes.address, changes.apiKey ?? null],
+    );
+    return rows[0] ?? null;
+  });
+}
+
+/**
+ * Unlinks a link: it is no longer among the choices, but stays, with its Points and Imports. Returns whether there was
+ * such a link to choose from.
+ */
+export async function unlink(client: pg.ClientBase | pg.Pool, id: number): Promise<boolean> {
+  const { rowCount } = await client.query(
+    `UPDATE source SET unlinked_at = now() WHERE id = $1 AND ${IS_LINKED}`,
+    [id],
+  );
+  return rowCount === 1;
+}
+
+/** The key of a link the user can choose from, or null if there is no such link. */
+export async function linkApiKey(client: pg.ClientBase | pg.Pool, id: number): Promise<string | null> {
+  const { rows } = await client.query<{ apiKey: string }>(
+    `SELECT api_key AS "apiKey" FROM source WHERE id = $1 AND ${IS_LINKED}`,
+    [id],
+  );
+  return rows[0]?.apiKey ?? null;
 }

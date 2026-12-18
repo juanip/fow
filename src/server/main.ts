@@ -11,10 +11,14 @@ const port = Number(process.env.PORT ?? 3000);
 const geoNames = new URL(process.env.FOW_GEONAMES_URL?.trim() || "https://download.geonames.org/export/dump/");
 if (!geoNames.pathname.endsWith("/")) geoNames.pathname += "/";
 
+/** The address suggested when linking Immich, if not the app's own default. */
+const immichAddress = process.env.FOW_IMMICH_ADDRESS?.trim() || undefined;
+
 const app = await buildApp({
   databaseUrl,
   settings: settingsFromEnv(process.env),
   geoNames,
+  immichAddress,
   webRoot: fileURLToPath(new URL("../../dist/web/", import.meta.url)),
   logger: true,
 });

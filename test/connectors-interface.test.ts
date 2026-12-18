@@ -1,0 +1,126 @@
+import { describe, expect, test } from "vitest";
+import {
+  linkFailureFor,
+  saveLinkRequest,
+  testConnectionRequest,
+  unlinkRequest,
+  type ConnectionOutcome,
+  type Link,
+  type LinkFailure,
+} from "../src/web/connectors.ts";
+import { textsFor } from "../src/web/i18n/texts.ts";
+
+const spanish = textsFor("es", {});
+const english = textsFor("en", {});
+
+const home: Link = { id: 7, connector: "immich", alias: "Home photos", address: "http://192.0.2.10:2283", kind: "sporadic" };
+
+const typed = { alias: "Family photos", address: "http://192.0.2.20:2283", apiKey: "", kind: "continuous" as const };
+
+describe("saving the link form", () => {
+  test("links Immich anew with every value typed", () => {
+    expect(saveLinkRequest({ ...typed, apiKey: "synthetic-key" }, null)).toEqual({
+      method: "POST",
+      url: "/api/links",
+      body: { connector: "immich", ...typed, apiKey: "synthetic-key" },
+    });
+  });
+
+  test("edits a link's alias and address, keeping its key when none is typed, and never its kind", () => {
+    expect(saveLinkRequest(typed, home)).toEqual({
+      method: "PUT",
+      url: "/api/links/7",
+      body: { alias: "Family photos", address: "http://192.0.2.20:2283" },
+    });
+  });
+
+  test("replaces a link's key when one is typed", () => {
+    expect(saveLinkRequest({ ...typed, apiKey: "new-key" }, home).body).toEqual({
+      alias: "Family photos",
+      address: "http://192.0.2.20:2283",
+      apiKey: "new-key",
+    });
+  });
+});
+
+describe("testing the link form's connection", () => {
+  test("tests the values typed, saved or not", () => {
+    expect(testConnectionRequest({ ...typed, apiKey: "synthetic-key" }, null)).toEqual({
+      method: "POST",
+      url: "/api/links/test",
+      body: { connector: "immich", address: "http://192.0.2.20:2283", apiKey: "synthetic-key" },
+    });
+  });
+
+  test("tests a typed key over the saved one", () => {
+    expect(testConnectionRequest({ ...typed, apiKey: "new-key" }, home).body).toEqual({
+      connector: "immich",
+      address: "http://192.0.2.20:2283",
+      apiKey: "new-key",
+    });
+  });
+
+  test("tests the saved key, at the address typed, when editing with none typed", () => {
+    expect(testConnectionRequest(typed, home).body).toEqual({
+      connector: "immich",
+      address: "http://192.0.2.20:2283",
+      id: 7,
+    });
+  });
+});
+
+test("unlinking asks the server to unlink that link", () => {
+  expect(unlinkRequest(home)).toEqual({ method: "DELETE", url: "/api/links/7" });
+});
+
+test("a refused request tells a taken alias and refused values apart from other failures", () => {
+  expect(linkFailureFor(409)).toEqual({ reason: "aliasTaken" });
+  expect(linkFailureFor(400)).toEqual({ reason: "invalid" });
+  expect(linkFailureFor(500)).toEqual({ reason: "failed", status: 500 });
+});
+
+describe("the Connectors section's texts", () => {
+  test("describe a link by its service and kind", () => {
+    expect(spanish.linkDetails(home)).toBe("Immich · esporádica");
+    expect(english.linkDetails({ ...home, kind: "continuous" })).toBe("Immich · continuous");
+  });
+
+  test("tell every outcome of a connection test apart, in each language", () => {
+    const outcomes: ConnectionOutcome[] = [
+      { outcome: "authorized" },
+      { outcome: "unreachable" },
+      { outcome: "rejected" },
+      { outcome: "forbidden" },
+      { outcome: "failed", status: 502 },
+    ];
+    for (const texts of [spanish, english]) {
+      const told = outcomes.map((outcome) => texts.connectionOutcome(outcome));
+      expect(new Set(told).size).toBe(outcomes.length);
+    }
+    expect(spanish.connectionOutcome({ outcome: "failed", status: 502 })).toContain("502");
+    expect(english.connectionOutcome({ outcome: "rejected" })).toBe("Immich rejected the key.");
+  });
+
+  test("tell every failure apart, in each language", () => {
+    const failures: LinkFailure[] = [
+      { reason: "unreachable" },
+      { reason: "aliasTaken" },
+      { reason: "invalid" },
+      { reason: "failed", status: 500 },
+    ];
+    for (const texts of [spanish, english]) {
+      expect(new Set(failures.map((failure) => texts.linkFailure(failure))).size).toBe(failures.length);
+    }
+  });
+
+  test("name every field and kind in each language", () => {
+    for (const texts of [spanish, english]) {
+      for (const name of [...Object.values(texts.linkFields), ...Object.values(texts.sourceKinds)]) {
+        expect(name).not.toBe("");
+      }
+    }
+    expect(Object.keys(spanish.linkFields)).toEqual(Object.keys(english.linkFields));
+    expect(spanish.sourceKinds).toEqual({ continuous: "Continua", sporadic: "Esporádica" });
+    expect(english.sourceKinds).toEqual({ continuous: "Continuous", sporadic: "Sporadic" });
+  });
+});

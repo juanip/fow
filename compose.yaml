@@ -37,6 +37,11 @@ services:
       FOW_KNOWN_NEIGHBOURHOOD_DISTANCE_METERS: ${FOW_KNOWN_NEIGHBOURHOOD_DISTANCE_METERS:-}
       # Where the Gazetteer is loaded from; empty means download.geonames.org.
       FOW_GEONAMES_URL: ${FOW_GEONAMES_URL:-}
+      # The address suggested when linking Immich; empty means Immich's port on the host.
+      FOW_IMMICH_ADDRESS: ${FOW_IMMICH_ADDRESS:-}
+    extra_hosts:
+      # So that the app reaches the host's services (an Immich on the same machine) as host.docker.internal.
+      - "host.docker.internal:host-gateway"
     ports:
       # Published on every interface, which makes it reachable over Tailscale.
       - "${FOW_PORT:-4747}:3000"

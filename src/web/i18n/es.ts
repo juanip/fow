@@ -1,6 +1,12 @@
+import type { LinkableConnector, SourceKind } from "../connectors.ts";
 import { ago, counter, dayRange, listed, percent, settingValue, type Catalogue } from "./messages.ts";
 
 const SOURCES: Record<string, string> = { "android-timeline": "Cronología de Android" };
+
+const SOURCE_KINDS: Record<SourceKind, string> = { continuous: "Continua", sporadic: "Esporádica" };
+
+/** The services the user can link, by their own names. */
+const CONNECTORS: Record<LinkableConnector, string> = { immich: "Immich" };
 
 /** Spanish, the interface's default language. */
 export const es: Catalogue = {
@@ -81,6 +87,55 @@ export const es: Catalogue = {
         return status === null
           ? `El servidor no responde: ${outcome}.`
           : `Algo falló en el servidor (error ${String(status)}): ${outcome}.`;
+      },
+
+      connectorsHeading: "Conectores",
+      fileConnector: "Archivo de Cronología de Android",
+      fileConnectorHint: "Siempre disponible: se importa desde el diario.",
+      linkDetails: (link) => `${CONNECTORS[link.connector]} · ${SOURCE_KINDS[link.kind].toLowerCase()}`,
+      linkImmich: "Vincular Immich",
+      linkFields: { alias: "Alias", address: "Dirección", apiKey: "Clave de API", kind: "Tipo" },
+      linkKindHint: "Los puntos de una fuente continua forman tramos; los de una esporádica, como las fotos, despejan solo su radio de visión.",
+      sourceKinds: SOURCE_KINDS,
+      linkKeyKept: "Sin cambios",
+      linkTest: "Probar conexión",
+      linkSave: "Guardar",
+      linkCancel: "Cancelar",
+      linkEdit: "Editar",
+      linkUnlink: "Desvincular",
+      linkEditLabel: (alias) => `Editar ${alias}`,
+      linkUnlinkLabel: (alias) => `Desvincular ${alias}`,
+      linkUnlinkConfirm: (alias) =>
+        `¿Desvincular ${alias}? Sus puntos y sus importaciones quedan en el historial.`,
+      linkLinked: (alias) => `${alias} quedó vinculado.`,
+      linkEdited: (alias) => `${alias} quedó guardado.`,
+      linkUnlinked: (alias) => `${alias} quedó desvinculado; sus puntos siguen en el historial.`,
+      linkTesting: "Probando la conexión…",
+      connectionOutcome: (outcome) => {
+        switch (outcome.outcome) {
+          case "authorized":
+            return "Conexión correcta: la clave puede leer las fotos.";
+          case "unreachable":
+            return "No responde ningún Immich en esa dirección.";
+          case "rejected":
+            return "Immich rechazó la clave.";
+          case "forbidden":
+            return "La clave no tiene permiso para leer fotos (asset.read).";
+          case "failed":
+            return `Immich falló (error ${String(outcome.status)}).`;
+        }
+      },
+      linkFailure: (failure) => {
+        switch (failure.reason) {
+          case "unreachable":
+            return "El servidor no responde. Probá de nuevo en un rato.";
+          case "aliasTaken":
+            return "Ya hay otro vínculo con ese alias, quizás uno desvinculado.";
+          case "invalid":
+            return "Revisá los datos: el alias no puede quedar vacío y la dirección tiene que empezar con http:// o https://.";
+          case "failed":
+            return `Algo falló en el servidor (error ${String(failure.status)}).`;
+        }
       },
 
       explorationHeading: "Exploración",

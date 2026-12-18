@@ -1,5 +1,5 @@
 import fastifyStatic from "@fastify/static";
-import Fastify, { type FastifyInstance } from "fastify";
+import Fastify, { type FastifyInstance, type FastifyReply } from "fastify";
 import pg from "pg";
 import { Readable } from "node:stream";
 import { lockExploration, recomputeOutdatedZones, updateZones } from "./exploration.ts";
@@ -8,6 +8,7 @@ import { openGazetteer, type GazetteerStatus } from "./gazetteer.ts";
 import { NAME_LANGUAGES, type NameLanguage } from "./geonames/dump.ts";
 import { addToHistory, historyIsEmpty } from "./history.ts";
 import { listImports, recordImport } from "./imports.ts";
+import { testImmichConnection } from "./connectors/immich.ts";
 import { readJournal, recomputeJournal, recomputeOutdatedJournal } from "./journal.ts";
 import { knownPlacesIn } from "./known-places.ts";
 import { migrate } from "./migrate.ts";
@@ -19,6 +20,20 @@ import {
   storeSettings,
   type Settings,
 } from "./settings.ts";
+import {
+  AliasTakenError,
+  editLink,
+  link,
+  LINKABLE_CONNECTORS,
+  linkApiKey,
+  listLinks,
+  listSources,
+  SOURCE_KINDS,
+  unlink,
+  type LinkableConnector,
+  type LinkChanges,
+  type LinkValues,
+} from "./sources.ts";
 import { androidTimeline } from "./sources/android-timeline.ts";
 import { type SourceReader, UnrecognizedFormatError } from "./sources/source-reader.ts";
 import { inTransaction } from "./transaction.ts";
@@ -46,6 +61,11 @@ export interface AppOptions {
    * `alternateNamesV2.zip` (https://download.geonames.org/export/dump/ in production). When absent, it is never loaded.
    */
   geoNames?: URL;
+  /**
+   * The address suggested when linking Immich: where the host's services are reached from the app's container. When
+   * absent, Immich's own port on Docker's name for the host.
+   */
+  immichAddress?: string;
   /** Directory with the built frontend; when absent, only the API is served. */
   webRoot?: string;
   logger?: boolean;
@@ -102,6 +122,95 @@ const NOT_A_RECTANGLE = { error: "The rectangle needs west < east and south < no
 
 /** The Gazetteer's status as the API reports it. */
 const gazetteerReport = (status: GazetteerStatus) => ({ ...status, loadedAt: status.loadedAt?.toISOString() ?? null });
+
+/** Docker's name for the host, as seen from a container, and the port Immich listens on unless told otherwise. */
+export const DEFAULT_IMMICH_ADDRESS = "http://host.docker.internal:2283";
+
+const linkIdSchema = {
+  params: { type: "object", required: ["id"], properties: { id: { type: "integer", minimum: 1 } } },
+} as const;
+
+const linkFields = {
+  connector: { type: "string", enum: [...LINKABLE_CONNECTORS] },
+  alias: { type: "string", maxLength: 100 },
+  address: { type: "string", maxLength: 2_000 },
+  apiKey: { type: "string", minLength: 1, maxLength: 1_000 },
+  kind: { type: "string", enum: [...SOURCE_KINDS] },
+} as const;
+
+const linkSchema = {
+  body: {
+    type: "object",
+    required: ["connector", "alias", "address", "apiKey", "kind"],
+    properties: linkFields,
+  },
+} as const;
+
+const editLinkSchema = {
+  ...linkIdSchema,
+  body: {
+    type: "object",
+    required: ["alias", "address"],
+    properties: { alias: linkFields.alias, address: linkFields.address, apiKey: linkFields.apiKey },
+  },
+} as const;
+
+const testConnectionSchema = {
+  body: {
+    type: "object",
+    required: ["connector", "address"],
+    properties: {
+      connector: linkFields.connector,
+      address: linkFields.address,
+      apiKey: linkFields.apiKey,
+      id: linkIdSchema.params.properties.id,
+    },
+  },
+} as const;
+
+interface TestConnectionBody {
+  connector: LinkableConnector;
+  address: string;
+  apiKey?: string;
+  /** The link whose saved key is tested, when the body has none. */
+  id?: number;
+}
+
+/** An alias as kept: without the spaces around it. Null if nothing is left. */
+function cleanAlias(alias: string): string | null {
+  return alias.trim() || null;
+}
+
+/** A service's address as kept: an http or https URL, without spaces or trailing slashes. Null if it isn't one. */
+function cleanAddress(address: string): string | null {
+  const trimmed = address.trim().replace(/\/+$/, "");
+  try {
+    const url = new URL(trimmed);
+    return url.protocol === "http:" || url.protocol === "https:" ? trimmed : null;
+  } catch {
+    return null;
+  }
+}
+
+const NOT_AN_ADDRESS = { error: "The address must be an http or https URL" };
+const NO_SUCH_LINK = { error: "There is no such link" };
+
+/**
+ * A link's values as kept, with the alias and address cleaned, or why they can't be: an error to answer with 400.
+ */
+function cleanLinkValues<T extends { alias: string; address: string }>(values: T): T | { error: string } {
+  const alias = cleanAlias(values.alias);
+  const address = cleanAddress(values.address);
+  if (alias === null) return { error: "The alias can't be empty" };
+  if (address === null) return NOT_AN_ADDRESS;
+  return { ...values, alias, address };
+}
+
+/** Answers a refusal to share an alias with 409; rethrows anything else. */
+function aliasTakenReply(reply: FastifyReply, error: unknown): FastifyReply {
+  if (!(error instanceof AliasTakenError)) throw error;
+  return reply.code(409).send({ error: error.message });
+}
 
 /** The fow HTTP API, connected to its database with migrations applied. */
 export async function buildApp(options: AppOptions): Promise<App> {
@@ -198,6 +307,57 @@ export async function buildApp(options: AppOptions): Promise<App> {
   });
 
   app.get("/api/imports", async () => listImports(pool));
+
+  app.get("/api/connectors", async () => ({
+    file: { sources: await listSources(pool) },
+    immich: { suggestedAddress: options.immichAddress ?? DEFAULT_IMMICH_ADDRESS },
+    links: await listLinks(pool),
+  }));
+
+  app.post<{ Body: LinkValues }>("/api/links", { schema: linkSchema }, async (request, reply) => {
+    const values = cleanLinkValues(request.body);
+    if ("error" in values) return reply.code(400).send(values);
+    try {
+      return await reply.code(201).send(await link(pool, values));
+    } catch (error) {
+      return aliasTakenReply(reply, error);
+    }
+  });
+
+  app.put<{ Params: { id: number }; Body: LinkChanges }>(
+    "/api/links/:id",
+    { schema: editLinkSchema },
+    async (request, reply) => {
+      const changes = cleanLinkValues(request.body);
+      if ("error" in changes) return reply.code(400).send(changes);
+      try {
+        const edited = await editLink(pool, request.params.id, changes);
+        return await (edited ? reply.send(edited) : reply.code(404).send(NO_SUCH_LINK));
+      } catch (error) {
+        return aliasTakenReply(reply, error);
+      }
+    },
+  );
+
+  app.delete<{ Params: { id: number } }>("/api/links/:id", { schema: linkIdSchema }, async (request, reply) =>
+    (await unlink(pool, request.params.id)) ? reply.code(204).send() : reply.code(404).send(NO_SUCH_LINK),
+  );
+
+  // Tests the values as given, saved or not; only the key may be taken from a saved link.
+  app.post<{ Body: TestConnectionBody }>(
+    "/api/links/test",
+    { schema: testConnectionSchema },
+    async (request, reply) => {
+      const address = cleanAddress(request.body.address);
+      if (address === null) return reply.code(400).send(NOT_AN_ADDRESS);
+      const { apiKey, id } = request.body;
+      if (apiKey !== undefined) return testImmichConnection(address, apiKey);
+      if (id === undefined) return reply.code(400).send({ error: "Give a key, or the link whose key to test" });
+      const savedKey = await linkApiKey(pool, id);
+      if (savedKey === null) return reply.code(404).send(NO_SUCH_LINK);
+      return testImmichConnection(address, savedKey);
+    },
+  );
 
   app.get("/api/history", async () => ({ empty: await historyIsEmpty(pool) }));
 

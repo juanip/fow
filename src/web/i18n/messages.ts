@@ -1,3 +1,4 @@
+import type { ConnectionOutcome, Link, LinkFailure, SourceKind } from "../connectors.ts";
 import type { GazetteerFailure } from "../gazetteer.ts";
 import type { Import, ImportFailure } from "../imports.ts";
 import type { SettingName } from "../settings.ts";
@@ -61,6 +62,39 @@ export interface Messages {
   gazetteerFailed: string;
   /** Asking how the Gazetteer stands, or for a refresh, failed. */
   gazetteerFailure: (failure: GazetteerFailure) => string;
+
+  connectorsHeading: string;
+  /** The file Connector, by the Sources it reads. */
+  fileConnector: string;
+  /** That the file Connector is always there. */
+  fileConnectorHint: string;
+  /** How the list of Connectors describes a link, under its alias: its service and kind. */
+  linkDetails: (link: Link) => string;
+  linkImmich: string;
+  /** The link form's fields. */
+  linkFields: Record<"alias" | "address" | "apiKey" | "kind", string>;
+  /** What each kind of Source does, in a line under the kind's field. */
+  linkKindHint: string;
+  sourceKinds: Record<SourceKind, string>;
+  /** In the key's field when editing: leaving it empty keeps the saved key. */
+  linkKeyKept: string;
+  linkTest: string;
+  linkSave: string;
+  linkCancel: string;
+  linkEdit: string;
+  linkUnlink: string;
+  /** The accessible names of the buttons that edit and unlink a link. */
+  linkEditLabel: (alias: string) => string;
+  linkUnlinkLabel: (alias: string) => string;
+  /** Asked before unlinking. */
+  linkUnlinkConfirm: (alias: string) => string;
+  linkLinked: (alias: string) => string;
+  linkEdited: (alias: string) => string;
+  linkUnlinked: (alias: string) => string;
+  /** While a connection is tested. */
+  linkTesting: string;
+  connectionOutcome: (outcome: ConnectionOutcome) => string;
+  linkFailure: (failure: LinkFailure) => string;
 
   /** The heading of the Settings that shape the map. */
   explorationHeading: string;

@@ -1,5 +1,6 @@
 import * as maplibregl from "maplibre-gl";
 import workerUrl from "maplibre-gl/dist/maplibre-gl-worker.mjs?url";
+import { setUpConnectorsSection } from "./connectors.ts";
 import { MAX_LATITUDE, type FogQueryResult } from "./fog.ts";
 import { setUpGazetteerSection } from "./gazetteer.ts";
 import { chosenLanguage, localeFor, type Language } from "./i18n/locale.ts";
@@ -222,6 +223,8 @@ const gazetteerSection = setUpGazetteerSection(
   },
 );
 
+const connectorsSection = setUpConnectorsSection(required("#settings section.connectors"), () => texts);
+
 /** Switches the whole interface, and the map's names, to `chosen`, and keeps the choice on this device. */
 function switchLanguage(chosen: Language): void {
   language = chosen;
@@ -233,6 +236,7 @@ function switchLanguage(chosen: Language): void {
   journalList.retell();
   settingSliders.retell();
   gazetteerSection.retell();
+  connectorsSection.retell();
   mapControls.localize(texts);
   void refreshKnownPlaces();
   void refreshJournal();

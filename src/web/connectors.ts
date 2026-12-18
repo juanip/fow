@@ -1,0 +1,335 @@
+import type { Texts } from "./i18n/texts.ts";
+
+/** Whether a Source's Points form Legs (continuous) or only clear their Sight Radius (sporadic). */
+export type SourceKind = "continuous" | "sporadic";
+
+export const SOURCE_KINDS: readonly SourceKind[] = ["continuous", "sporadic"];
+
+/** The services the user can link. */
+export type LinkableConnector = "immich";
+
+/** A link to a service, as the API gives it: never with its key. */
+export interface Link {
+  id: number;
+  connector: LinkableConnector;
+  alias: string;
+  address: string;
+  kind: SourceKind;
+}
+
+/** The Connectors as the API lists them: the file Connector's Sources, what linking Immich suggests, and the links. */
+export interface Connectors {
+  file: { sources: { name: string; kind: SourceKind }[] };
+  immich: { suggestedAddress: string };
+  links: Link[];
+}
+
+/** What the user typed in the link form. */
+export interface LinkFormValues {
+  alias: string;
+  address: string;
+  /** Empty, when editing, to keep the saved key. */
+  apiKey: string;
+  kind: SourceKind;
+}
+
+/** How testing a connection went, as the API tells it. */
+export type ConnectionOutcome =
+  | { outcome: "authorized" }
+  | { outcome: "unreachable" }
+  | { outcome: "rejected" }
+  | { outcome: "forbidden" }
+  | { outcome: "failed"; status: number };
+
+/**
+ * Why a request about links failed: the server couldn't be reached, another link has the alias, the values were
+ * refused (an empty alias, an address that isn't a web address), or the server failed otherwise (with the HTTP status).
+ */
+export type LinkFailure =
+  | { reason: "unreachable" }
+  | { reason: "aliasTaken" }
+  | { reason: "invalid" }
+  | { reason: "failed"; status: number };
+
+/** A request to the API about links. */
+export interface LinkRequest {
+  method: "POST" | "PUT" | "DELETE";
+  url: string;
+  body?: Record<string, unknown>;
+}
+
+/** Saving the form: linking anew, or editing `editing`, keeping its key if none was typed. Editing never changes the kind. */
+export function saveLinkRequest(values: LinkFormValues, editing: Link | null): LinkRequest {
+  if (!editing) {
+    return { method: "POST", url: "/api/links", body: { connector: "immich", ...values } };
+  }
+  const body: Record<string, unknown> = { alias: values.alias, address: values.address };
+  if (values.apiKey !== "") body.apiKey = values.apiKey;
+  return { method: "PUT", url: `/api/links/${String(editing.id)}`, body };
+}
+
+/** Testing the form's values, saved or not: when editing with no key typed, the saved key is tested. */
+export function testConnectionRequest(values: LinkFormValues, editing: Link | null): LinkRequest {
+  const body: Record<string, unknown> = { connector: "immich", address: values.address };
+  if (values.apiKey !== "") body.apiKey = values.apiKey;
+  else if (editing) body.id = editing.id;
+  return { method: "POST", url: "/api/links/test", body };
+}
+
+/** Unlinking a link. */
+export const unlinkRequest = (link: Link): LinkRequest => ({ method: "DELETE", url: `/api/links/${String(link.id)}` });
+
+/** Why the server refused a request about links, from its HTTP status. */
+export function linkFailureFor(status: number): LinkFailure {
+  if (status === 409) return { reason: "aliasTaken" };
+  if (status === 400) return { reason: "invalid" };
+  return { reason: "failed", status };
+}
+
+class LinkRequestFailed extends Error {
+  readonly failure: LinkFailure;
+  constructor(failure: LinkFailure) {
+    super(`A request about links failed (${failure.reason})`);
+    this.failure = failure;
+  }
+}
+
+/** Sends a request about links: its answer, if any. */
+async function send<T>(request: LinkRequest): Promise<T> {
+  let response: Response;
+  try {
+    response = await fetch(request.url, {
+      method: request.method,
+      ...(request.body && { headers: { "content-type": "application/json" }, body: JSON.stringify(request.body) }),
+    });
+  } catch {
+    throw new LinkRequestFailed({ reason: "unreachable" });
+  }
+  if (!response.ok) throw new LinkRequestFailed(linkFailureFor(response.status));
+  return (response.status === 204 ? undefined : await response.json()) as T;
+}
+
+/** The Connectors and the links. */
+export async function fetchConnectors(): Promise<Connectors> {
+  const response = await fetch("/api/connectors");
+  if (!response.ok) throw new Error(`Listing the Connectors failed (${String(response.status)})`);
+  return (await response.json()) as Connectors;
+}
+
+/** The Connectors section of the Settings panel, wired. */
+export interface ConnectorsSection {
+  /** Tells everything again, in the texts in use now. */
+  retell(): void;
+}
+
+/** Finds an element the section is built with, of the kind it must be. */
+function part<T extends Element>(parent: ParentNode, selector: string, kind: new () => T): T {
+  const element = parent.querySelector(selector);
+  if (!(element instanceof kind)) throw new Error(`The Connectors section is missing ${selector}`);
+  return element;
+}
+
+/**
+ * Wires the section: its `ul.connector-list` lists the file Connector, which can't be unlinked, and each link by its alias
+ * and kind, with buttons to edit and unlink it; `button.link-immich` opens `form.link-form` to link Immich, which also
+ * edits a link (its kind fixed), and tests a connection with `button.test` before or without saving.
+ */
+export function setUpConnectorsSection(section: HTMLElement, texts: () => Texts): ConnectorsSection {
+  const list = part(section, "ul.connector-list", HTMLUListElement);
+  const linkButton = part(section, "button.link-immich", HTMLButtonElement);
+  const form = part(section, "form.link-form", HTMLFormElement);
+  const alias = part(form, 'input[name="alias"]', HTMLInputElement);
+  const address = part(form, 'input[name="address"]', HTMLInputElement);
+  const apiKey = part(form, 'input[name="apiKey"]', HTMLInputElement);
+  const kind = part(form, 'select[name="kind"]', HTMLSelectElement);
+  const testButton = part(form, "button.test", HTMLButtonElement);
+  const cancel = part(form, "button.cancel", HTMLButtonElement);
+  const output = part(section, "output.status", HTMLOutputElement);
+
+  let connectors: Connectors | undefined;
+  /** The link being edited, or null when linking anew. */
+  let editing: Link | null = null;
+  let told: { message: (texts: Texts) => string; state?: "busy" | "done" | "error" } | undefined;
+
+  const tell = (message: ((texts: Texts) => string) | undefined, state?: "busy" | "done" | "error") => {
+    told = message && { message, state };
+    renderStatus();
+  };
+
+  const renderStatus = () => {
+    output.textContent = told ? told.message(texts()) : "";
+    if (told?.state) output.dataset.state = told.state;
+    else delete output.dataset.state;
+  };
+
+  const tellFailure = (error: unknown) => {
+    if (error instanceof LinkRequestFailed) {
+      const { failure } = error;
+      tell((t) => t.linkFailure(failure), "error");
+    } else {
+      console.error(error);
+      tell(() => (error instanceof Error ? error.message : String(error)), "error");
+    }
+  };
+
+  const values = (): LinkFormValues => ({
+    alias: alias.value,
+    address: address.value,
+    apiKey: apiKey.value,
+    kind: kind.value as SourceKind,
+  });
+
+  const busy = (on: boolean) => {
+    for (const control of form.elements) (control as HTMLInputElement).disabled = on;
+    // Editing never changes the kind.
+    kind.disabled = on || editing !== null;
+  };
+
+  const renderList = () => {
+    const current = texts();
+    const file = document.createElement("li");
+    const fileName = document.createElement("strong");
+    fileName.textContent = current.fileConnector;
+    const fileHint = document.createElement("small");
+    fileHint.textContent = current.fileConnectorHint;
+    file.append(fileName, fileHint);
+
+    const links = (connectors?.links ?? []).map((link) => {
+      const item = document.createElement("li");
+      const name = document.createElement("strong");
+      name.textContent = link.alias;
+      const details = document.createElement("small");
+      details.textContent = current.linkDetails(link);
+      const actions = document.createElement("span");
+      actions.className = "actions";
+      const edit = document.createElement("button");
+      edit.type = "button";
+      edit.textContent = current.linkEdit;
+      edit.setAttribute("aria-label", current.linkEditLabel(link.alias));
+      edit.addEventListener("click", () => {
+        openForm(link);
+      });
+      const remove = document.createElement("button");
+      remove.type = "button";
+      remove.textContent = current.linkUnlink;
+      remove.setAttribute("aria-label", current.linkUnlinkLabel(link.alias));
+      remove.addEventListener("click", () => {
+        if (!confirm(texts().linkUnlinkConfirm(link.alias))) return;
+        remove.disabled = true;
+        send(unlinkRequest(link))
+          .then(async () => {
+            if (editing?.id === link.id) closeForm();
+            tell((t) => t.linkUnlinked(link.alias), "done");
+            await refresh();
+          })
+          .catch((error: unknown) => {
+            remove.disabled = false;
+            tellFailure(error);
+          });
+      });
+      actions.append(edit, remove);
+      item.append(name, details, actions);
+      return item;
+    });
+    list.replaceChildren(file, ...links);
+  };
+
+  const renderForm = () => {
+    const current = texts();
+    for (const label of form.querySelectorAll<HTMLElement>("[data-field]")) {
+      label.textContent = current.linkFields[label.dataset.field as keyof Texts["linkFields"]];
+    }
+    kind.replaceChildren(
+      ...SOURCE_KINDS.map((each) => {
+        const option = document.createElement("option");
+        option.value = each;
+        option.textContent = current.sourceKinds[each];
+        return option;
+      }),
+    );
+    kind.value = editing?.kind ?? kind.dataset.chosen ?? "sporadic";
+    apiKey.placeholder = editing ? current.linkKeyKept : "";
+  };
+
+  const render = () => {
+    renderList();
+    renderForm();
+    renderStatus();
+  };
+
+  const openForm = (link: Link | null) => {
+    editing = link;
+    alias.value = link?.alias ?? "";
+    address.value = link?.address ?? connectors?.immich.suggestedAddress ?? "";
+    apiKey.value = "";
+    apiKey.required = link === null;
+    delete kind.dataset.chosen;
+    form.hidden = false;
+    linkButton.hidden = true;
+    busy(false);
+    renderForm();
+    tell(undefined);
+    alias.focus();
+  };
+
+  const closeForm = () => {
+    editing = null;
+    form.hidden = true;
+    linkButton.hidden = false;
+    form.reset();
+  };
+
+  const refresh = async () => {
+    connectors = await fetchConnectors();
+    renderList();
+  };
+
+  kind.addEventListener("change", () => {
+    kind.dataset.chosen = kind.value;
+  });
+
+  linkButton.addEventListener("click", () => {
+    openForm(null);
+  });
+
+  cancel.addEventListener("click", () => {
+    closeForm();
+    tell(undefined);
+  });
+
+  testButton.addEventListener("click", () => {
+    // The key is only needed when there is no saved one to test.
+    if (!address.reportValidity() || (editing === null && !apiKey.reportValidity())) return;
+    busy(true);
+    tell((t) => t.linkTesting, "busy");
+    send<ConnectionOutcome>(testConnectionRequest(values(), editing))
+      .then((outcome) => {
+        tell((t) => t.connectionOutcome(outcome), outcome.outcome === "authorized" ? "done" : "error");
+      })
+      .catch(tellFailure)
+      .finally(() => {
+        busy(false);
+      });
+  });
+
+  form.addEventListener("submit", (event) => {
+    event.preventDefault();
+    const wasEditing = editing;
+    busy(true);
+    tell(undefined);
+    send<Link>(saveLinkRequest(values(), wasEditing))
+      .then(async (saved) => {
+        closeForm();
+        tell((t) => (wasEditing ? t.linkEdited(saved.alias) : t.linkLinked(saved.alias)), "done");
+        await refresh();
+      })
+      .catch((error: unknown) => {
+        busy(false);
+        tellFailure(error);
+      });
+  });
+
+  render();
+  refresh().catch(console.error);
+  return { retell: render };
+}
