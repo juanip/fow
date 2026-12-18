@@ -1,6 +1,7 @@
 import type pg from "pg";
 import { isImprecise } from "./imprecise-point.ts";
 import type { Settings } from "./settings.ts";
+import { fileSourceId } from "./sources.ts";
 import { InvalidEntry, type SourcePoint } from "./sources/source-reader.ts";
 
 export interface ImportSummary {
@@ -36,11 +37,12 @@ export async function addToHistory(
   entries: AsyncIterable<SourcePoint | InvalidEntry>,
 ): Promise<ImportSummary> {
   await client.query("SELECT pg_advisory_xact_lock($1)", [IMPORT_LOCK]);
+  const id = await fileSourceId(client, source);
   const summary: ImportSummary = { read: 0, new: 0, duplicates: 0, imprecise: 0, invalid: 0 };
   let batch: SourcePoint[] = [];
   const flush = async () => {
     for (const layer of layersOf(batch)) {
-      const added = await insertLayer(client, source, layer);
+      const added = await insertLayer(client, id, layer);
       summary.new += added.new;
       summary.duplicates += added.duplicates;
     }
@@ -82,7 +84,7 @@ function layersOf(batch: SourcePoint[]): SourcePoint[][] {
 /** Adds Points that can't be duplicates of each other, each one unless the History already has it. */
 async function insertLayer(
   client: pg.ClientBase,
-  source: string,
+  sourceId: number,
   layer: SourcePoint[],
 ): Promise<Pick<ImportSummary, "new" | "duplicates">> {
   // The Point of the History each incoming Point repeats, if any: one this Source already brought, so that importing
@@ -103,7 +105,7 @@ async function insertLayer(
                                             AND incoming.recorded_at + $7 * interval '1 millisecond'
                   AND ST_DWithin(point.geom::geography, incoming.geom::geography, $8)
                 ORDER BY EXISTS (SELECT FROM point_source
-                                  WHERE point_source.point_id = point.id AND point_source.source = $1) DESC,
+                                  WHERE point_source.point_id = point.id AND point_source.source_id = $1) DESC,
                          abs(extract(epoch FROM point.recorded_at - incoming.recorded_at)),
                          ST_Distance(point.geom::geography, incoming.geom::geography),
                          point.id
@@ -123,17 +125,17 @@ async function insertLayer(
         WHERE point.id = matched.existing_id
           AND coalesce(matched.accuracy_m, 0) < point.best_accuracy_m
      ), new_source AS (
-       INSERT INTO point_source (point_id, source, metadata)
+       INSERT INTO point_source (point_id, source_id, metadata)
        SELECT id, $1, metadata FROM fresh
        UNION ALL
        SELECT existing_id, $1, metadata FROM matched WHERE existing_id IS NOT NULL
-       ON CONFLICT (point_id, source) DO NOTHING
+       ON CONFLICT (point_id, source_id) DO NOTHING
      )
      SELECT count(*) FILTER (WHERE existing_id IS NULL)::int AS new,
             count(*) FILTER (WHERE existing_id IS NOT NULL)::int AS duplicates
        FROM matched`,
     [
-      source,
+      sourceId,
       layer.map((point) => point.lon),
       layer.map((point) => point.lat),
       layer.map((point) => point.recordedAt.toISOString()),
@@ -157,9 +159,11 @@ export interface StoredPoint extends Omit<SourcePoint, "metadata"> {
 export async function readHistory(client: pg.ClientBase): Promise<StoredPoint[]> {
   const { rows } = await client.query<StoredPoint>(
     `SELECT ST_Y(geom) AS lat, ST_X(geom) AS lon, recorded_at AS "recordedAt", accuracy_m AS "accuracyMeters",
-            (SELECT json_agg(json_build_object('source', source, 'metadata', metadata) ORDER BY id)
+            (SELECT json_agg(json_build_object('source', source.name, 'metadata', point_source.metadata)
+                             ORDER BY point_source.id)
                FROM point_source
-              WHERE point_id = point.id) AS sources
+               JOIN source ON source.id = point_source.source_id
+              WHERE point_source.point_id = point.id) AS sources
        FROM point
       ORDER BY recorded_at, id`,
   );

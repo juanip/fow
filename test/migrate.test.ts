@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { readHistory } from "../src/server/history.ts";
 import { listImports } from "../src/server/imports.ts";
 import { migrate } from "../src/server/migrate.ts";
+import { listSources } from "../src/server/sources.ts";
 import { freshDatabase } from "./support/fresh-database.ts";
 import { spot } from "./support/spot.ts";
 
@@ -100,5 +101,63 @@ describe("Migrations", () => {
     expect(await listImports(pool)).toMatchObject([
       { source: "android-timeline", read: 3, new: 2, duplicates: 1, invalid: null },
     ]);
+  });
+
+  it("make the phone Timeline a Continuous Source, keeping its Points and Imports as they were", async () => {
+    // Before Sources were records with a kind.
+    await applyOnly(
+      "0001_zones.sql",
+      "0002_points.sql",
+      "0003_sources_and_imports.sql",
+      "0004_invalid_entries.sql",
+      "0005_exploration.sql",
+      "0006_imprecise_points.sql",
+      "0007_settings.sql",
+      "0008_incremental_exploration.sql",
+      "0009_stored_settings.sql",
+      "0010_gazetteer.sql",
+      "0011_known_place_distances.sql",
+      "0012_journal.sql",
+    );
+    const metadata = { dataType: "timelinePath", entry: { point: "-34.6037°, -58.3816°", time: spot.time } };
+    await pool.query(
+      `WITH new_point AS (
+         INSERT INTO point (geom, recorded_at, accuracy_m, best_accuracy_m)
+         VALUES (ST_SetSRID(ST_MakePoint($1, $2), 4326), $3, 12, 12)
+         RETURNING id
+       )
+       INSERT INTO point_source (point_id, source, metadata) SELECT id, 'android-timeline', $4 FROM new_point`,
+      [spot.lon, spot.lat, spot.time, JSON.stringify(metadata)],
+    );
+    await pool.query(
+      `INSERT INTO import (source, points_read, points_new, points_duplicate, points_imprecise, entries_invalid)
+       VALUES ('android-timeline', 1, 1, 0, 0, 0)`,
+    );
+    await migrate(pool);
+
+    const client = await pool.connect();
+    try {
+      expect(await readHistory(client)).toEqual([
+        {
+          lat: spot.lat,
+          lon: spot.lon,
+          recordedAt: new Date(spot.time),
+          accuracyMeters: 12,
+          sources: [{ source: "android-timeline", metadata }],
+        },
+      ]);
+      expect(await listImports(client)).toMatchObject([
+        { source: "android-timeline", read: 1, new: 1, duplicates: 0, imprecise: 0, invalid: 0 },
+      ]);
+      expect(await listSources(client)).toEqual([{ name: "android-timeline", kind: "continuous" }]);
+    } finally {
+      client.release();
+    }
+  });
+
+  it("start with the phone Timeline as the only Source, a Continuous Source", async () => {
+    await migrate(pool);
+
+    expect(await listSources(pool)).toEqual([{ name: "android-timeline", kind: "continuous" }]);
   });
 });
