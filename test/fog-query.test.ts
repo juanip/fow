@@ -111,7 +111,7 @@ function sizeOnScreen(fog: FogQueryResult, zoom: number): { width: number; heigh
 }
 
 describe("Minimum Visible Size", () => {
-  it.each([2, 6, 11])("grows a Point's Explored Zone to at least 8 px across, and not much more, at zoom %i", async (zoom) => {
+  it.each([2, 6, 11])("grows a Point's Explored Zone to at least 12 px across, and not much more, at zoom %i", async (zoom) => {
     await importTimeline(app, timelineJson([spot]));
 
     const fog = await queryFog(app, around(spot, 10), zoom);
@@ -119,12 +119,12 @@ describe("Minimum Visible Size", () => {
     expect(exploredPolygons(fog)).toHaveLength(1);
     const { width, height } = sizeOnScreen(fog, zoom);
     for (const size of [width, height]) {
-      expect(size).toBeGreaterThanOrEqual(8);
-      expect(size).toBeLessThan(9);
+      expect(size).toBeGreaterThanOrEqual(12);
+      expect(size).toBeLessThan(13);
     }
   });
 
-  it("grows a zone spanning many latitudes to at least 8 px also where it lies nearest the equator", async () => {
+  it("grows a zone spanning many latitudes to at least 12 px also where it lies nearest the equator", async () => {
     // Stored directly: a 200 m wide strip along a meridian, from near the equator to Scandinavian latitudes.
     // On the map, the Sight Radius looks smallest where it is nearest the equator, so that is where it grows most.
     const client = new pg.Client({ connectionString: databaseUrl });
@@ -138,7 +138,7 @@ describe("Minimum Visible Size", () => {
 
     const fog = await queryFog(app, { west: 9.9, south: 0.9, east: 10.1, north: 1.1 }, zoom);
 
-    expect(sizeOnScreen(fog, zoom).width).toBeGreaterThanOrEqual(8);
+    expect(sizeOnScreen(fog, zoom).width).toBeGreaterThanOrEqual(12);
   });
 
   it.each([14, 18])("shows the real shape, the Sight Radius, at zoom %i", async (zoom) => {
@@ -160,10 +160,10 @@ describe("Minimum Visible Size", () => {
     const zoom = 6;
     const pixels = (count: number) => count * groundMetersPerPixel(zoom);
 
-    expect(await isExplored(app, ...metersAway(0, pixels(3)), zoom)).toBe(true);
-    expect(await isExplored(app, ...metersAway(pixels(3), 0), zoom)).toBe(true);
-    expect(await isExplored(app, ...metersAway(0, pixels(5)), zoom)).toBe(false);
-    expect(await isExplored(app, ...metersAway(-pixels(5), 0), zoom)).toBe(false);
+    expect(await isExplored(app, ...metersAway(0, pixels(5)), zoom)).toBe(true);
+    expect(await isExplored(app, ...metersAway(pixels(5), 0), zoom)).toBe(true);
+    expect(await isExplored(app, ...metersAway(0, pixels(7)), zoom)).toBe(false);
+    expect(await isExplored(app, ...metersAway(-pixels(7), 0), zoom)).toBe(false);
   });
 
   it("doesn't clear the rest of the province at continent scale", async () => {

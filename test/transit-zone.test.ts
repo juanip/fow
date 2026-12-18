@@ -138,11 +138,11 @@ describe("Transit Zone", () => {
       );
     });
 
-    it.each([3, -3])("grows to the Minimum Visible Size: it shows %i px off the flight", async (pixels) => {
+    it.each([5, -5])("grows to the Minimum Visible Size: it shows %i px off the flight", async (pixels) => {
       expect(await zonesAt(app, spot.lat + 4.5, spot.lon + pixels * pixel, zoom)).toEqual(["transit"]);
     });
 
-    it.each([6, -6])("grows no more than that: it doesn't show %i px off the flight", async (pixels) => {
+    it.each([8, -8])("grows no more than that: it doesn't show %i px off the flight", async (pixels) => {
       expect(await zonesAt(app, spot.lat + 4.5, spot.lon + pixels * pixel, zoom)).toEqual([]);
     });
 

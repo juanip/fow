@@ -27,7 +27,7 @@ export const DEFAULT_SETTINGS: Settings = {
   sightRadiusMeters: 100,
   explorationSpeedKmh: 300,
   accuracyThresholdMeters: 200,
-  minimumVisibleSizePx: 8,
+  minimumVisibleSizePx: 12,
   knownCityDistanceMeters: 2_000,
   knownTownDistanceMeters: 1_000,
   knownVillageDistanceMeters: 500,

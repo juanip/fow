@@ -44,7 +44,7 @@ const chosen: Settings = {
   sightRadiusMeters: 250,
   explorationSpeedKmh: 450.5,
   accuracyThresholdMeters: 75,
-  minimumVisibleSizePx: 12,
+  minimumVisibleSizePx: 16,
   knownCityDistanceMeters: 3_500,
   knownTownDistanceMeters: 1_200,
   knownVillageDistanceMeters: 650.5,
