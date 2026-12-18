@@ -58,6 +58,26 @@
             <span data-text="import"></span>
             <small data-text="importHint"></small>
           </label>
+          <fieldset class="import-range-choice" hidden>
+            <label class="import-choice">
+              <input type="radio" name="range" value="complete" />
+              <span data-text="importComplete"></span>
+            </label>
+            <label class="import-choice">
+              <input type="radio" name="range" value="range" checked />
+              <span data-text="importRange"></span>
+            </label>
+            <div class="import-range-days">
+              <label>
+                <span data-text="importRangeFrom"></span>
+                <input type="date" name="from" required />
+              </label>
+              <label>
+                <span data-text="importRangeTo"></span>
+                <input type="date" name="to" required />
+              </label>
+            </div>
+          </fieldset>
           <button type="button" class="import-action import-link" hidden>
             <span data-text="import"></span>
             <small data-text="importLinkHint"></small>

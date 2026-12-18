@@ -25,8 +25,12 @@ export interface FakeAsset {
   id: string;
   type: "IMAGE" | "VIDEO";
   originalFileName: string;
+  /** When Immich takes it to have been taken. */
   fileCreatedAt: string;
+  /** When it was taken, in the local time where it was, written as if it were UTC. */
   localDateTime: string;
+  /** When it reached Immich. */
+  createdAt: string;
   visibility: Visibility;
   isArchived: boolean;
   isTrashed: boolean;
@@ -46,8 +50,10 @@ export interface AssetSpec {
   lon?: number;
   /** When it was taken: ISO 8601 with an offset. */
   takenAt: string;
-  /** The time zone Immich reports for it, as an IANA name or `UTC±H`. */
+  /** The time zone Immich reports for it, as an IANA name or `UTC±H`: by default, the offset of `takenAt`. */
   timeZone?: string;
+  /** When it reached Immich: ISO 8601. By default, when it was taken. */
+  addedAt?: string;
   type?: FakeAsset["type"];
   visibility?: Visibility;
   trashed?: boolean;
@@ -58,7 +64,8 @@ export function syntheticAsset({
   lat,
   lon,
   takenAt,
-  timeZone = "UTC-3",
+  timeZone,
+  addedAt = takenAt,
   type = "IMAGE",
   visibility = "timeline",
   trashed = false,
@@ -68,12 +75,16 @@ export function syntheticAsset({
   const offsetMinutes = offset ? Math.sign(Number(offset[1])) * (Math.abs(Number(offset[1])) * 60 + Number(offset[2])) : 0;
   // Immich writes the local time as if it were UTC.
   const local = new Date(taken.getTime() + offsetMinutes * 60_000).toISOString();
+  const hours = Math.trunc(Math.abs(offsetMinutes) / 60);
+  const minutes = Math.abs(offsetMinutes) % 60;
+  const ownZone = `UTC${offsetMinutes < 0 ? "-" : "+"}${String(hours)}${minutes ? `:${String(minutes)}` : ""}`;
   return {
     id: randomUUID(),
     type,
     originalFileName: type === "IMAGE" ? "synthetic.jpg" : "synthetic.mp4",
     fileCreatedAt: taken.toISOString(),
     localDateTime: local,
+    createdAt: new Date(addedAt).toISOString(),
     visibility,
     isArchived: visibility === "archive",
     isTrashed: trashed,
@@ -81,7 +92,7 @@ export function syntheticAsset({
       latitude: lat ?? null,
       longitude: lon ?? null,
       dateTimeOriginal: taken.toISOString(),
-      timeZone,
+      timeZone: timeZone ?? ownZone,
       city: null,
     },
   };
@@ -139,11 +150,29 @@ interface MetadataSearch {
   visibility?: Visibility;
   withDeleted?: boolean;
   withExif?: boolean;
+  /** Taken (by `fileCreatedAt`) at or after this moment. */
+  takenAfter?: string;
+  /** Taken (by `fileCreatedAt`) at or before this moment. */
+  takenBefore?: string;
+  /** Reached Immich at or after this moment. */
+  createdAfter?: string;
+  /** Reached Immich at or before this moment. */
+  createdBefore?: string;
+}
+
+/** Whether a moment is within the bounds a search gives, each of them optional and included. */
+function between(moment: string, after: string | undefined, before: string | undefined): boolean {
+  const time = new Date(moment).getTime();
+  return (
+    (after === undefined || time >= new Date(after).getTime()) &&
+    (before === undefined || time <= new Date(before).getTime())
+  );
 }
 
 /**
  * The assets a metadata search finds, as Immich finds them: newest first, on the timeline or archived unless a
- * visibility is asked for, and trashed ones only when asked for.
+ * visibility is asked for, trashed ones only when asked for, and within when they were taken or reached Immich when
+ * asked for.
  */
 function found(assets: readonly FakeAsset[], search: MetadataSearch): FakeAsset[] {
   return assets
@@ -153,6 +182,8 @@ function found(assets: readonly FakeAsset[], search: MetadataSearch): FakeAsset[
         : asset.visibility === search.visibility,
     )
     .filter((asset) => search.withDeleted === true || !asset.isTrashed)
+    .filter((asset) => between(asset.fileCreatedAt, search.takenAfter, search.takenBefore))
+    .filter((asset) => between(asset.createdAt, search.createdAfter, search.createdBefore))
     .toSorted((a, b) => b.fileCreatedAt.localeCompare(a.fileCreatedAt));
 }
 

@@ -1,5 +1,6 @@
 import { expect } from "vitest";
 import type { App } from "../../src/server/app.ts";
+import type { ImportRange } from "../../src/server/imports.ts";
 import type { SourceKind } from "../../src/server/sources.ts";
 import type { ImportReport } from "./api.ts";
 import { startFakeImmich, syntheticAsset, type AssetSpec, type FakeAsset, type FakeImmich } from "./fake-immich.ts";
@@ -44,9 +45,13 @@ export interface LinkImportOutcome {
   failure?: unknown;
 }
 
-/** Imports from a link, completely, reading its answer to the end. */
-export async function importFromLink(app: App, id: number): Promise<LinkImportOutcome> {
-  const response = await app.inject({ method: "POST", url: `/api/links/${String(id)}/imports` });
+/** Imports from a link, completely or within an Import Range, reading its answer to the end. */
+export async function importFromLink(app: App, id: number, range?: ImportRange): Promise<LinkImportOutcome> {
+  const response = await app.inject({
+    method: "POST",
+    url: `/api/links/${String(id)}/imports`,
+    query: range ? { ...range } : {},
+  });
   expect(response.statusCode).toBe(200);
   expect(response.headers["content-type"]).toContain("application/x-ndjson");
   const lines = response.body

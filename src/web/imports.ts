@@ -15,6 +15,14 @@ export interface Import {
   imprecise: number | null;
   /** Invalid Entries skipped; null for the Imports done before they were counted. */
   invalid: number | null;
+  /** The Import Range it was limited to; null for a complete Import. */
+  range: ImportRange | null;
+}
+
+/** The days an Import is limited to, both included: local dates, as `YYYY-MM-DD`. */
+export interface ImportRange {
+  from: string;
+  to: string;
 }
 
 /** How reading from Immich failed: as testing a connection tells it. */

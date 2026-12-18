@@ -34,12 +34,20 @@ export interface Messages {
   importFrom: string;
   /** Under the Import action, when it imports from a link. */
   importLinkHint: string;
+  /** The choice of importing everything a link holds. */
+  importComplete: string;
+  /** The choice of importing only what was recorded on an Import Range's days, over its two dates. */
+  importRange: string;
+  /** Over an Import Range's first day. */
+  importRangeFrom: string;
+  /** Over an Import Range's last day. */
+  importRangeTo: string;
   /** How many assets of a linked library have been read so far. */
   importReadingLibrary: (assets: number) => string;
   importFailure: (failure: ImportFailure) => string;
   /** The summary of an Import just done. */
   importSummary: (imported: Import) => string;
-  /** How the list of Imports describes one. */
+  /** How the list of Imports describes one: from a link, with its Import Range or as complete. */
   importDetails: (imported: Import) => string;
 
   /** A Journal Entry's days, from the first to the last: local dates, as `YYYY-MM-DD`. */
@@ -165,6 +173,17 @@ export const sourceName =
   (sources: Readonly<Record<string, string>>) =>
   (imported: Import): string =>
     imported.connector === "file" ? (sources[imported.source] ?? imported.source) : imported.source;
+
+/**
+ * What an Import from a link covered, as the list of Imports tells it: its Import Range's days, or `complete` when it
+ * had none. Nothing for an Import of the file Connector, which is always complete.
+ */
+export const importRangeText =
+  (locale: Locale, complete: string) =>
+  (imported: Import): string[] => {
+    if (imported.connector === "file") return [];
+    return [imported.range ? dayRange(locale)(imported.range.from, imported.range.to) : complete];
+  };
 
 /** Items listed in `locale`'s way: "A, B y C". */
 export const listed = (locale: Locale, items: readonly string[]): string =>

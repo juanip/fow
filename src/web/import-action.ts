@@ -1,6 +1,6 @@
 import type { Link } from "./connectors.ts";
 import type { Texts } from "./i18n/texts.ts";
-import type { Import, ImportFailure } from "./imports.ts";
+import type { Import, ImportFailure, ImportRange } from "./imports.ts";
 
 /** The Import action, wired. */
 export interface ImportAction {
@@ -8,6 +8,35 @@ export interface ImportAction {
   retell(): void;
   /** Offers these links to import from, besides the file. */
   offer(links: readonly Link[]): void;
+  /** Knows the Imports done, newest first: a link's Import Range starts where its last one ended. */
+  know(imports: readonly Import[]): void;
+}
+
+/** A day of the device's calendar, as `YYYY-MM-DD`. */
+function dayOf(moment: Date): string {
+  const pad = (value: number) => String(value).padStart(2, "0");
+  return `${String(moment.getFullYear())}-${pad(moment.getMonth() + 1)}-${pad(moment.getDate())}`;
+}
+
+/**
+ * The Import Range offered for an incremental Import from a link: from the day its last Import ended (the last day of
+ * its range, or the day it was done when it was complete; none when there was none), never after today, to today.
+ * A link's Imports are listed under its alias, which no other link has.
+ */
+export function prefilledRange(
+  link: Link,
+  imports: readonly Import[],
+  today: string,
+): { from: string | null; to: string } {
+  const last = imports.find((imported) => imported.connector === link.connector && imported.source === link.alias);
+  const ended = last && (last.range?.to ?? dayOf(new Date(last.importedAt)));
+  return { from: ended === undefined ? null : ended < today ? ended : today, to: today };
+}
+
+/** Where an Import from a link is started: complete, or limited to an Import Range. */
+export function linkImportUrl(id: number, range: ImportRange | null): string {
+  const url = `/api/links/${String(id)}/imports`;
+  return range ? `${url}?${new URLSearchParams({ from: range.from, to: range.to }).toString()}` : url;
 }
 
 /** What the choice of Connector holds for the file Connector; a link is chosen by its id. */
@@ -16,8 +45,9 @@ const FILE = "file";
 /**
  * Wires the Import action. Its `select` chooses the Connector: the file, or a link by its alias, shown only when there
  * are links. For the file, choosing one sends it as an Import at once, showing how much of it has been sent; for a
- * link, its button starts a complete Import, showing how many assets have been read. Then it shows the Import's
- * summary, and calls `onImported`. It speaks with the texts `texts` gives at each moment.
+ * link, its button starts an Import, complete or limited to the Import Range chosen (prefilled for an incremental
+ * Import each time the link is chosen), showing how many assets have been read. Then it shows the Import's summary, and
+ * calls `onImported`. It speaks with the texts `texts` gives at each moment.
  */
 export function setUpImportAction(
   section: HTMLElement,
@@ -29,13 +59,33 @@ export function setUpImportAction(
   const fileAction = section.querySelector<HTMLLabelElement>(".import-file");
   const input = fileAction?.querySelector<HTMLInputElement>('input[type="file"]');
   const linkAction = section.querySelector<HTMLButtonElement>("button.import-link");
+  const rangeChoice = section.querySelector<HTMLFieldSetElement>(".import-range-choice");
+  const ranged = rangeChoice?.querySelector<HTMLInputElement>('input[name="range"][value="range"]');
+  const complete = rangeChoice?.querySelector<HTMLInputElement>('input[name="range"][value="complete"]');
+  const from = rangeChoice?.querySelector<HTMLInputElement>('input[name="from"]');
+  const to = rangeChoice?.querySelector<HTMLInputElement>('input[name="to"]');
   const progress = section.querySelector("progress");
   const output = section.querySelector("output");
-  if (!choice || !select || !fileAction || !input || !linkAction || !progress || !output) {
+  if (
+    !choice ||
+    !select ||
+    !fileAction ||
+    !input ||
+    !linkAction ||
+    !rangeChoice ||
+    !ranged ||
+    !complete ||
+    !from ||
+    !to ||
+    !progress ||
+    !output
+  ) {
     throw new Error("The Import action is missing its controls");
   }
 
   let links: readonly Link[] = [];
+  let imports: readonly Import[] = [];
+  let importing = false;
   let told: ((texts: Texts) => string) | undefined;
   const tell = (message: (texts: Texts) => string, state: "busy" | "done" | "error") => {
     told = message;
@@ -59,10 +109,41 @@ export function setUpImportAction(
     tell((t) => t.importReadingLibrary(assets), "busy");
   };
 
+  /** The Import Range chosen: null for a complete Import, undefined while the days chosen make none. */
+  const chosenRange = (): ImportRange | null | undefined => {
+    if (complete.checked) return null;
+    return from.value && to.value && from.value <= to.value ? { from: from.value, to: to.value } : undefined;
+  };
+
+  /** Lets the days be chosen only for a range, each within the other's bounds, and an Import start only with one. */
+  const followRangeChoice = () => {
+    from.disabled = to.disabled = importing || complete.checked;
+    from.max = to.value;
+    to.min = from.value;
+    linkAction.disabled = importing || chosenRange() === undefined;
+  };
+
   const busy = (on: boolean) => {
+    importing = on;
     input.disabled = on;
-    linkAction.disabled = on;
     select.disabled = on;
+    ranged.disabled = complete.disabled = on;
+    followRangeChoice();
+  };
+
+  const chosenLink = () => links.find((each) => String(each.id) === select.value);
+
+  /** Offers the chosen link's incremental Import: the range from where its last Import ended, or a complete one. */
+  const prefill = () => {
+    const link = chosenLink();
+    if (!link) return;
+    const range = prefilledRange(link, imports, dayOf(new Date()));
+    from.value = range.from ?? "";
+    to.value = range.to;
+    // The first Import from a link takes everything; the next ones, what came since.
+    ranged.checked = range.from !== null;
+    complete.checked = range.from === null;
+    followRangeChoice();
   };
 
   /** Runs an Import, telling how it went. */
@@ -94,6 +175,7 @@ export function setUpImportAction(
     const linked = select.value !== FILE;
     fileAction.hidden = linked;
     linkAction.hidden = !linked;
+    rangeChoice.hidden = !linked;
   };
 
   const renderChoice = () => {
@@ -116,7 +198,11 @@ export function setUpImportAction(
     showChosen();
   };
 
-  select.addEventListener("change", showChosen);
+  select.addEventListener("change", () => {
+    showChosen();
+    prefill();
+  });
+  for (const control of [ranged, complete, from, to]) control.addEventListener("input", followRangeChoice);
 
   input.addEventListener("change", () => {
     const file = input.files?.[0];
@@ -127,8 +213,10 @@ export function setUpImportAction(
 
   linkAction.addEventListener("click", () => {
     const id = Number(select.value);
+    const range = chosenRange();
+    if (range === undefined) return;
     showLibraryProgress(0);
-    run(importFromLink(id, showLibraryProgress));
+    run(importFromLink(linkImportUrl(id, range), showLibraryProgress));
   });
 
   renderChoice();
@@ -138,8 +226,18 @@ export function setUpImportAction(
       renderChoice();
     },
     offer(offered) {
+      const chosen = select.value;
       links = offered;
       renderChoice();
+      if (select.value !== chosen) prefill();
+    },
+    know(known) {
+      // Only an Import from the chosen link moves its range: any other leaves the days chosen as they are.
+      const link = chosenLink();
+      const today = dayOf(new Date());
+      const before = link && prefilledRange(link, imports, today).from;
+      imports = known;
+      if (link && prefilledRange(link, imports, today).from !== before) prefill();
     },
   };
 }
@@ -188,11 +286,11 @@ function sendImport(file: File, onProgress: (sent: number | null) => void): Prom
   });
 }
 
-/** Starts a complete Import from a link, reading the server's answer as it comes. */
-async function importFromLink(id: number, onRead: (assets: number) => void): Promise<Import> {
+/** Starts an Import from a link where `url` says, reading the server's answer as it comes. */
+async function importFromLink(url: string, onRead: (assets: number) => void): Promise<Import> {
   let response: Response;
   try {
-    response = await fetch(`/api/links/${String(id)}/imports`, { method: "POST" });
+    response = await fetch(url, { method: "POST" });
   } catch {
     throw new ImportFailed({ reason: "unreachable" });
   }

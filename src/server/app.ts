@@ -7,7 +7,7 @@ import { queryFog, type Rectangle } from "./fog-query.ts";
 import { openGazetteer, type GazetteerStatus } from "./gazetteer.ts";
 import { NAME_LANGUAGES, type NameLanguage } from "./geonames/dump.ts";
 import { addToHistory, followSourceKinds, historyIsEmpty } from "./history.ts";
-import { listImports, recordImport } from "./imports.ts";
+import { listImports, recordImport, type ImportRange } from "./imports.ts";
 import { ImmichError, readImmichLibrary, testImmichConnection } from "./connectors/immich.ts";
 import { readJournal, recomputeJournal, recomputeOutdatedJournal } from "./journal.ts";
 import { knownPlacesIn } from "./known-places.ts";
@@ -137,6 +137,34 @@ const linkIdSchema = {
   params: { type: "object", required: ["id"], properties: { id: { type: "integer", minimum: 1 } } },
 } as const;
 
+/** A day, as an Import Range gives it. */
+const dayProperty = { type: "string", pattern: "^\\d{4}-\\d{2}-\\d{2}$" } as const;
+
+const linkImportSchema = {
+  ...linkIdSchema,
+  querystring: { type: "object", properties: { from: dayProperty, to: dayProperty } },
+} as const;
+
+/** Whether a day written `YYYY-MM-DD` is one the calendar has: Date would take 2024-02-30 for March 1st. */
+function isDay(day: string): boolean {
+  const time = Date.parse(`${day}T00:00:00Z`);
+  return Number.isFinite(time) && new Date(time).toISOString().startsWith(day);
+}
+
+/**
+ * The Import Range of an Import from a link, as its query gives it: none for a complete Import, or two days, the first
+ * not after the last. Or why it can't be: an error to answer with 400.
+ */
+function importRangeOf({ from, to }: { from?: string; to?: string }): ImportRange | null | { error: string } {
+  if (from === undefined && to === undefined) return null;
+  if (from === undefined || to === undefined) return { error: "An Import Range needs both its days, or neither" };
+  if (!isDay(from) || !isDay(to)) {
+    return { error: "An Import Range's days must be days of the calendar" };
+  }
+  if (from > to) return { error: "An Import Range can't end before it starts" };
+  return { from, to };
+}
+
 const linkFields = {
   connector: { type: "string", enum: [...LINKABLE_CONNECTORS] },
   alias: { type: "string", maxLength: 100 },
@@ -253,12 +281,12 @@ export async function buildApp(options: AppOptions): Promise<App> {
     settings: Settings,
     sourceId: number,
     entries: AsyncIterable<SourcePoint | InvalidEntry>,
-    signal?: AbortSignal,
+    { range = null, signal }: { range?: ImportRange | null; signal?: AbortSignal } = {},
   ) => {
     const summary = await addToHistory(client, settings, sourceId, entries);
     signal?.throwIfAborted();
     await followHistory(client, settings);
-    const recorded = await recordImport(client, sourceId, summary);
+    const recorded = await recordImport(client, sourceId, summary, range);
     signal?.throwIfAborted();
     return recorded;
   };
@@ -345,54 +373,62 @@ export async function buildApp(options: AppOptions): Promise<App> {
 
   app.get("/api/imports", async () => listImports(pool));
 
-  // Answers at once, and tells as it goes, a line of JSON at a time: how many assets it has read (`{"read": n}`), then
-  // the Import recorded (`{"imported": …}`) or why it failed (`{"failure": …}`). A client that goes away before the end
-  // leaves nothing, as a failure does.
-  app.post<{ Params: { id: number } }>("/api/links/:id/imports", { schema: linkIdSchema }, async (request, reply) => {
-    const { id } = request.params;
-    if ((await linkedSource(pool, id)) === null) return reply.code(404).send(NO_SUCH_LINK);
+  // Complete, or limited to the Import Range the query gives (`?from=YYYY-MM-DD&to=YYYY-MM-DD`). Answers at once, and
+  // tells as it goes, a line of JSON at a time: how many assets it has read (`{"read": n}`), then the Import recorded
+  // (`{"imported": …}`) or why it failed (`{"failure": …}`). A client that goes away before the end leaves nothing, as a
+  // failure does.
+  app.post<{ Params: { id: number }; Querystring: { from?: string; to?: string } }>(
+    "/api/links/:id/imports",
+    { schema: linkImportSchema },
+    async (request, reply) => {
+      const { id } = request.params;
+      const range = importRangeOf(request.query);
+      if (range !== null && "error" in range) return reply.code(400).send(range);
+      if ((await linkedSource(pool, id)) === null) return reply.code(404).send(NO_SUCH_LINK);
 
-    const abandoned = new AbortController();
-    reply.raw.on("close", () => {
-      if (!reply.raw.writableFinished) abandoned.abort(new Error("The client went away"));
-    });
-    const { signal } = abandoned;
-    const lines = new PassThrough();
-    const tell = (line: { read: number } | { imported: unknown } | { failure: LinkImportFailure }) => {
-      lines.write(`${JSON.stringify(line)}\n`);
-    };
-
-    void inTransaction(pool, async (client) => {
-      const settings = await lockAndReadSettings(client);
-      // Unlinked while waiting for another Import, perhaps.
-      const linked = await linkedSource(client, id);
-      if (linked === null) return null;
-      const points = readImmichLibrary(linked.address, linked.apiKey, {
-        signal,
-        onRead: (read) => {
-          tell({ read });
-        },
+      const abandoned = new AbortController();
+      reply.raw.on("close", () => {
+        if (!reply.raw.writableFinished) abandoned.abort(new Error("The client went away"));
       });
-      return importPoints(client, settings, linked.id, points, signal);
-    })
-      .then((imported) => {
-        tell(imported ? { imported } : { failure: { reason: "failed", status: 404 } });
-      })
-      .catch((error: unknown) => {
-        if (signal.aborted) return;
-        if (error instanceof ImmichError) {
-          tell({ failure: { reason: "immich", immich: error.failure } });
-          return;
-        }
-        request.log.error(error, "An Import from a link failed");
-        tell({ failure: { reason: "failed", status: 500 } });
-      })
-      .finally(() => {
-        lines.end();
-      });
+      const { signal } = abandoned;
+      const lines = new PassThrough();
+      const tell = (line: { read: number } | { imported: unknown } | { failure: LinkImportFailure }) => {
+        lines.write(`${JSON.stringify(line)}\n`);
+      };
 
-    return reply.type("application/x-ndjson").send(lines);
-  });
+      void inTransaction(pool, async (client) => {
+        const settings = await lockAndReadSettings(client);
+        // Unlinked while waiting for another Import, perhaps.
+        const linked = await linkedSource(client, id);
+        if (linked === null) return null;
+        const points = readImmichLibrary(linked.address, linked.apiKey, {
+          range,
+          signal,
+          onRead: (read) => {
+            tell({ read });
+          },
+        });
+        return importPoints(client, settings, linked.id, points, { range, signal });
+      })
+        .then((imported) => {
+          tell(imported ? { imported } : { failure: { reason: "failed", status: 404 } });
+        })
+        .catch((error: unknown) => {
+          if (signal.aborted) return;
+          if (error instanceof ImmichError) {
+            tell({ failure: { reason: "immich", immich: error.failure } });
+            return;
+          }
+          request.log.error(error, "An Import from a link failed");
+          tell({ failure: { reason: "failed", status: 500 } });
+        })
+        .finally(() => {
+          lines.end();
+        });
+
+      return reply.type("application/x-ndjson").send(lines);
+    },
+  );
 
   app.get("/api/connectors", async () => ({
     file: { sources: await listSources(pool) },

@@ -178,6 +178,7 @@ let imports: readonly Import[] = [];
 async function refreshImports(): Promise<void> {
   imports = await fetchImports();
   showImports(importsSection, imports, texts);
+  importAction.know(imports);
 }
 
 /** Shows the guide to the first Import while the History is empty. Returns whether it is. */

@@ -2,6 +2,7 @@
  * Immich, read through its public, versioned HTTP API (never its database): the contract between the two apps.
  * https://api.immich.app/
  */
+import type { ImportRange } from "../imports.ts";
 import { InvalidEntry, type SourcePoint } from "../sources/source-reader.ts";
 
 /**
@@ -67,6 +68,8 @@ export class ImmichError extends Error {
 /** The part of an asset, as Immich describes it with its EXIF, that makes it a Point. */
 interface ImmichAsset {
   fileCreatedAt?: unknown;
+  /** When it was taken, in the local time where it was (by the time zone Immich reports for it), written as UTC. */
+  localDateTime?: unknown;
   exifInfo?: { latitude?: unknown; longitude?: unknown; dateTimeOriginal?: unknown } | null;
 }
 
@@ -105,12 +108,36 @@ function pointOf(asset: ImmichAsset): SourcePoint | InvalidEntry | null {
   return { lat: latitude, lon: longitude, recordedAt, accuracyMeters: null, metadata: { dataType: "asset", asset } };
 }
 
+/** A day (`YYYY-MM-DD`) this many days after another. */
+function daysAfter(day: string, days: number): string {
+  return new Date(Date.parse(`${day}T00:00:00Z`) + days * 86_400_000).toISOString().slice(0, 10);
+}
+
+/**
+ * What to ask Immich for so that every asset taken on a range's days, wherever it was, is found: the moments from a
+ * day before its first day to a day after its last, in UTC, wider than any time zone's offset.
+ */
+function takenAround(range: ImportRange): { takenAfter: string; takenBefore: string } {
+  return { takenAfter: `${daysAfter(range.from, -1)}T00:00:00.000Z`, takenBefore: `${daysAfter(range.to, 2)}T00:00:00.000Z` };
+}
+
+/**
+ * The day an asset was taken on, in the local time where it was, as Immich reports it; for an asset whose Point it
+ * reports no local time of, the day in UTC. Null for an asset without a day.
+ */
+function localDayOf(asset: ImmichAsset, point: SourcePoint | InvalidEntry): string | null {
+  const local = typeof asset.localDateTime === "string" ? /^\d{4}-\d{2}-\d{2}/.exec(asset.localDateTime)?.[0] : undefined;
+  if (local !== undefined) return local;
+  return point instanceof InvalidEntry ? null : point.recordedAt.toISOString().slice(0, 10);
+}
+
 /** Asks Immich for a page of the assets of a visibility, trashed ones left out, with their EXIF. */
 async function searchPage(
   address: string,
   apiKey: string,
   visibility: (typeof VISIBILITIES)[number],
   page: number,
+  range: ImportRange | null,
   signal: AbortSignal,
 ): Promise<{ items: ImmichAsset[]; nextPage: number | null }> {
   let response: Response;
@@ -118,7 +145,14 @@ async function searchPage(
     response = await fetch(endpoint(address, "api/search/metadata"), {
       method: "POST",
       headers: { "content-type": "application/json", accept: "application/json", "x-api-key": apiKey },
-      body: JSON.stringify({ page, size: PAGE_SIZE, visibility, withDeleted: false, withExif: true }),
+      body: JSON.stringify({
+        page,
+        size: PAGE_SIZE,
+        visibility,
+        withDeleted: false,
+        withExif: true,
+        ...(range ? takenAround(range) : {}),
+      }),
       signal: AbortSignal.any([signal, AbortSignal.timeout(PAGE_TIMEOUT_MS)]),
     });
   } catch (error) {
@@ -137,22 +171,33 @@ async function searchPage(
 
 /**
  * Reads the Points of an Immich library, a page at a time, never holding it whole: one for each photo and video with
- * GPS, archived and hidden ones included, trashed ones not. Assets without GPS are skipped, and aren't Invalid
- * Entries. After each page, `onRead` gets how many assets have been read so far. Throws ImmichError when Immich can't
- * be read, and the signal's reason when it is aborted.
+ * GPS, archived and hidden ones included, trashed ones not; with an Import Range, only those taken on its days, in the
+ * local time where each was taken, whenever they reached Immich. Assets without GPS, or outside the range, are skipped,
+ * and aren't Invalid Entries. After each page, `onRead` gets how many assets have been read so far. Throws ImmichError
+ * when Immich can't be read, and the signal's reason when it is aborted.
  */
 export async function* readImmichLibrary(
   address: string,
   apiKey: string,
-  { signal, onRead }: { signal: AbortSignal; onRead: (assets: number) => void },
+  {
+    range = null,
+    signal,
+    onRead,
+  }: { range?: ImportRange | null; signal: AbortSignal; onRead: (assets: number) => void },
 ): AsyncIterable<SourcePoint | InvalidEntry> {
   let read = 0;
   for (const visibility of VISIBILITIES) {
     for (let page: number | null = 1; page !== null; ) {
-      const { items, nextPage } = await searchPage(address, apiKey, visibility, page, signal);
+      const { items, nextPage } = await searchPage(address, apiKey, visibility, page, range, signal);
       for (const asset of items) {
         const point = pointOf(asset);
-        if (point) yield point;
+        if (!point) continue;
+        if (range) {
+          // Days written alike compare as text.
+          const day = localDayOf(asset, point);
+          if (day === null || day < range.from || day > range.to) continue;
+        }
+        yield point;
       }
       read += items.length;
       onRead(read);

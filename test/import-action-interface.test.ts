@@ -1,5 +1,6 @@
 import { describe, expect, test } from "vitest";
-import { ImportFailed, readLinkImport } from "../src/web/import-action.ts";
+import type { Link } from "../src/web/connectors.ts";
+import { ImportFailed, linkImportUrl, prefilledRange, readLinkImport } from "../src/web/import-action.ts";
 import { textsFor } from "../src/web/i18n/texts.ts";
 import type { Import, ImportFailure } from "../src/web/imports.ts";
 
@@ -16,7 +17,10 @@ const imported: Import = {
   duplicates: 0,
   imprecise: 0,
   invalid: 0,
+  range: null,
 };
+
+const home: Link = { id: 3, connector: "immich", alias: "Home photos", address: "http://192.0.2.10:2283", kind: "sporadic" };
 
 /** An answer of the server arriving in these chunks. */
 function answer(...chunks: string[]): ReadableStream<Uint8Array> {
@@ -65,12 +69,14 @@ describe("reading an Import from a link", () => {
 
 describe("the texts of an Import from a link", () => {
   test("name the link's alias in the list of Imports", () => {
-    expect(spanish.importDetails(imported)).toBe("Home photos · 2 puntos nuevos");
-    expect(english.importDetails(imported)).toBe("Home photos · 2 new points");
+    expect(spanish.importDetails(imported)).toBe("Home photos · completa · 2 puntos nuevos");
+    expect(english.importDetails(imported)).toBe("Home photos · complete · 2 new points");
   });
 
   test("never take an alias for one of the file Connector's Sources", () => {
-    expect(english.importDetails({ ...imported, source: "android-timeline" })).toBe("android-timeline · 2 new points");
+    expect(english.importDetails({ ...imported, source: "android-timeline" })).toBe(
+      "android-timeline · complete · 2 new points",
+    );
   });
 
   test("tell how many assets have been read", () => {
@@ -91,5 +97,76 @@ describe("the texts of an Import from a link", () => {
       expect(new Set(failures.map((failure) => texts.importFailure(failure))).size).toBe(failures.length);
     }
     expect(english.importFailure({ reason: "immich", immich: { outcome: "rejected" } })).toBe("Immich rejected the key.");
+  });
+});
+
+describe("the Import Range the Import action offers for a link", () => {
+  const today = "2026-12-18";
+
+  test("has no first day, and ends today, when the link was never imported from", () => {
+    expect(prefilledRange(home, [], today)).toEqual({ from: null, to: today });
+  });
+
+  test("starts where the link's last Import ended", () => {
+    const imports: Import[] = [
+      { ...imported, id: 5, range: { from: "2026-06-01", to: "2026-09-30" } },
+      { ...imported, id: 4, range: { from: "2026-01-01", to: "2026-05-31" } },
+    ];
+
+    expect(prefilledRange(home, imports, today)).toEqual({ from: "2026-09-30", to: today });
+  });
+
+  test("starts on the day of the link's last Import, when it was complete", () => {
+    const imports: Import[] = [{ ...imported, importedAt: "2026-03-05T12:00:00Z", range: null }];
+
+    expect(prefilledRange(home, imports, today)).toEqual({ from: "2026-03-05", to: today });
+  });
+
+  test("leaves out the Imports of other Sources", () => {
+    const imports: Import[] = [
+      { ...imported, id: 9, source: "Family album", range: { from: "2026-11-01", to: "2026-11-30" } },
+      { ...imported, id: 8, source: "android-timeline", connector: "file", importedAt: "2026-12-01T12:00:00Z" },
+      { ...imported, id: 7, range: { from: "2025-01-01", to: "2025-12-31" } },
+    ];
+
+    expect(prefilledRange(home, imports, today)).toEqual({ from: "2025-12-31", to: today });
+  });
+
+  test("never starts after today", () => {
+    const imports: Import[] = [{ ...imported, range: { from: "2026-12-01", to: "2027-01-31" } }];
+
+    expect(prefilledRange(home, imports, today)).toEqual({ from: today, to: today });
+  });
+});
+
+describe("starting an Import from a link", () => {
+  test("asks for a complete Import without a range", () => {
+    expect(linkImportUrl(3, null)).toBe("/api/links/3/imports");
+  });
+
+  test("asks for an Import limited to a range with its two days", () => {
+    expect(linkImportUrl(3, { from: "2025-01-01", to: "2026-12-18" })).toBe(
+      "/api/links/3/imports?from=2025-01-01&to=2026-12-18",
+    );
+  });
+});
+
+describe("the texts of an Import Range", () => {
+  test("tell the range of an Import from a link in the list of Imports", () => {
+    const ranged = { ...imported, range: { from: "2024-05-01", to: "2024-05-03" } };
+
+    expect(spanish.importDetails(ranged)).toBe("Home photos · 1–3 may 2024 · 2 puntos nuevos");
+    expect(english.importDetails(ranged)).toBe("Home photos · May 1\u2009–\u20093, 2024 · 2 new points");
+  });
+
+  test("tell a range of a single day as that day", () => {
+    const ranged = { ...imported, range: { from: "2024-05-02", to: "2024-05-02" } };
+
+    expect(english.importDetails(ranged)).toBe("Home photos · May 2, 2024 · 2 new points");
+  });
+
+  test("tell that an Import from a link was complete", () => {
+    expect(spanish.importDetails(imported)).toBe("Home photos · completa · 2 puntos nuevos");
+    expect(english.importDetails(imported)).toBe("Home photos · complete · 2 new points");
   });
 });

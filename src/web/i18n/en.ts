@@ -1,5 +1,5 @@
 import type { ConnectionOutcome, LinkableConnector, SourceKind } from "../connectors.ts";
-import { ago, counter, dayRange, listed, percent, settingValue, sourceName, type Catalogue } from "./messages.ts";
+import { ago, counter, dayRange, importRangeText, listed, percent, settingValue, sourceName, type Catalogue } from "./messages.ts";
 
 const nameOf = sourceName({ "android-timeline": "Android Timeline" });
 
@@ -14,6 +14,7 @@ export const en: Catalogue = {
   concepts: { journal: "Journal", settings: "Settings", import: "Import" },
   messages: (locale, names) => {
     const count = counter(locale);
+    const rangeOf = importRangeText(locale, "complete");
     const immichOutcome = (outcome: ConnectionOutcome) => {
       switch (outcome.outcome) {
         case "authorized":
@@ -48,6 +49,10 @@ export const en: Catalogue = {
       importDrawing: "Drawing the map…",
       importFrom: "Import from",
       importLinkHint: "Its photos and videos with GPS",
+      importComplete: "All its photos and videos",
+      importRange: "Only those taken on these days",
+      importRangeFrom: "From",
+      importRangeTo: "To",
       importReadingLibrary: (assets) =>
         `Reading the library… ${count(assets, "photo or video read", "photos and videos read")}`,
       importFailure: (failure) => {
@@ -73,6 +78,7 @@ export const en: Catalogue = {
       importDetails: (imported) =>
         [
           nameOf(imported),
+          rangeOf(imported),
           count(imported.new, "new point", "new points"),
           imported.imprecise ? count(imported.imprecise, "imprecise point", "imprecise points") : [],
           imported.invalid ? count(imported.invalid, "invalid entry", "invalid entries") : [],

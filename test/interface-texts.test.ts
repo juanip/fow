@@ -13,6 +13,7 @@ const anImport = (overrides: Partial<Import> = {}): Import => ({
   duplicates: 0,
   imprecise: 0,
   invalid: 0,
+  range: null,
   ...overrides,
 });
 
