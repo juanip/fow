@@ -6,6 +6,7 @@ import { cartographer } from "../src/web/skins/cartographer.ts";
 const anImport = (overrides: Partial<Import> = {}): Import => ({
   id: 1,
   source: "android-timeline",
+  connector: "file",
   importedAt: "2026-03-05T14:30:00Z",
   read: 0,
   new: 0,

@@ -223,7 +223,14 @@ const gazetteerSection = setUpGazetteerSection(
   },
 );
 
-const connectorsSection = setUpConnectorsSection(required("#settings section.connectors"), () => texts);
+// The Import action offers the links the Connectors section lists, as they change.
+const connectorsSection = setUpConnectorsSection(
+  required("#settings section.connectors"),
+  () => texts,
+  (links) => {
+    importAction.offer(links);
+  },
+);
 
 /** Switches the whole interface, and the map's names, to `chosen`, and keeps the choice on this device. */
 function switchLanguage(chosen: Language): void {

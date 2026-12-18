@@ -2,6 +2,7 @@
  * Immich, read through its public, versioned HTTP API (never its database): the contract between the two apps.
  * https://api.immich.app/
  */
+import { InvalidEntry, type SourcePoint } from "../sources/source-reader.ts";
 
 /**
  * How testing a connection to Immich went: a server that is reachable and accepts the key with permission to read
@@ -47,5 +48,115 @@ export async function testImmichConnection(address: string, apiKey: string): Pro
   } catch {
     // Refused, unknown host, timed out: no Immich answers there.
     return { outcome: "unreachable" };
+  }
+}
+
+/** How reading from Immich failed: as testing a connection tells it. */
+export type ImmichFailure = Exclude<ConnectionOutcome, { outcome: "authorized" }>;
+
+/** Reading from Immich failed: no Immich answered, it refused the key, or it failed otherwise. */
+export class ImmichError extends Error {
+  readonly failure: ImmichFailure;
+
+  constructor(failure: ImmichFailure, options?: ErrorOptions) {
+    super(`Reading from Immich failed: ${JSON.stringify(failure)}`, options);
+    this.failure = failure;
+  }
+}
+
+/** The part of an asset, as Immich describes it with its EXIF, that makes it a Point. */
+interface ImmichAsset {
+  fileCreatedAt?: unknown;
+  exifInfo?: { latitude?: unknown; longitude?: unknown; dateTimeOriginal?: unknown } | null;
+}
+
+/** The part of a page of a metadata search that the Connector reads. */
+interface SearchPage {
+  assets?: { items?: unknown; nextPage?: unknown };
+}
+
+/** The largest page Immich serves: the library is read this many assets at a time, never whole. */
+const PAGE_SIZE = 1000;
+
+/** How long a page may take before Immich counts as unreachable: a page of assets with their EXIF is no ping. */
+const PAGE_TIMEOUT_MS = 120_000;
+
+/**
+ * Where an asset may show, each read in turn: on the timeline, archived and hidden (as the video of a live photo is).
+ * Assets in the locked folder take a PIN no key can give.
+ */
+const VISIBILITIES = ["timeline", "archive", "hidden"] as const;
+
+/** Whether a value is a number within ±bound: a latitude (90) or a longitude (180) on the globe. */
+const isWithin = (value: unknown, bound: number): value is number =>
+  typeof value === "number" && Number.isFinite(value) && Math.abs(value) <= bound;
+
+/**
+ * The Point an asset makes, if its file has GPS: where it was taken, at the original date and time of its EXIF (or,
+ * without one, when Immich takes it to have been taken), with no estimated accuracy and the whole asset as Immich gave
+ * it. An asset with GPS but no understandable date is an Invalid Entry.
+ */
+function pointOf(asset: ImmichAsset): SourcePoint | InvalidEntry | null {
+  const { latitude, longitude, dateTimeOriginal } = asset.exifInfo ?? {};
+  if (!isWithin(latitude, 90) || !isWithin(longitude, 180)) return null;
+  const taken = typeof dateTimeOriginal === "string" ? dateTimeOriginal : asset.fileCreatedAt;
+  const recordedAt = typeof taken === "string" ? new Date(taken) : null;
+  if (!recordedAt || Number.isNaN(recordedAt.getTime())) return new InvalidEntry("An asset with GPS but no date");
+  return { lat: latitude, lon: longitude, recordedAt, accuracyMeters: null, metadata: { dataType: "asset", asset } };
+}
+
+/** Asks Immich for a page of the assets of a visibility, trashed ones left out, with their EXIF. */
+async function searchPage(
+  address: string,
+  apiKey: string,
+  visibility: (typeof VISIBILITIES)[number],
+  page: number,
+  signal: AbortSignal,
+): Promise<{ items: ImmichAsset[]; nextPage: number | null }> {
+  let response: Response;
+  try {
+    response = await fetch(endpoint(address, "api/search/metadata"), {
+      method: "POST",
+      headers: { "content-type": "application/json", accept: "application/json", "x-api-key": apiKey },
+      body: JSON.stringify({ page, size: PAGE_SIZE, visibility, withDeleted: false, withExif: true }),
+      signal: AbortSignal.any([signal, AbortSignal.timeout(PAGE_TIMEOUT_MS)]),
+    });
+  } catch (error) {
+    signal.throwIfAborted();
+    throw new ImmichError({ outcome: "unreachable" }, { cause: error });
+  }
+  if (response.status === 401) throw new ImmichError({ outcome: "rejected" });
+  if (response.status === 403) throw new ImmichError({ outcome: "forbidden" });
+  const body = response.ok ? ((await response.json().catch(() => null)) as SearchPage | null) : null;
+  signal.throwIfAborted();
+  const items = body?.assets?.items;
+  const nextPage = Number(body?.assets?.nextPage ?? Number.NaN);
+  if (!Array.isArray(items)) throw new ImmichError({ outcome: "failed", status: response.status });
+  return { items: items as ImmichAsset[], nextPage: Number.isInteger(nextPage) ? nextPage : null };
+}
+
+/**
+ * Reads the Points of an Immich library, a page at a time, never holding it whole: one for each photo and video with
+ * GPS, archived and hidden ones included, trashed ones not. Assets without GPS are skipped, and aren't Invalid
+ * Entries. After each page, `onRead` gets how many assets have been read so far. Throws ImmichError when Immich can't
+ * be read, and the signal's reason when it is aborted.
+ */
+export async function* readImmichLibrary(
+  address: string,
+  apiKey: string,
+  { signal, onRead }: { signal: AbortSignal; onRead: (assets: number) => void },
+): AsyncIterable<SourcePoint | InvalidEntry> {
+  let read = 0;
+  for (const visibility of VISIBILITIES) {
+    for (let page: number | null = 1; page !== null; ) {
+      const { items, nextPage } = await searchPage(address, apiKey, visibility, page, signal);
+      for (const asset of items) {
+        const point = pointOf(asset);
+        if (point) yield point;
+      }
+      read += items.length;
+      onRead(read);
+      page = nextPage;
+    }
   }
 }

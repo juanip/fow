@@ -352,6 +352,36 @@ button {
   cursor: pointer;
 }
 
+.import-connector {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.import-connector select {
+  min-height: var(--touch);
+  padding: 0 10px;
+  border: var(--panel-border);
+  border-radius: var(--panel-radius);
+  background: var(--panel-background);
+  color: var(--panel-ink);
+  font: inherit;
+}
+
+button.import-action {
+  font-family: inherit;
+}
+
+button.import-action:disabled {
+  opacity: 0.55;
+  cursor: progress;
+}
+
+button.import-action:focus-visible {
+  outline: 2px solid var(--ornament);
+  outline-offset: 2px;
+}
+
 .import-action small {
   font-size: 12px;
   font-style: normal;

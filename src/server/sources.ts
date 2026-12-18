@@ -84,6 +84,12 @@ export async function fileSourceId(client: pg.ClientBase, name: string): Promise
 
 const LINK_COLUMNS = "id::int AS id, connector, alias, address, kind";
 
+/**
+ * How the History and the Imports name a Source (an SQL expression on the `source` table): a Source of the file
+ * Connector by the name of its kind of file, a link by its alias.
+ */
+export const SOURCE_NAME = "coalesce(source.name, source.alias)";
+
 /** The Sources that are links the user can choose from: not the file Connector's, and not unlinked. */
 const IS_LINKED = "connector <> 'file' AND unlinked_at IS NULL";
 
@@ -148,11 +154,21 @@ export async function unlink(client: pg.ClientBase | pg.Pool, id: number): Promi
   return rowCount === 1;
 }
 
-/** The key of a link the user can choose from, or null if there is no such link. */
-export async function linkApiKey(client: pg.ClientBase | pg.Pool, id: number): Promise<string | null> {
-  const { rows } = await client.query<{ apiKey: string }>(
-    `SELECT api_key AS "apiKey" FROM source WHERE id = $1 AND ${IS_LINKED}`,
+/** A link the user can choose from, with what reaching its service takes. */
+export interface LinkedSource extends Link {
+  apiKey: string;
+}
+
+/** A link the user can choose from, with its key, or null if there is no such link. */
+export async function linkedSource(client: pg.ClientBase | pg.Pool, id: number): Promise<LinkedSource | null> {
+  const { rows } = await client.query<LinkedSource>(
+    `SELECT ${LINK_COLUMNS}, api_key AS "apiKey" FROM source WHERE id = $1 AND ${IS_LINKED}`,
     [id],
   );
-  return rows[0]?.apiKey ?? null;
+  return rows[0] ?? null;
+}
+
+/** The key of a link the user can choose from, or null if there is no such link. */
+export async function linkApiKey(client: pg.ClientBase | pg.Pool, id: number): Promise<string | null> {
+  return (await linkedSource(client, id))?.apiKey ?? null;
 }

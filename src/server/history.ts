@@ -1,7 +1,7 @@
 import type pg from "pg";
 import { isImprecise } from "./imprecise-point.ts";
 import type { Settings } from "./settings.ts";
-import { fileSourceId } from "./sources.ts";
+import { SOURCE_NAME } from "./sources.ts";
 import { InvalidEntry, type SourcePoint } from "./sources/source-reader.ts";
 
 export interface ImportSummary {
@@ -26,23 +26,22 @@ const BATCH_SIZE = 5_000;
 const IMPORT_LOCK = 4_242_003;
 
 /**
- * Adds the Points of a Source to the History, counting the Invalid Entries skipped. A Duplicate Point is not
- * added again: the Point it repeats remembers this Source too. Run it inside a transaction, so that a failure adds
- * nothing.
+ * Adds the Points of a Source, known by its id, to the History, counting the Invalid Entries skipped. A Duplicate
+ * Point is not added again: the Point it repeats remembers this Source too, and takes part in Legs if this Source is
+ * continuous. Run it inside a transaction, so that a failure adds nothing.
  */
 export async function addToHistory(
   client: pg.ClientBase,
   settings: Settings,
-  source: string,
+  sourceId: number,
   entries: AsyncIterable<SourcePoint | InvalidEntry>,
 ): Promise<ImportSummary> {
   await client.query("SELECT pg_advisory_xact_lock($1)", [IMPORT_LOCK]);
-  const id = await fileSourceId(client, source);
   const summary: ImportSummary = { read: 0, new: 0, duplicates: 0, imprecise: 0, invalid: 0 };
   let batch: SourcePoint[] = [];
   const flush = async () => {
     for (const layer of layersOf(batch)) {
-      const added = await insertLayer(client, id, layer);
+      const added = await insertLayer(client, sourceId, layer);
       summary.new += added.new;
       summary.duplicates += added.duplicates;
     }
@@ -91,9 +90,12 @@ async function insertLayer(
   // again never moves a Source to another Point, else the nearest in time, then in place. The others get an id and
   // are added. Every incoming Point records its Source on the Point it ends up as, once per Source. A Point
   // repeated with a better accuracy remembers it, so that whether it is an Imprecise Point doesn't depend on which of
-  // the two came first.
+  // the two came first; one repeated by a Continuous Source becomes continuous. No two incoming Points repeat the same
+  // Point: they are too far apart in time.
   const { rows } = await client.query<{ new: number; duplicates: number }>(
-    `WITH incoming AS (
+    `WITH source AS (
+       SELECT kind = 'continuous' AS continuous FROM source WHERE id = $1
+     ), incoming AS (
        SELECT ST_SetSRID(ST_MakePoint(lon, lat), 4326) AS geom, recorded_at, accuracy_m, metadata
          FROM unnest($2::float8[], $3::float8[], $4::timestamptz[], $5::float8[], $6::json[])
            AS t (lon, lat, recorded_at, accuracy_m, metadata)
@@ -116,14 +118,15 @@ async function insertLayer(
          FROM matched
         WHERE existing_id IS NULL
      ), new_point AS (
-       INSERT INTO point (id, geom, recorded_at, accuracy_m, best_accuracy_m) OVERRIDING SYSTEM VALUE
-       SELECT id, geom, recorded_at, accuracy_m, coalesce(accuracy_m, 0) FROM fresh
+       INSERT INTO point (id, geom, recorded_at, accuracy_m, best_accuracy_m, continuous) OVERRIDING SYSTEM VALUE
+       SELECT id, geom, recorded_at, accuracy_m, coalesce(accuracy_m, 0), source.continuous FROM fresh, source
      ), improved AS (
        UPDATE point
-          SET best_accuracy_m = coalesce(matched.accuracy_m, 0)
-         FROM matched
+          SET best_accuracy_m = least(point.best_accuracy_m, coalesce(matched.accuracy_m, 0)),
+              continuous = point.continuous OR source.continuous
+         FROM matched, source
         WHERE point.id = matched.existing_id
-          AND coalesce(matched.accuracy_m, 0) < point.best_accuracy_m
+          AND (coalesce(matched.accuracy_m, 0) < point.best_accuracy_m OR (source.continuous AND NOT point.continuous))
      ), new_source AS (
        INSERT INTO point_source (point_id, source_id, metadata)
        SELECT id, $1, metadata FROM fresh
@@ -159,7 +162,7 @@ export interface StoredPoint extends Omit<SourcePoint, "metadata"> {
 export async function readHistory(client: pg.ClientBase): Promise<StoredPoint[]> {
   const { rows } = await client.query<StoredPoint>(
     `SELECT ST_Y(geom) AS lat, ST_X(geom) AS lon, recorded_at AS "recordedAt", accuracy_m AS "accuracyMeters",
-            (SELECT json_agg(json_build_object('source', source.name, 'metadata', point_source.metadata)
+            (SELECT json_agg(json_build_object('source', ${SOURCE_NAME}, 'metadata', point_source.metadata)
                              ORDER BY point_source.id)
                FROM point_source
                JOIN source ON source.id = point_source.source_id

@@ -49,11 +49,19 @@
         </section>
 
         <section class="import" data-label="import">
-          <label class="import-action">
+          <label class="import-connector" hidden>
+            <span data-text="importFrom"></span>
+            <select name="connector"></select>
+          </label>
+          <label class="import-action import-file">
             <input type="file" name="file" />
             <span data-text="import"></span>
             <small data-text="importHint"></small>
           </label>
+          <button type="button" class="import-action import-link" hidden>
+            <span data-text="import"></span>
+            <small data-text="importLinkHint"></small>
+          </button>
           <progress hidden></progress>
           <output aria-live="polite"></output>
         </section>

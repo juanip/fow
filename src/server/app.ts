@@ -1,14 +1,14 @@
 import fastifyStatic from "@fastify/static";
 import Fastify, { type FastifyInstance, type FastifyReply } from "fastify";
 import pg from "pg";
-import { Readable } from "node:stream";
+import { PassThrough, Readable } from "node:stream";
 import { lockExploration, recomputeOutdatedZones, updateZones } from "./exploration.ts";
 import { queryFog, type Rectangle } from "./fog-query.ts";
 import { openGazetteer, type GazetteerStatus } from "./gazetteer.ts";
 import { NAME_LANGUAGES, type NameLanguage } from "./geonames/dump.ts";
 import { addToHistory, historyIsEmpty } from "./history.ts";
 import { listImports, recordImport } from "./imports.ts";
-import { testImmichConnection } from "./connectors/immich.ts";
+import { ImmichError, readImmichLibrary, testImmichConnection } from "./connectors/immich.ts";
 import { readJournal, recomputeJournal, recomputeOutdatedJournal } from "./journal.ts";
 import { knownPlacesIn } from "./known-places.ts";
 import { migrate } from "./migrate.ts";
@@ -23,7 +23,9 @@ import {
 import {
   AliasTakenError,
   editLink,
+  fileSourceId,
   link,
+  linkedSource,
   LINKABLE_CONNECTORS,
   linkApiKey,
   listLinks,
@@ -35,7 +37,12 @@ import {
   type LinkValues,
 } from "./sources.ts";
 import { androidTimeline } from "./sources/android-timeline.ts";
-import { type SourceReader, UnrecognizedFormatError } from "./sources/source-reader.ts";
+import {
+  type InvalidEntry,
+  type SourcePoint,
+  type SourceReader,
+  UnrecognizedFormatError,
+} from "./sources/source-reader.ts";
 import { inTransaction } from "./transaction.ts";
 
 const sourceReaders = new Map<string, SourceReader>([androidTimeline].map((reader) => [reader.source, reader]));
@@ -206,6 +213,14 @@ function cleanLinkValues<T extends { alias: string; address: string }>(values: T
   return { ...values, alias, address };
 }
 
+/**
+ * How an Import from a link failed, as its answer tells it: Immich couldn't be read, or the server failed otherwise
+ * (with the HTTP status it would have answered with).
+ */
+type LinkImportFailure =
+  | { reason: "immich"; immich: ImmichError["failure"] }
+  | { reason: "failed"; status: number };
+
 /** Answers a refusal to share an alias with 409; rethrows anything else. */
 function aliasTakenReply(reply: FastifyReply, error: unknown): FastifyReply {
   if (!(error instanceof AliasTakenError)) throw error;
@@ -227,6 +242,26 @@ export async function buildApp(options: AppOptions): Promise<App> {
   const lockAndReadSettings = async (client: pg.ClientBase): Promise<Settings> => {
     await lockExploration(client);
     return (await storedSettings(client)) ?? initialSettings;
+  };
+
+  /**
+   * Brings a Source's Points into the History, brings the zones and the Journal up to date, and records the Import.
+   * Run it in the Import's transaction, with the Settings `lockAndReadSettings` gave.
+   */
+  const importPoints = async (
+    client: pg.ClientBase,
+    settings: Settings,
+    sourceId: number,
+    entries: AsyncIterable<SourcePoint | InvalidEntry>,
+    signal?: AbortSignal,
+  ) => {
+    const summary = await addToHistory(client, settings, sourceId, entries);
+    signal?.throwIfAborted();
+    await updateZones(client, settings);
+    await recomputeJournal(client, settings);
+    const recorded = await recordImport(client, sourceId, summary);
+    signal?.throwIfAborted();
+    return recorded;
   };
 
   /** Recomputes the zones and the Journal, if other Settings, or older code, derived them. */
@@ -294,10 +329,7 @@ export async function buildApp(options: AppOptions): Promise<App> {
     try {
       const recorded = await inTransaction(pool, async (client) => {
         const settings = await lockAndReadSettings(client);
-        const summary = await addToHistory(client, settings, reader.source, reader.read(contents));
-        await updateZones(client, settings);
-        await recomputeJournal(client, settings);
-        return recordImport(client, reader.source, summary);
+        return importPoints(client, settings, await fileSourceId(client, reader.source), reader.read(contents));
       });
       return await reply.code(201).send(recorded);
     } catch (error) {
@@ -307,6 +339,55 @@ export async function buildApp(options: AppOptions): Promise<App> {
   });
 
   app.get("/api/imports", async () => listImports(pool));
+
+  // Answers at once, and tells as it goes, a line of JSON at a time: how many assets it has read (`{"read": n}`), then
+  // the Import recorded (`{"imported": …}`) or why it failed (`{"failure": …}`). A client that goes away before the end
+  // leaves nothing, as a failure does.
+  app.post<{ Params: { id: number } }>("/api/links/:id/imports", { schema: linkIdSchema }, async (request, reply) => {
+    const { id } = request.params;
+    if ((await linkedSource(pool, id)) === null) return reply.code(404).send(NO_SUCH_LINK);
+
+    const abandoned = new AbortController();
+    reply.raw.on("close", () => {
+      if (!reply.raw.writableFinished) abandoned.abort(new Error("The client went away"));
+    });
+    const { signal } = abandoned;
+    const lines = new PassThrough();
+    const tell = (line: { read: number } | { imported: unknown } | { failure: LinkImportFailure }) => {
+      lines.write(`${JSON.stringify(line)}\n`);
+    };
+
+    void inTransaction(pool, async (client) => {
+      const settings = await lockAndReadSettings(client);
+      // Unlinked while waiting for another Import, perhaps.
+      const linked = await linkedSource(client, id);
+      if (linked === null) return null;
+      const points = readImmichLibrary(linked.address, linked.apiKey, {
+        signal,
+        onRead: (read) => {
+          tell({ read });
+        },
+      });
+      return importPoints(client, settings, linked.id, points, signal);
+    })
+      .then((imported) => {
+        tell(imported ? { imported } : { failure: { reason: "failed", status: 404 } });
+      })
+      .catch((error: unknown) => {
+        if (signal.aborted) return;
+        if (error instanceof ImmichError) {
+          tell({ failure: { reason: "immich", immich: error.failure } });
+          return;
+        }
+        request.log.error(error, "An Import from a link failed");
+        tell({ failure: { reason: "failed", status: 500 } });
+      })
+      .finally(() => {
+        lines.end();
+      });
+
+    return reply.type("application/x-ndjson").send(lines);
+  });
 
   app.get("/api/connectors", async () => ({
     file: { sources: await listSources(pool) },

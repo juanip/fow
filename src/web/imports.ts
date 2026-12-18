@@ -1,7 +1,12 @@
+import type { ConnectionOutcome, LinkableConnector } from "./connectors.ts";
+
 /** An Import as the API reports it. */
 export interface Import {
   id: number;
+  /** The Source: for the file Connector, the name of its kind of file; for a link, its alias. */
   source: string;
+  /** The Connector it came through. */
+  connector: "file" | LinkableConnector;
   importedAt: string;
   read: number;
   new: number;
@@ -12,8 +17,15 @@ export interface Import {
   invalid: number | null;
 }
 
+/** How reading from Immich failed: as testing a connection tells it. */
+export type ImmichFailure = Exclude<ConnectionOutcome, { outcome: "authorized" }>;
+
 /**
- * Why an Import failed: the server couldn't be reached, the file isn't one the Source's reader understands, or the
- * server failed otherwise (with the HTTP status).
+ * Why an Import failed: the server couldn't be reached (or its answer was cut short), the file isn't one the Source's
+ * reader understands, the server failed otherwise (with the HTTP status), or Immich couldn't be read.
  */
-export type ImportFailure = { reason: "unreachable" } | { reason: "unrecognized" } | { reason: "failed"; status: number };
+export type ImportFailure =
+  | { reason: "unreachable" }
+  | { reason: "unrecognized" }
+  | { reason: "failed"; status: number }
+  | { reason: "immich"; immich: ImmichFailure };

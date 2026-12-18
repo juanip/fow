@@ -132,9 +132,14 @@ function part<T extends Element>(parent: ParentNode, selector: string, kind: new
 /**
  * Wires the section: its `ul.connector-list` lists the file Connector, which can't be unlinked, and each link by its alias
  * and kind, with buttons to edit and unlink it; `button.link-immich` opens `form.link-form` to link Immich, which also
- * edits a link (its kind fixed), and tests a connection with `button.test` before or without saving.
+ * edits a link (its kind fixed), and tests a connection with `button.test` before or without saving. `onLinks` gets
+ * the links each time they are listed anew.
  */
-export function setUpConnectorsSection(section: HTMLElement, texts: () => Texts): ConnectorsSection {
+export function setUpConnectorsSection(
+  section: HTMLElement,
+  texts: () => Texts,
+  onLinks: (links: readonly Link[]) => void,
+): ConnectorsSection {
   const list = part(section, "ul.connector-list", HTMLUListElement);
   const linkButton = part(section, "button.link-immich", HTMLButtonElement);
   const form = part(section, "form.link-form", HTMLFormElement);
@@ -282,6 +287,7 @@ export function setUpConnectorsSection(section: HTMLElement, texts: () => Texts)
   const refresh = async () => {
     connectors = await fetchConnectors();
     renderList();
+    onLinks(connectors.links);
   };
 
   kind.addEventListener("change", () => {

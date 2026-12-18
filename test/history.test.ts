@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { addToHistory, readHistory } from "../src/server/history.ts";
 import { migrate } from "../src/server/migrate.ts";
 import { DEFAULT_SETTINGS } from "../src/server/settings.ts";
+import { fileSourceId } from "../src/server/sources.ts";
 import type { SourcePoint } from "../src/server/sources/source-reader.ts";
 import { withinTransaction } from "../src/server/transaction.ts";
 import { freshDatabase } from "./support/fresh-database.ts";
@@ -28,6 +29,12 @@ async function* pointsOf(...points: SourcePoint[]): AsyncIterable<SourcePoint> {
 
 const recordedAt = new Date("2024-05-01T13:05:00Z");
 
+/** Adds a Point to the History from a Source of the file Connector, known by name. */
+const add = (source: string, sourcePoint: SourcePoint) =>
+  withinTransaction(client, async () =>
+    addToHistory(client, DEFAULT_SETTINGS, await fileSourceId(client, source), pointsOf(sourcePoint)),
+  );
+
 describe("History", () => {
   it("keeps a Duplicate Point once, remembering every Source with what each one said about it", async () => {
     const fromTimeline: SourcePoint = {
@@ -46,10 +53,10 @@ describe("History", () => {
       metadata: { dataType: "location", entry: { from: "elsewhere" } },
     };
 
-    const first = await withinTransaction(client, () => addToHistory(client, DEFAULT_SETTINGS, "android-timeline", pointsOf(fromTimeline)));
-    const second = await withinTransaction(client, () => addToHistory(client, DEFAULT_SETTINGS, "another-source", pointsOf(fromElsewhere)));
+    const first = await add("android-timeline", fromTimeline);
+    const second = await add("another-source", fromElsewhere);
     // The same Source again adds nothing to the Point.
-    await withinTransaction(client, () => addToHistory(client, DEFAULT_SETTINGS, "another-source", pointsOf(fromElsewhere)));
+    await add("another-source", fromElsewhere);
 
     expect(first).toEqual({ read: 1, new: 1, duplicates: 0, imprecise: 0, invalid: 0 });
     expect(second).toEqual({ read: 1, new: 0, duplicates: 1, imprecise: 0, invalid: 0 });
@@ -78,8 +85,6 @@ describe("History", () => {
         metadata: { dataType: "test", entry: { from } },
       };
     };
-    const add = (source: string, sourcePoint: SourcePoint) =>
-      withinTransaction(client, () => addToHistory(client, DEFAULT_SETTINGS, source, pointsOf(sourcePoint)));
 
     await add("first-source", point(0, 0, "first"));
     // 15 m from the first Point: a Duplicate Point of it.

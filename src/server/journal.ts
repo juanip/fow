@@ -73,9 +73,9 @@ export async function recomputeOutdatedJournal(client: pg.ClientBase, settings: 
  * the Settings. Run it inside a transaction.
  *
  * A Point counts in the local day it was recorded in, in the time zone of the nearest place. Imprecise Points don't
- * count, nor Points in flight: those both arrived at and left by a Leg faster than the Exploration Speed. A day's
- * places are the cities, towns and villages its Points make Known Places, with the Sight Radius around each and the
- * Legs between two of them: a Leg from one day to another is left out, so that a phone that stopped recording in one
+ * count, nor Points in flight: those both arrived at and left by a Leg faster than the Exploration Speed (a Point of
+ * Sporadic Sources, in no Leg, never is). A day's places are the cities, towns and villages its Points make Known
+ * Places, with the Sight Radius around each and the Legs between two of them: a Leg from one day to another is left out, so that a phone that stopped recording in one
  * city and started again in another doesn't put either city in the other's day. A day with Points but no Known Place
  * was near the place closest to its Points.
  *
@@ -86,7 +86,7 @@ export async function recomputeJournal(client: pg.ClientBase, settings: Settings
   await client.query(
     `CREATE TEMP TABLE journal_point ON COMMIT DROP AS
      WITH precise AS (
-       SELECT id, geom, recorded_at,
+       SELECT id, geom, recorded_at, continuous,
               EXISTS (SELECT FROM leg WHERE leg.point_id = point.id AND leg.kind = 'transit') AS arrived_flying,
               floor(ST_X(geom) / $2)::int AS area_x, floor(ST_Y(geom) / $2)::int AS area_y
          FROM point
@@ -105,15 +105,16 @@ export async function recomputeJournal(client: pg.ClientBase, settings: Settings
               LATERAL (SELECT ST_SetSRID(ST_MakePoint((area_x + 0.5) * $2, (area_y + 0.5) * $2), 4326) AS spot) AS area_spot
      ), dated AS (
        -- A time zone the database doesn't know is taken as UTC.
-       SELECT precise.id, precise.geom, precise.recorded_at, precise.arrived_flying,
+       SELECT precise.id, precise.geom, precise.recorded_at, precise.continuous, precise.arrived_flying,
               (precise.recorded_at AT TIME ZONE coalesce(known_zone.name, 'UTC'))::date AS day
          FROM precise
          JOIN area USING (area_x, area_y)
          LEFT JOIN pg_timezone_names AS known_zone ON known_zone.name = area.time_zone
      ), sequenced AS (
+       -- Legs join continuous Points only: a Point of Sporadic Sources is never in flight, nor joined to another day.
        SELECT *, lead(arrived_flying, 1, false) OVER history AS left_flying, lag(day) OVER history AS previous_day
          FROM dated
-       WINDOW history AS (ORDER BY recorded_at, id)
+       WINDOW history AS (PARTITION BY continuous ORDER BY recorded_at, id)
      )
      SELECT id, geom, recorded_at, day, previous_day IS NOT DISTINCT FROM day AS same_day_as_previous
        FROM sequenced

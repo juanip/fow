@@ -30,6 +30,12 @@ export interface Messages {
   importReading: (sent: number) => string;
   /** While the server works the Points into the History. */
   importDrawing: string;
+  /** Over the choice of Connector to import from. */
+  importFrom: string;
+  /** Under the Import action, when it imports from a link. */
+  importLinkHint: string;
+  /** How many assets of a linked library have been read so far. */
+  importReadingLibrary: (assets: number) => string;
   importFailure: (failure: ImportFailure) => string;
   /** The summary of an Import just done. */
   importSummary: (imported: Import) => string;
@@ -150,6 +156,15 @@ export const dayRange =
     const date = (day: string) => new Date(`${day}T00:00:00Z`);
     return firstDay === lastDay ? format.format(date(firstDay)) : format.formatRange(date(firstDay), date(lastDay));
   };
+
+/**
+ * How an Import names its Source: a link by its alias, as the user gave it; a Source of the file Connector by the name
+ * `sources` gives its kind of file, or by its identifier when it gives none.
+ */
+export const sourceName =
+  (sources: Readonly<Record<string, string>>) =>
+  (imported: Import): string =>
+    imported.connector === "file" ? (sources[imported.source] ?? imported.source) : imported.source;
 
 /** Items listed in `locale`'s way: "A, B y C". */
 export const listed = (locale: Locale, items: readonly string[]): string =>

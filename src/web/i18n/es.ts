@@ -1,7 +1,7 @@
-import type { LinkableConnector, SourceKind } from "../connectors.ts";
-import { ago, counter, dayRange, listed, percent, settingValue, type Catalogue } from "./messages.ts";
+import type { ConnectionOutcome, LinkableConnector, SourceKind } from "../connectors.ts";
+import { ago, counter, dayRange, listed, percent, settingValue, sourceName, type Catalogue } from "./messages.ts";
 
-const SOURCES: Record<string, string> = { "android-timeline": "Cronología de Android" };
+const nameOf = sourceName({ "android-timeline": "Cronología de Android" });
 
 const SOURCE_KINDS: Record<SourceKind, string> = { continuous: "Continua", sporadic: "Esporádica" };
 
@@ -14,6 +14,20 @@ export const es: Catalogue = {
   concepts: { journal: "Diario", settings: "Ajustes", import: "Importar" },
   messages: (locale, names) => {
     const count = counter(locale);
+    const immichOutcome = (outcome: ConnectionOutcome) => {
+      switch (outcome.outcome) {
+        case "authorized":
+          return "Conexión correcta: la clave puede leer las fotos.";
+        case "unreachable":
+          return "No responde ningún Immich en esa dirección.";
+        case "rejected":
+          return "Immich rechazó la clave.";
+        case "forbidden":
+          return "La clave no tiene permiso para leer fotos (asset.read).";
+        case "failed":
+          return `Immich falló (error ${String(outcome.status)}).`;
+      }
+    };
     return {
       subtitle: "Crónicas del explorador",
       compassLabel: "Orientar el mapa al norte",
@@ -32,6 +46,10 @@ export const es: Catalogue = {
       importHint: "Un archivo Timeline.json",
       importReading: (sent) => `Leyendo el archivo… ${percent(locale, sent)}`,
       importDrawing: "Trazando el mapa…",
+      importFrom: "Importar desde",
+      importLinkHint: "Sus fotos y videos con GPS",
+      importReadingLibrary: (assets) =>
+        `Leyendo la biblioteca… ${count(assets, "foto o video leído", "fotos y videos leídos")}`,
       importFailure: (failure) => {
         switch (failure.reason) {
           case "unreachable":
@@ -40,6 +58,8 @@ export const es: Catalogue = {
             return "Ese archivo no es una exportación de la Cronología de Android.";
           case "failed":
             return `Algo falló en el servidor (error ${String(failure.status)}).`;
+          case "immich":
+            return immichOutcome(failure.immich);
         }
       },
       importSummary: (imported) =>
@@ -52,7 +72,7 @@ export const es: Catalogue = {
           .join(" "),
       importDetails: (imported) =>
         [
-          SOURCES[imported.source] ?? imported.source,
+          nameOf(imported),
           count(imported.new, "punto nuevo", "puntos nuevos"),
           imported.imprecise ? count(imported.imprecise, "punto impreciso", "puntos imprecisos") : [],
           imported.invalid ? count(imported.invalid, "entrada inválida", "entradas inválidas") : [],
@@ -111,20 +131,7 @@ export const es: Catalogue = {
       linkEdited: (alias) => `${alias} quedó guardado.`,
       linkUnlinked: (alias) => `${alias} quedó desvinculado; sus puntos siguen en el historial.`,
       linkTesting: "Probando la conexión…",
-      connectionOutcome: (outcome) => {
-        switch (outcome.outcome) {
-          case "authorized":
-            return "Conexión correcta: la clave puede leer las fotos.";
-          case "unreachable":
-            return "No responde ningún Immich en esa dirección.";
-          case "rejected":
-            return "Immich rechazó la clave.";
-          case "forbidden":
-            return "La clave no tiene permiso para leer fotos (asset.read).";
-          case "failed":
-            return `Immich falló (error ${String(outcome.status)}).`;
-        }
-      },
+      connectionOutcome: immichOutcome,
       linkFailure: (failure) => {
         switch (failure.reason) {
           case "unreachable":

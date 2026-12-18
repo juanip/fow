@@ -4,6 +4,7 @@ import { buildApp, type App } from "../src/server/app.ts";
 import type { JournalEntry } from "../src/server/journal.ts";
 import { DEFAULT_SETTINGS, type Settings } from "../src/server/settings.ts";
 import { importTimeline } from "./support/api.ts";
+import { syntheticAsset } from "./support/fake-immich.ts";
 import { freshDatabase } from "./support/fresh-database.ts";
 import {
   asCity,
@@ -15,6 +16,7 @@ import {
   startWithGazetteer,
 } from "./support/gazetteer-app.ts";
 import { geoNamesDirectory, type SyntheticName, type SyntheticPlace } from "./support/geonames.ts";
+import { importAssets } from "./support/immich.ts";
 import { metersAway } from "./support/spot.ts";
 import { timelineJson, type PathStep } from "./support/timeline-builder.ts";
 
@@ -51,6 +53,14 @@ function at(northMeters: number, eastMeters: number, time: string): PathStep {
 async function travel(...path: PathStep[]): Promise<void> {
   const response = await importTimeline(app, timelineJson(path));
   expect(response.statusCode).toBe(201);
+}
+
+/** Imports photos taken at these Points, through a link as a Sporadic Source. */
+async function photograph(...photos: PathStep[]): Promise<void> {
+  await importAssets(
+    app,
+    photos.map(({ lat, lon, time }) => syntheticAsset({ lat, lon, takenAt: time })),
+  );
 }
 
 /** The Journal as the API gives it, in a language. */
@@ -230,6 +240,43 @@ describe("The Journal", () => {
       at(9_000_000, 0, may(5, 0, 30)),
       at(9_000_000, 0, may(5, 12)),
     );
+
+    expect(await told()).toEqual(["2024-05-05…2024-05-05: Belvane", "2024-05-03…2024-05-03: Ardencia"]);
+  });
+
+  it("tells the places of photos", async () => {
+    await startWith([ardencia, belvane]);
+
+    await travel(at(...AT_ARDENCIA, may(3)));
+    await photograph(at(...AT_BELVANE, may(10)));
+
+    expect(await told()).toEqual(["2024-05-10…2024-05-10: Belvane", "2024-05-03…2024-05-03: Ardencia"]);
+  });
+
+  it("leaves flights out though a photo was taken in the air", async () => {
+    const corvel = place(3, "Corvel", 400_000, 0, asCity);
+    const farBelvane = place(2, "Belvane", 9_000_000, 0, asCity);
+    await startWith([ardencia, corvel, farBelvane]);
+
+    await travel(
+      at(...AT_ARDENCIA, may(3)),
+      at(...AT_ARDENCIA, may(3, 22)),
+      at(400_000, 0, may(3, 23)),
+      at(5_000_000, 0, may(4, 12)),
+      at(9_000_000, 0, may(5, 0, 30)),
+      at(9_000_000, 0, may(5, 12)),
+    );
+    // Through the window, over no place, just after flying over Corvel.
+    await photograph(at(600_000, 0, may(3, 23, 30)));
+
+    expect(await told()).toEqual(["2024-05-05…2024-05-05: Belvane", "2024-05-03…2024-05-03: Ardencia"]);
+  });
+
+  it("leaves a Leg from one day to another out of the later day, though a photo was taken on it first", async () => {
+    await startWith([ardencia, belvane]);
+
+    await travel(at(...AT_ARDENCIA, may(3)), at(...AT_BELVANE, may(5)));
+    await photograph(at(...AT_BELVANE, may(5, 11)));
 
     expect(await told()).toEqual(["2024-05-05…2024-05-05: Belvane", "2024-05-03…2024-05-03: Ardencia"]);
   });

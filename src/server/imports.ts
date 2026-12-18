@@ -1,11 +1,14 @@
 import type pg from "pg";
 import type { ImportSummary } from "./history.ts";
-import { fileSourceId } from "./sources.ts";
+import { SOURCE_NAME, type LinkableConnector } from "./sources.ts";
 
 /** An Import done: when, from which Source, and what it brought into the History. */
 export interface Import extends Omit<ImportSummary, "imprecise" | "invalid"> {
   id: number;
+  /** The Source: for the file Connector, the name of its kind of file; for a link, its alias. */
   source: string;
+  /** The Connector it came through. */
+  connector: "file" | LinkableConnector;
   importedAt: Date;
   /** Null for the Imports done before Imprecise Points were counted. */
   imprecise: number | null;
@@ -13,12 +16,16 @@ export interface Import extends Omit<ImportSummary, "imprecise" | "invalid"> {
   invalid: number | null;
 }
 
-const COLUMNS = `import.id::int AS id, source.name AS source, import.imported_at AS "importedAt",
+const COLUMNS = `import.id::int AS id, ${SOURCE_NAME} AS source, source.connector,
+                 import.imported_at AS "importedAt",
                  import.points_read AS read, import.points_new AS new, import.points_duplicate AS duplicates,
                  import.points_imprecise AS imprecise, import.entries_invalid AS invalid`;
 
-/** Records an Import with its summary. Run it in the Import's transaction, so that a failed Import leaves none. */
-export async function recordImport(client: pg.ClientBase, source: string, summary: ImportSummary): Promise<Import> {
+/**
+ * Records an Import from a Source, known by its id, with its summary. Run it in the Import's transaction, so that a
+ * failed Import leaves none.
+ */
+export async function recordImport(client: pg.ClientBase, sourceId: number, summary: ImportSummary): Promise<Import> {
   const { rows } = await client.query<Import>(
     `WITH import AS (
        INSERT INTO import (source_id, points_read, points_new, points_duplicate, points_imprecise, entries_invalid)
@@ -26,7 +33,7 @@ export async function recordImport(client: pg.ClientBase, source: string, summar
        RETURNING *
      )
      SELECT ${COLUMNS} FROM import JOIN source ON source.id = import.source_id`,
-    [await fileSourceId(client, source), summary.read, summary.new, summary.duplicates, summary.imprecise, summary.invalid],
+    [sourceId, summary.read, summary.new, summary.duplicates, summary.imprecise, summary.invalid],
   );
   const [recorded] = rows;
   if (!recorded) throw new Error("Recording the Import returned nothing");

@@ -78,10 +78,12 @@ export async function recomputeZones(client: pg.ClientBase, settings: Settings):
   await client.query("DELETE FROM leg");
   await client.query(
     insertLegPieces(
-      `SELECT id, geom, recorded_at, lag(geom) OVER history AS previous, lag(recorded_at) OVER history AS previous_at
+      `SELECT id, geom, recorded_at, continuous,
+              CASE WHEN continuous THEN lag(geom) OVER history END AS previous,
+              CASE WHEN continuous THEN lag(recorded_at) OVER history END AS previous_at
          FROM point
         WHERE best_accuracy_m <= $1
-       WINDOW history AS (ORDER BY recorded_at, id)`,
+       WINDOW history AS (PARTITION BY continuous ORDER BY recorded_at, id)`,
     ),
     [settings.accuracyThresholdMeters, settings.explorationSpeedKmh, LEG_PIECE_METERS],
   );
@@ -92,8 +94,8 @@ export async function recomputeZones(client: pg.ClientBase, settings: Settings):
 }
 
 /**
- * Brings the stored Legs and zones up to date with the Points added to the History, or made precise, since they were
- * computed: only the cells those Points change are touched. Run it inside a transaction.
+ * Brings the stored Legs and zones up to date with the Points added to the History, made precise, or made to take
+ * part in Legs or not, since they were computed: only the cells those Points change are touched. Run it inside a transaction.
  */
 export async function updateZones(client: pg.ClientBase, settings: Settings): Promise<void> {
   await lockExploration(client);
@@ -103,12 +105,17 @@ export async function updateZones(client: pg.ClientBase, settings: Settings): Pr
     await recomputeZones(client, settings);
     return;
   }
-  // A precise Point that brings no piece of a Leg is new, or was imprecise until now: the Leg arriving at it is new,
-  // and so is the one leaving it, which takes the place of the Leg that arrived at the next precise Point.
+  // A precise Point that brings no piece is new, or was imprecise until now; one whose pieces were derived while it
+  // took part in Legs, or didn't, has since changed. Its own pieces are derived anew. If it takes part in Legs, or did,
+  // so is the Leg leaving it, which takes the place of the Leg that arrived at the next precise continuous Point.
   await client.query(
     `CREATE TEMP TABLE arrived ON COMMIT DROP AS
-     SELECT id, recorded_at FROM point
-      WHERE best_accuracy_m <= $1 AND NOT EXISTS (SELECT FROM leg WHERE leg.point_id = point.id)`,
+     SELECT id, recorded_at,
+            continuous OR EXISTS (SELECT FROM leg WHERE leg.point_id = point.id AND leg.point_continuous)
+              AS in_legs_now_or_before
+       FROM point
+      WHERE best_accuracy_m <= $1
+        AND NOT EXISTS (SELECT FROM leg WHERE leg.point_id = point.id AND leg.point_continuous = point.continuous)`,
     [settings.accuracyThresholdMeters],
   );
   await client.query(
@@ -119,9 +126,11 @@ export async function updateZones(client: pg.ClientBase, settings: Settings): Pr
        FROM arrived,
             LATERAL (SELECT id FROM point AS later
                       WHERE later.best_accuracy_m <= $1
+                        AND later.continuous
                         AND (later.recorded_at, later.id) > (arrived.recorded_at, arrived.id)
                       ORDER BY later.recorded_at, later.id
-                      LIMIT 1) AS next`,
+                      LIMIT 1) AS next
+      WHERE arrived.in_legs_now_or_before`,
     [settings.accuracyThresholdMeters],
   );
   // The cells of the pieces taken away lose what those pieces cleared: they are made again from all of theirs.
@@ -134,14 +143,16 @@ export async function updateZones(client: pg.ClientBase, settings: Settings): Pr
   await client.query(
     `WITH added AS (
        ${insertLegPieces(
-         `SELECT point.id, point.geom, point.recorded_at, before.geom AS previous, before.recorded_at AS previous_at
+         `SELECT point.id, point.geom, point.recorded_at, point.continuous,
+                 before.geom AS previous, before.recorded_at AS previous_at
             FROM relegged
             JOIN point USING (id)
             LEFT JOIN LATERAL (SELECT geom, recorded_at FROM point AS earlier
                                 WHERE earlier.best_accuracy_m <= $1
+                                  AND earlier.continuous
                                   AND (earlier.recorded_at, earlier.id) < (point.recorded_at, point.id)
                                 ORDER BY earlier.recorded_at DESC, earlier.id DESC
-                                LIMIT 1) AS before ON true`,
+                                LIMIT 1) AS before ON point.continuous`,
        )}
        RETURNING id
      )
@@ -162,19 +173,21 @@ export async function updateZones(client: pg.ClientBase, settings: Settings): Pr
 }
 
 /**
- * The statement that stores the pieces of the Legs arriving at the Points `consecutive` gives (each with the precise
- * Point before it in the History, if any), in the order they were recorded. Its parameters are the accuracy
- * threshold, the Exploration Speed and the length of a piece.
+ * The statement that stores the pieces of the Legs arriving at the Points `consecutive` gives (each with whether it is
+ * continuous and, if it is, the precise continuous Point before it in the History, if any), in the order they were
+ * recorded. Its parameters are the accuracy threshold, the Exploration Speed and the length of a piece.
  *
- * Each Point brings the Leg from the one before it, if any: there is none when both lie in the same place, or when
- * they lie at opposite ends of the globe, where no single shortest line joins them. A Leg is fast when covering its
+ * Only Points of Continuous Sources take part in Legs: a Point of Sporadic Sources alone clears its own Sight Radius,
+ * and the Legs between continuous Points skip it. Each continuous Point brings the Leg from the one before it, if any:
+ * there is none when both lie in the same place, or when they lie at opposite ends of the globe, where no single
+ * shortest line joins them. A Leg is fast when covering its
  * great-circle distance in the time between its ends takes more than the Exploration Speed; with no time between
  * them it has no speed, and is not fast. A slow Leg's buffer is Explored Zone and, rounded at its ends, covers the
  * Sight Radius around both. A fast one's is transited, so a Point no slow Leg arrives at clears its own Sight Radius.
  * Legs are cut into pieces along the great-circle arc (segmentizing as geography).
  */
 function insertLegPieces(consecutive: string): string {
-  return `INSERT INTO leg (point_id, kind, cell_x, cell_y, geom)
+  return `INSERT INTO leg (point_id, point_continuous, kind, cell_x, cell_y, geom)
      WITH consecutive AS (
        ${consecutive}
      ), joined AS (
@@ -192,18 +205,18 @@ function insertLegPieces(consecutive: string): string {
                   > $2::float8 / 3.6 * extract(epoch FROM recorded_at - previous_at) AS fast
          FROM joined
      ), piece AS (
-       SELECT id, recorded_at, 0 AS piece_index, 'explored' AS kind, geom, geom AS start
+       SELECT id, continuous, recorded_at, 0 AS piece_index, 'explored' AS kind, geom, geom AS start
          FROM leg
         WHERE NOT has_leg OR fast
        UNION ALL
-       SELECT leg.id, leg.recorded_at, leg_piece.path[1], CASE WHEN leg.fast THEN 'transit' ELSE 'explored' END,
-              leg_piece.geom, ST_StartPoint(leg_piece.geom)
+       SELECT leg.id, leg.continuous, leg.recorded_at, leg_piece.path[1],
+              CASE WHEN leg.fast THEN 'transit' ELSE 'explored' END, leg_piece.geom, ST_StartPoint(leg_piece.geom)
          FROM leg,
               ST_DumpSegments(ST_Segmentize(ST_MakeLine(leg.previous, leg.geom)::geography, $3)::geometry)
                 AS leg_piece
         WHERE leg.has_leg
      )
-     SELECT id, kind, ${cellX("ST_X(start)")}, ${cellY("ST_Y(start)")}, geom
+     SELECT id, continuous, kind, ${cellX("ST_X(start)")}, ${cellY("ST_Y(start)")}, geom
        FROM piece
       ORDER BY recorded_at, id, piece_index`;
 }
