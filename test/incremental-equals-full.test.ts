@@ -6,9 +6,9 @@ import { syntheticTimeline } from "../bench/synthetic-history.ts";
 import { buildApp, type App } from "../src/server/app.ts";
 import type { FogQueryResult, ZoneKind } from "../src/server/fog-query.ts";
 import { importTimeline, queryFog } from "./support/api.ts";
-import { syntheticAsset } from "./support/fake-immich.ts";
+import { syntheticAsset, type FakeAsset } from "./support/fake-immich.ts";
 import { freshDatabase } from "./support/fresh-database.ts";
-import { importAssets } from "./support/immich.ts";
+import { changeKind, importAssets, importAssetsThroughLink } from "./support/immich.ts";
 import { timeline } from "./support/timeline-builder.ts";
 
 let databaseUrl: string;
@@ -71,6 +71,20 @@ function positionOf(signal: unknown): { lat: number; lon: number; time: string }
   return { lat, lon, time: position.timestamp };
 }
 
+/**
+ * Photos taken where and when the phone recorded some of its Points, which the Timeline brings before or after them,
+ * and photos taken half a kilometer off the Timeline's path, between two of its Points.
+ */
+function photosAlong(signals: unknown[]): FakeAsset[] {
+  return signals.flatMap((signal, index) => {
+    const { lat, lon, time } = positionOf(signal);
+    if (index % 50 === 1 || index % 50 === 10) return [syntheticAsset({ lat, lon, takenAt: time })];
+    const fiveSecondsLater = new Date(Date.parse(time) + 5_000).toISOString();
+    if (index % 50 === 25) return [syntheticAsset({ lat: lat + 0.0045, lon, takenAt: fiveSecondsLater })];
+    return [];
+  });
+}
+
 /** What the zones clear computed anew from the History, after the Imports so far cleared `afterImports`. */
 async function expectSameAsComputedAgain(afterImports: FogQueryResult): Promise<void> {
   // As an older version would leave the database: the app computes everything again when it starts.
@@ -104,15 +118,7 @@ describe("Exploration across Imports", () => {
     "clears the same as computing everything again with Points of Sporadic Sources in the History",
     async () => {
       const signals = await aWeekOfSignals();
-      // Photos taken where and when the phone recorded some of its Points, which the Timeline brings before or after
-      // them, and photos taken half a kilometer off the Timeline's path, between two of its Points.
-      const photos = signals.flatMap((signal, index) => {
-        const { lat, lon, time } = positionOf(signal);
-        if (index % 50 === 1 || index % 50 === 10) return [syntheticAsset({ lat, lon, takenAt: time })];
-        const fiveSecondsLater = new Date(Date.parse(time) + 5_000).toISOString();
-        if (index % 50 === 25) return [syntheticAsset({ lat: lat + 0.0045, lon, takenAt: fiveSecondsLater })];
-        return [];
-      });
+      const photos = photosAlong(signals);
 
       await importTimeline(app, timeline({ rawSignals: signals.filter((_signal, index) => index % 2 === 0) }));
       await importAssets(app, photos);
@@ -121,5 +127,22 @@ describe("Exploration across Imports", () => {
       await expectSameAsComputedAgain(await queryFog(app, neighbourhood, 22));
     },
     60_000,
+  );
+
+  it(
+    "clears the same as computing everything again after a link changes kind, each way",
+    async () => {
+      const signals = await aWeekOfSignals();
+      const photos = photosAlong(signals);
+
+      await importTimeline(app, timeline({ rawSignals: signals.filter((_signal, index) => index % 2 === 0) }));
+      const { link } = await importAssetsThroughLink(app, photos);
+      await changeKind(app, link, "continuous");
+      await expectSameAsComputedAgain(await queryFog(app, neighbourhood, 22));
+
+      await changeKind(app, link, "sporadic");
+      await expectSameAsComputedAgain(await queryFog(app, neighbourhood, 22));
+    },
+    90_000,
   );
 });

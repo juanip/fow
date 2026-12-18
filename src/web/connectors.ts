@@ -58,13 +58,21 @@ export interface LinkRequest {
   body?: Record<string, unknown>;
 }
 
-/** Saving the form: linking anew, or editing `editing`, keeping its key if none was typed. Editing never changes the kind. */
+/** Whether saving the form while editing `editing` changes its kind, which redraws the map. */
+export const changesKind = (values: LinkFormValues, editing: Link | null): boolean =>
+  editing !== null && values.kind !== editing.kind;
+
+/**
+ * Saving the form: linking anew, or editing `editing`, keeping its key if none was typed. Its kind is sent only when it
+ * changes, since a change of kind redraws the map before the server answers.
+ */
 export function saveLinkRequest(values: LinkFormValues, editing: Link | null): LinkRequest {
   if (!editing) {
     return { method: "POST", url: "/api/links", body: { connector: "immich", ...values } };
   }
   const body: Record<string, unknown> = { alias: values.alias, address: values.address };
   if (values.apiKey !== "") body.apiKey = values.apiKey;
+  if (changesKind(values, editing)) body.kind = values.kind;
   return { method: "PUT", url: `/api/links/${String(editing.id)}`, body };
 }
 
@@ -132,13 +140,14 @@ function part<T extends Element>(parent: ParentNode, selector: string, kind: new
 /**
  * Wires the section: its `ul.connector-list` lists the file Connector, which can't be unlinked, and each link by its alias
  * and kind, with buttons to edit and unlink it; `button.link-immich` opens `form.link-form` to link Immich, which also
- * edits a link (its kind fixed), and tests a connection with `button.test` before or without saving. `onLinks` gets
- * the links each time they are listed anew.
+ * edits a link, and tests a connection with `button.test` before or without saving. `onLinks` gets the links each time
+ * they are listed anew; `onKindChanged` is called once a link's change of kind has redrawn the map on the server.
  */
 export function setUpConnectorsSection(
   section: HTMLElement,
   texts: () => Texts,
   onLinks: (links: readonly Link[]) => void,
+  onKindChanged: () => void,
 ): ConnectorsSection {
   const list = part(section, "ul.connector-list", HTMLUListElement);
   const linkButton = part(section, "button.link-immich", HTMLButtonElement);
@@ -186,8 +195,6 @@ export function setUpConnectorsSection(
 
   const busy = (on: boolean) => {
     for (const control of form.elements) (control as HTMLInputElement).disabled = on;
-    // Editing never changes the kind.
-    kind.disabled = on || editing !== null;
   };
 
   const renderList = () => {
@@ -252,7 +259,7 @@ export function setUpConnectorsSection(
         return option;
       }),
     );
-    kind.value = editing?.kind ?? kind.dataset.chosen ?? "sporadic";
+    kind.value = kind.dataset.chosen ?? editing?.kind ?? "sporadic";
     apiKey.placeholder = editing ? current.linkKeyKept : "";
   };
 
@@ -321,12 +328,15 @@ export function setUpConnectorsSection(
   form.addEventListener("submit", (event) => {
     event.preventDefault();
     const wasEditing = editing;
+    const redraws = changesKind(values(), wasEditing);
     busy(true);
-    tell(undefined);
+    // A change of kind redraws the map before the server answers, which may take a while with a large History.
+    tell(redraws ? (t) => t.redrawing : undefined, redraws ? "busy" : undefined);
     send<Link>(saveLinkRequest(values(), wasEditing))
       .then(async (saved) => {
         closeForm();
         tell((t) => (wasEditing ? t.linkEdited(saved.alias) : t.linkLinked(saved.alias)), "done");
+        if (redraws) onKindChanged();
         await refresh();
       })
       .catch((error: unknown) => {

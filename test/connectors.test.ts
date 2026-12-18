@@ -268,11 +268,29 @@ describe("editing a link", () => {
     expect(await testConnection({ id: home.id, address: home.address })).toEqual({ outcome: "authorized" });
   });
 
-  it("keeps its kind", async () => {
+  it("changes its kind", async () => {
     const home = await linked({ kind: "sporadic" });
 
-    await edit(home.id, { alias: home.alias, address: home.address, kind: "continuous" });
+    const response = await edit(home.id, { alias: home.alias, address: home.address, kind: "continuous" });
 
+    expect(response.json()).toEqual({ ...home, kind: "continuous" });
+    expect((await connectors()).links).toEqual([{ ...home, kind: "continuous" }]);
+  });
+
+  it("keeps its kind when given none", async () => {
+    const home = await linked({ kind: "sporadic" });
+
+    await edit(home.id, { alias: "Family photos", address: home.address });
+
+    expect((await connectors()).links).toMatchObject([{ alias: "Family photos", kind: "sporadic" }]);
+  });
+
+  it("refuses an unknown kind", async () => {
+    const home = await linked({ kind: "sporadic" });
+
+    const response = await edit(home.id, { alias: home.alias, address: home.address, kind: "frequent" });
+
+    expect(response.statusCode).toBe(400);
     expect((await connectors()).links).toMatchObject([{ kind: "sporadic" }]);
   });
 

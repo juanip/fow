@@ -187,12 +187,17 @@ async function refreshGuide(): Promise<boolean> {
   return historyEmpty;
 }
 
+/** Shows the map and the Journal anew, as the History and the Settings now make them. */
+function redrawFromHistory(): void {
+  refreshMap();
+  void refreshJournal();
+}
+
 const importAction = setUpImportAction(
   required("#journal .import"),
   () => texts,
   () => {
-    refreshMap();
-    void refreshJournal();
+    redrawFromHistory();
     refreshImports().catch(console.error);
     refreshGuide().catch(console.error);
   },
@@ -202,10 +207,7 @@ const importAction = setUpImportAction(
 const settingSliders = setUpSettingSliders(
   required("#settings .exploration"),
   () => texts,
-  () => {
-    refreshMap();
-    void refreshJournal();
-  },
+  redrawFromHistory,
 );
 fetchSettings()
   .then((settings) => {
@@ -223,13 +225,15 @@ const gazetteerSection = setUpGazetteerSection(
   },
 );
 
-// The Import action offers the links the Connectors section lists, as they change.
+// The Import action offers the links the Connectors section lists, as they change. A change of a link's kind
+// recomputes the map and the Journal without a new Import, like a change of Settings.
 const connectorsSection = setUpConnectorsSection(
   required("#settings section.connectors"),
   () => texts,
   (links) => {
     importAction.offer(links);
   },
+  redrawFromHistory,
 );
 
 /** Switches the whole interface, and the map's names, to `chosen`, and keeps the choice on this device. */

@@ -109,8 +109,8 @@ export interface Messages {
   settingHints: Record<SettingName, string>;
   /** A Setting's value, with its unit. */
   settingValue: (name: SettingName, value: number) => string;
-  /** While a change of Settings is stored and the map recomputed. */
-  settingsSaving: string;
+  /** While a change of Settings, or of a link's kind, is stored and the map recomputed. */
+  redrawing: string;
   /** The server failed with an HTTP status, or couldn't be reached (null). */
   settingsFailure: (status: number | null) => string;
 

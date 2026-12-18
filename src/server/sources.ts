@@ -39,12 +39,20 @@ export interface LinkValues {
   kind: SourceKind;
 }
 
-/** What editing a link may change: its alias and address, and its key unless it is kept. */
+/** What editing a link may change: its alias and address, its key unless it is kept, and its kind. */
 export interface LinkChanges {
   alias: string;
   address: string;
   /** Absent to keep the key as it is. */
   apiKey?: string;
+  /** Absent to keep the kind as it is. */
+  kind?: SourceKind;
+}
+
+/** A link as editing left it, and whether its kind changed: whether its Points take part in Legs may have too. */
+export interface EditedLink {
+  link: Link;
+  kindChanged: boolean;
 }
 
 /** Another link, perhaps an unlinked one, already has the alias. */
@@ -127,18 +135,23 @@ export async function link(client: pg.ClientBase | pg.Pool, values: LinkValues):
 }
 
 /**
- * Changes a link's alias and address, and its key when given one. Returns the link as it is now, or null if there is no
- * such link to choose from. Throws AliasTakenError if another link, even unlinked, has the alias.
+ * Changes a link's alias and address, its key when given one, and its kind when given one. Returns the link as it is
+ * now, or null if there is no such link to choose from. Throws AliasTakenError if another link, even unlinked, has the
+ * alias. After a change of kind, its Points must follow it (see `followSourceKinds`).
  */
-export async function editLink(client: pg.ClientBase | pg.Pool, id: number, changes: LinkChanges): Promise<Link | null> {
+export async function editLink(client: pg.ClientBase, id: number, changes: LinkChanges): Promise<EditedLink | null> {
   return aliasMustBeFree(changes.alias, async () => {
-    const { rows } = await client.query<Link>(
-      `UPDATE source SET alias = $2, address = $3, api_key = coalesce($4, api_key)
+    const { rows } = await client.query<Link & { kindChanged: boolean }>(
+      `UPDATE source SET alias = $2, address = $3, api_key = coalesce($4, api_key), kind = coalesce($5, kind)
+         FROM (SELECT kind AS kind_before FROM source WHERE id = $1) AS before
         WHERE id = $1 AND ${IS_LINKED}
-       RETURNING ${LINK_COLUMNS}`,
-      [id, changes.alias, changes.address, changes.apiKey ?? null],
+       RETURNING ${LINK_COLUMNS}, kind <> kind_before AS "kindChanged"`,
+      [id, changes.alias, changes.address, changes.apiKey ?? null, changes.kind ?? null],
     );
-    return rows[0] ?? null;
+    const [edited] = rows;
+    if (!edited) return null;
+    const { kindChanged, ...link } = edited;
+    return { link, kindChanged };
   });
 }
 

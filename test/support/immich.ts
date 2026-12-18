@@ -1,5 +1,6 @@
 import { expect } from "vitest";
 import type { App } from "../../src/server/app.ts";
+import type { SourceKind } from "../../src/server/sources.ts";
 import type { ImportReport } from "./api.ts";
 import { startFakeImmich, syntheticAsset, type AssetSpec, type FakeAsset, type FakeImmich } from "./fake-immich.ts";
 import { metersAway, spot } from "./spot.ts";
@@ -17,7 +18,7 @@ export interface LinkReport {
 export async function linkImmich(
   app: App,
   immich: FakeImmich,
-  values: { alias?: string; kind?: "continuous" | "sporadic" } = {},
+  values: { alias?: string; kind?: SourceKind } = {},
 ): Promise<LinkReport> {
   const response = await app.inject({
     method: "POST",
@@ -76,13 +77,13 @@ let linksMade = 0;
 
 /**
  * Imports these assets completely, through a new link (a Sporadic Source unless told otherwise) to a fake Immich of
- * their own, and gives the Import.
+ * their own, and gives the link and the Import.
  */
-export async function importAssets(
+export async function importAssetsThroughLink(
   app: App,
   assets: FakeAsset[],
-  kind: "continuous" | "sporadic" = "sporadic",
-): Promise<ImportReport> {
+  kind: SourceKind = "sporadic",
+): Promise<{ link: LinkReport; imported: ImportReport }> {
   const immich = await startFakeImmich();
   try {
     immich.assets = assets;
@@ -91,8 +92,31 @@ export async function importAssets(
     const { imported, failure } = await importFromLink(app, link.id);
     expect(failure).toBeUndefined();
     if (!imported) throw new Error("The Import told nothing");
-    return imported;
+    return { link, imported };
   } finally {
     await immich.close();
   }
+}
+
+/**
+ * Imports these assets completely, through a new link (a Sporadic Source unless told otherwise) to a fake Immich of
+ * their own, and gives the Import.
+ */
+export async function importAssets(
+  app: App,
+  assets: FakeAsset[],
+  kind: SourceKind = "sporadic",
+): Promise<ImportReport> {
+  return (await importAssetsThroughLink(app, assets, kind)).imported;
+}
+
+/** Changes a link's kind, leaving the rest of it as it is, and gives the link as the API answers it. */
+export async function changeKind(app: App, link: LinkReport, kind: SourceKind): Promise<LinkReport> {
+  const response = await app.inject({
+    method: "PUT",
+    url: `/api/links/${String(link.id)}`,
+    payload: { alias: link.alias, address: link.address, kind },
+  });
+  expect(response.statusCode).toBe(200);
+  return response.json<LinkReport>();
 }

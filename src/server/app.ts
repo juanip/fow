@@ -6,7 +6,7 @@ import { lockExploration, recomputeOutdatedZones, updateZones } from "./explorat
 import { queryFog, type Rectangle } from "./fog-query.ts";
 import { openGazetteer, type GazetteerStatus } from "./gazetteer.ts";
 import { NAME_LANGUAGES, type NameLanguage } from "./geonames/dump.ts";
-import { addToHistory, historyIsEmpty } from "./history.ts";
+import { addToHistory, followSourceKinds, historyIsEmpty } from "./history.ts";
 import { listImports, recordImport } from "./imports.ts";
 import { ImmichError, readImmichLibrary, testImmichConnection } from "./connectors/immich.ts";
 import { readJournal, recomputeJournal, recomputeOutdatedJournal } from "./journal.ts";
@@ -158,7 +158,7 @@ const editLinkSchema = {
   body: {
     type: "object",
     required: ["alias", "address"],
-    properties: { alias: linkFields.alias, address: linkFields.address, apiKey: linkFields.apiKey },
+    properties: { alias: linkFields.alias, address: linkFields.address, apiKey: linkFields.apiKey, kind: linkFields.kind },
   },
 } as const;
 
@@ -257,11 +257,16 @@ export async function buildApp(options: AppOptions): Promise<App> {
   ) => {
     const summary = await addToHistory(client, settings, sourceId, entries);
     signal?.throwIfAborted();
-    await updateZones(client, settings);
-    await recomputeJournal(client, settings);
+    await followHistory(client, settings);
     const recorded = await recordImport(client, sourceId, summary);
     signal?.throwIfAborted();
     return recorded;
+  };
+
+  /** Brings the zones and the Journal up to date with the History, as `lockAndReadSettings` gave the Settings. */
+  const followHistory = async (client: pg.ClientBase, current: Settings) => {
+    await updateZones(client, current);
+    await recomputeJournal(client, current);
   };
 
   /** Recomputes the zones and the Journal, if other Settings, or older code, derived them. */
@@ -412,8 +417,18 @@ export async function buildApp(options: AppOptions): Promise<App> {
       const changes = cleanLinkValues(request.body);
       if ("error" in changes) return reply.code(400).send(changes);
       try {
-        const edited = await editLink(pool, request.params.id, changes);
-        return await (edited ? reply.send(edited) : reply.code(404).send(NO_SUCH_LINK));
+        const link = await inTransaction(pool, async (client) => {
+          // A change of kind redraws the map and the Journal, like a change of Settings: no Import may add Points
+          // meanwhile. Editing the rest doesn't wait for one to end.
+          const current = changes.kind === undefined ? undefined : await lockAndReadSettings(client);
+          const edited = await editLink(client, request.params.id, changes);
+          if (current && edited?.kindChanged) {
+            await followSourceKinds(client, request.params.id);
+            await followHistory(client, current);
+          }
+          return edited?.link;
+        });
+        return await (link ? reply.send(link) : reply.code(404).send(NO_SUCH_LINK));
       } catch (error) {
         return aliasTakenReply(reply, error);
       }

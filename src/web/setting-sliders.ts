@@ -96,7 +96,7 @@ export function setUpSettingSliders(
     const asked = wanted;
     if (SETTING_SLIDERS.every(({ name }) => asked[name] === inForce?.[name])) return;
     saving = true;
-    tell((t) => t.settingsSaving, "busy");
+    tell((t) => t.redrawing, "busy");
     try {
       inForce = await saveSettings(asked);
       tell(undefined);

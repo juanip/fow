@@ -153,6 +153,21 @@ async function insertLayer(
   return counts;
 }
 
+/**
+ * Makes each Point of a Source, known by its id, take part in Legs if any of its Sources is continuous now, and not
+ * otherwise: what a change of that Source's kind takes. The zones and the Journal are then outdated. Run it within the
+ * exploration lock, so that no Import adds Points meanwhile.
+ */
+export async function followSourceKinds(client: pg.ClientBase, sourceId: number): Promise<void> {
+  await client.query(
+    `UPDATE point
+        SET continuous = EXISTS (SELECT FROM point_source JOIN source ON source.id = point_source.source_id
+                                  WHERE point_source.point_id = point.id AND source.kind = 'continuous')
+      WHERE id IN (SELECT point_id FROM point_source WHERE source_id = $1)`,
+    [sourceId],
+  );
+}
+
 /** A Point as kept in the History: where and when, with every Source it came from and what each one said. */
 export interface StoredPoint extends Omit<SourcePoint, "metadata"> {
   sources: { source: string; metadata: SourcePoint["metadata"] }[];

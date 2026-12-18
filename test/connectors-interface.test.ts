@@ -26,16 +26,23 @@ describe("saving the link form", () => {
     });
   });
 
-  test("edits a link's alias and address, keeping its key when none is typed, and never its kind", () => {
+  test("edits a link's alias, address and kind, keeping its key when none is typed", () => {
     expect(saveLinkRequest(typed, home)).toEqual({
       method: "PUT",
       url: "/api/links/7",
-      body: { alias: "Family photos", address: "http://192.0.2.20:2283" },
+      body: { alias: "Family photos", address: "http://192.0.2.20:2283", kind: "continuous" },
+    });
+  });
+
+  test("leaves a link's kind out when it is the one it has, so that saving doesn't wait to redraw the map", () => {
+    expect(saveLinkRequest({ ...typed, kind: "sporadic" }, home).body).toEqual({
+      alias: "Family photos",
+      address: "http://192.0.2.20:2283",
     });
   });
 
   test("replaces a link's key when one is typed", () => {
-    expect(saveLinkRequest({ ...typed, apiKey: "new-key" }, home).body).toEqual({
+    expect(saveLinkRequest({ ...typed, apiKey: "new-key", kind: "sporadic" }, home).body).toEqual({
       alias: "Family photos",
       address: "http://192.0.2.20:2283",
       apiKey: "new-key",

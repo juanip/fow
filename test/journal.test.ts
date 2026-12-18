@@ -16,7 +16,7 @@ import {
   startWithGazetteer,
 } from "./support/gazetteer-app.ts";
 import { geoNamesDirectory, type SyntheticName, type SyntheticPlace } from "./support/geonames.ts";
-import { importAssets } from "./support/immich.ts";
+import { changeKind, importAssets, importAssetsThroughLink } from "./support/immich.ts";
 import { metersAway } from "./support/spot.ts";
 import { timelineJson, type PathStep } from "./support/timeline-builder.ts";
 
@@ -301,6 +301,21 @@ describe("The Journal", () => {
     await travel(at(...AT_BELVANE, may(10)));
 
     expect(await told()).toEqual(["2024-05-10…2024-05-10: Belvane", "2024-05-03…2024-05-03: Ardencia"]);
+  });
+
+  it("follows a change of a link's kind, with no Import", async () => {
+    await startWith([ardencia, belvane, place(3, "Corvel", 30_000, 0, asTown)]);
+    const { link } = await importAssetsThroughLink(
+      app,
+      [at(...AT_ARDENCIA, may(5, 8)), at(...AT_BELVANE, may(5, 12))].map(({ lat, lon, time }) =>
+        syntheticAsset({ lat, lon, takenAt: time }),
+      ),
+    );
+    expect(await told()).toEqual(["2024-05-05…2024-05-05: Ardencia, Belvane"]);
+
+    await changeKind(app, link, "continuous");
+
+    expect(await told()).toEqual(["2024-05-05…2024-05-05: Ardencia, Belvane, Corvel"]);
   });
 
   it("follows a change of Settings, with no Import", async () => {

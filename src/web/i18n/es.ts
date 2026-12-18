@@ -115,7 +115,7 @@ export const es: Catalogue = {
       linkDetails: (link) => `${CONNECTORS[link.connector]} · ${SOURCE_KINDS[link.kind].toLowerCase()}`,
       linkImmich: "Vincular Immich",
       linkFields: { alias: "Alias", address: "Dirección", apiKey: "Clave de API", kind: "Tipo" },
-      linkKindHint: "Los puntos de una fuente continua forman tramos; los de una esporádica, como las fotos, despejan solo su radio de visión.",
+      linkKindHint: "Los puntos de una fuente continua forman tramos; los de una esporádica, como las fotos, despejan solo su radio de visión. Cambiarlo redibuja el mapa, sin volver a importar.",
       sourceKinds: SOURCE_KINDS,
       linkKeyKept: "Sin cambios",
       linkTest: "Probar conexión",
@@ -167,7 +167,7 @@ export const es: Catalogue = {
         knownNeighbourhoodDistanceMeters: "Un barrio muestra su nombre si se exploró a esta distancia de su centro.",
       },
       settingValue: settingValue(locale),
-      settingsSaving: "Redibujando el mapa…",
+      redrawing: "Redibujando el mapa…",
       settingsFailure: (status) =>
         status === null
           ? "El servidor no responde: el ajuste no se guardó."

@@ -115,7 +115,7 @@ export const en: Catalogue = {
       linkDetails: (link) => `${CONNECTORS[link.connector]} · ${SOURCE_KINDS[link.kind].toLowerCase()}`,
       linkImmich: "Link Immich",
       linkFields: { alias: "Alias", address: "Address", apiKey: "API key", kind: "Kind" },
-      linkKindHint: "The points of a continuous source form legs; those of a sporadic one, like photos, clear only their sight radius.",
+      linkKindHint: "The points of a continuous source form legs; those of a sporadic one, like photos, clear only their sight radius. Changing it redraws the map, with nothing to import again.",
       sourceKinds: SOURCE_KINDS,
       linkKeyKept: "Unchanged",
       linkTest: "Test connection",
@@ -166,7 +166,7 @@ export const en: Catalogue = {
         knownNeighbourhoodDistanceMeters: "A neighbourhood shows its name once explored within this distance of its centre.",
       },
       settingValue: settingValue(locale),
-      settingsSaving: "Redrawing the map…",
+      redrawing: "Redrawing the map…",
       settingsFailure: (status) =>
         status === null
           ? "The server doesn't answer: the setting wasn't saved."
