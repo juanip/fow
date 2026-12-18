@@ -19,7 +19,7 @@ A Source whose Points are dense enough to assume the user moved from each one to
 _Avoid_: Dense source, tracking source
 
 **Sporadic Source**:
-A Source whose Points are loose moments, like the photos of a photo library: they clear only their Sight Radius and take no part in Legs.
+A Source whose Points are loose moments, like the photos of a photo library: they take no part in Legs, but join their neighbours in the History through Inferred Legs when close enough in time and speed.
 _Avoid_: Sparse source, occasional source
 
 **Connector**:
@@ -64,13 +64,21 @@ _Avoid_: Buffer, clearing radius
 The stretch between two consecutive Points of Continuous Sources in the History, approximated by the shortest line between them on the globe (a great-circle arc) regardless of how much time passed between them. Points of Sporadic Sources in between are skipped; a Point that came from several Sources counts if any of them is continuous. It clears Fog along its whole line, not just at its ends.
 _Avoid_: Segment, route, track
 
+**Inferred Leg**:
+The stretch between two consecutive Points of the History, at least one of them from no Continuous Source, recorded at most the Inference Window apart and at most at the Inference Speed (initially 30 minutes and 30 km/h): the user most likely went from one to the other, though nothing recorded the way. Like a Leg, it is approximated by the shortest line between them and skips Imprecise Points. Unlike a Leg, a pair recorded at the same moment forms none: two photos apart in the same instant are a position gone astray, not a move. A pair farther apart in time or faster than that forms nothing either, not even a Transit Zone.
+_Avoid_: Sporadic Leg, guessed path, bridge
+
 **Exploration Speed**:
 The speed threshold (initially 300 km/h) above which a Leg is considered passed through without paying attention, as on a flight. A Leg between Points recorded at the same moment has no speed, so it is never above it.
 _Avoid_: Max speed, flight threshold
 
 **Transit Zone**:
-What is cleared by Legs faster than the Exploration Speed (typically flights): it shows half-cleared (Fog at 50%). An area that is both explored and transited counts as explored.
+What is cleared by Legs faster than the Exploration Speed (typically flights): it shows faintly cleared (Fog at 70%). An area that is both explored and transited counts as explored; one both inferred and transited, as inferred.
 _Avoid_: Semi-explored zone, seen zone
+
+**Inferred Zone**:
+What the Sight Radius of Inferred Legs clears beyond the Explored Zone: it shows half-cleared (Fog at 50%), less certain than explored and more than transited. Like the Transit Zone, it makes no place known.
+_Avoid_: Presumed zone, guessed zone, probable zone
 
 **Explored Zone**:
 The union of the Sight Radii of the user's Points and Legs that are neither imprecise nor faster than the Exploration Speed. It counts even if the user only passed through without stopping.
@@ -85,8 +93,12 @@ A named place of the Gazetteer (a city, a town, a neighbourhood…) with some Ex
 _Avoid_: Discovered place, visited city, unlocked place
 
 **Minimum Visible Size**:
-The on-screen size (initially 8 px) below which an Explored Zone or a Transit Zone stops shrinking as the map zooms out, so a brief visit stays noticeable at country or continent scale. No administrative regions are used: setting foot in a province doesn't clear all of it.
+The on-screen size (initially 12 px) below which an Explored Zone, an Inferred Zone or a Transit Zone stops shrinking as the map zooms out, so a brief visit stays noticeable at country or continent scale. No administrative regions are used: setting foot in a province doesn't clear all of it.
 _Avoid_: Generalization, level of detail
+
+**Merge Distance**:
+The on-screen distance (initially 12 px) below which zones of the same kind (explored, inferred or transit) show merged into one, the gap between them filled without growing their outer edge: far from the map, a trip's scattered spots read as one region; up close, only zones that almost touch merge.
+_Avoid_: Generalization, clustering, smoothing
 
 ### Journal
 
@@ -101,7 +113,7 @@ _Avoid_: Stay, visit, trip
 ### Settings
 
 **Settings**:
-The values the user can tune about how the History turns into the map: Sight Radius, Exploration Speed, the accuracy threshold of an Imprecise Point, Minimum Visible Size and the distances that make each kind of place a Known Place. Changing them never needs a new Import.
+The values the user can tune about how the History turns into the map: Sight Radius, Exploration Speed, Inference Window and Inference Speed, Merge Distance, the accuracy threshold of an Imprecise Point, Minimum Visible Size and the distances that make each kind of place a Known Place. Changing them never needs a new Import.
 _Avoid_: Options, preferences, config
 
 ### Display
