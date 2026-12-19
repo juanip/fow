@@ -97,7 +97,7 @@ The on-screen size (initially 12 px) below which an Explored Zone, an Inferred Z
 _Avoid_: Generalization, level of detail
 
 **Merge Distance**:
-The on-screen distance (initially 12 px) below which zones of the same kind (explored, inferred or transit) show merged into one, the gap between them filled without growing their outer edge: far from the map, a trip's scattered spots read as one region; up close, only zones that almost touch merge.
+The on-screen distance (initially 12 px) below which zones of the same kind (explored, inferred or transit) show merged into one, the gap between them filled without growing their outer edge: far from the map, a trip's scattered spots read as one region; up close, only zones that almost touch merge. The full Merge Distance is bridged where the zones' edges run alongside each other; small round spots, whose edges curve away from each other, merge only across a narrower gap (about three quarters of it between two spots of the Minimum Visible Size).
 _Avoid_: Generalization, clustering, smoothing
 
 ### Journal
