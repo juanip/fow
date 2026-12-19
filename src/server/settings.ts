@@ -13,6 +13,8 @@ export interface Settings {
   accuracyThresholdMeters: number;
   /** The Minimum Visible Size, in pixels. Only the Fog Query uses it: changing it recomputes nothing. */
   minimumVisibleSizePx: number;
+  /** The Merge Distance, in pixels. Only the Fog Query uses it: changing it recomputes nothing. */
+  mergeDistancePx: number;
   /**
    * Within how many meters of a city's position some Explored Zone makes it a Known Place; and likewise for the other
    * kinds of place. Only the Known Places and the Journal use them: changing them recomputes the Journal, not the zones.
@@ -28,6 +30,7 @@ export const DEFAULT_SETTINGS: Settings = {
   explorationSpeedKmh: 300,
   accuracyThresholdMeters: 200,
   minimumVisibleSizePx: 12,
+  mergeDistancePx: 12,
   knownCityDistanceMeters: 2_000,
   knownTownDistanceMeters: 1_000,
   knownVillageDistanceMeters: 500,
@@ -40,6 +43,7 @@ export const SETTING_NAMES = [
   "explorationSpeedKmh",
   "accuracyThresholdMeters",
   "minimumVisibleSizePx",
+  "mergeDistancePx",
   "knownCityDistanceMeters",
   "knownTownDistanceMeters",
   "knownVillageDistanceMeters",
@@ -52,6 +56,7 @@ const ENV_VARIABLES: Record<keyof Settings, string> = {
   explorationSpeedKmh: "FOW_EXPLORATION_SPEED_KMH",
   accuracyThresholdMeters: "FOW_ACCURACY_THRESHOLD_METERS",
   minimumVisibleSizePx: "FOW_MINIMUM_VISIBLE_SIZE_PX",
+  mergeDistancePx: "FOW_MERGE_DISTANCE_PX",
   knownCityDistanceMeters: "FOW_KNOWN_CITY_DISTANCE_METERS",
   knownTownDistanceMeters: "FOW_KNOWN_TOWN_DISTANCE_METERS",
   knownVillageDistanceMeters: "FOW_KNOWN_VILLAGE_DISTANCE_METERS",
@@ -95,6 +100,7 @@ const COLUMNS: Record<keyof Settings, string> = {
   explorationSpeedKmh: "exploration_speed_kmh",
   accuracyThresholdMeters: "accuracy_threshold_m",
   minimumVisibleSizePx: "minimum_visible_size_px",
+  mergeDistancePx: "merge_distance_px",
   knownCityDistanceMeters: "known_city_distance_m",
   knownTownDistanceMeters: "known_town_distance_m",
   knownVillageDistanceMeters: "known_village_distance_m",

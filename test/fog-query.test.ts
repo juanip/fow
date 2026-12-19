@@ -3,9 +3,10 @@ import pg from "pg";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { buildApp, type App } from "../src/server/app.ts";
 import type { FogQueryResult } from "../src/server/fog-query.ts";
-import { importTimeline, isExplored, queryFog } from "./support/api.ts";
+import { importTimeline, isExplored, queryFog, zonesAt } from "./support/api.ts";
 import { freshDatabase } from "./support/fresh-database.ts";
 import { metersAway, metersFromSpot, spot } from "./support/spot.ts";
+import { storeCircles } from "./support/zones.ts";
 import { timelineJson } from "./support/timeline-builder.ts";
 
 let databaseUrl: string;
@@ -177,20 +178,7 @@ describe("Minimum Visible Size", () => {
   });
 
   it("merges Explored Zones that grow into each other", async () => {
-    // Stored directly: a Leg joins every two consecutive Points, so an Import never leaves two zones this close apart.
-    const [lat, lon] = metersAway(0, 3_000);
-    const client = new pg.Client({ connectionString: databaseUrl });
-    await client.connect();
-    try {
-      await client.query(
-        `INSERT INTO zone
-         SELECT 'explored', ST_Multi(ST_Buffer(ST_MakePoint(center.lon, center.lat)::geography, 100)::geometry)
-           FROM (VALUES ($1::float8, $2::float8), ($3, $4)) AS center (lon, lat)`,
-        [spot.lon, spot.lat, lon, lat],
-      );
-    } finally {
-      await client.end();
-    }
+    await storeCircles(databaseUrl, "explored", [[spot.lat, spot.lon], metersAway(0, 3_000)]);
 
     expect(exploredPolygons(await queryFog(app, around(spot, 1), 18))).toHaveLength(2);
     expect(exploredPolygons(await queryFog(app, around(spot, 1), 6))).toHaveLength(1);
@@ -216,5 +204,73 @@ describe("Simplification", () => {
       const midpoint = [((start[0] ?? 0) + (end[0] ?? 0)) / 2, ((start[1] ?? 0) + (end[1] ?? 0)) / 2];
       expect(metersFromSpot(midpoint)).toBeGreaterThan(100 - groundMetersPerPixel(zoom) / 2);
     }
+  });
+});
+
+describe("Merge Distance", () => {
+  // At this zoom a Sight Radius circle grows to a spot of the Minimum Visible Size: 12 px across, plus a little.
+  const zoom = 9;
+  const pixels = (count: number) => count * groundMetersPerPixel(zoom);
+  /** The radius a spot grows to, in pixels: half the Minimum Visible Size, and the allowance for simplifying. */
+  const spotRadius = 6.45;
+  /** The centers of two spots east and west of the spot, with a gap of this many pixels between their edges. */
+  const twoSpots = (gap: number): [lat: number, lon: number][] => [
+    metersAway(0, -pixels(spotRadius + gap / 2)),
+    metersAway(0, pixels(spotRadius + gap / 2)),
+  ];
+
+  it("shows two Explored Zones closer on screen than it as one", async () => {
+    await storeCircles(databaseUrl, "explored", twoSpots(4));
+
+    expect(exploredPolygons(await queryFog(app, around(spot, 1), zoom))).toHaveLength(1);
+    expect(await zonesAt(app, spot.lat, spot.lon, zoom)).toEqual(["explored"]);
+  });
+
+  it("leaves two Explored Zones farther apart on screen than it as two", async () => {
+    await storeCircles(databaseUrl, "explored", twoSpots(16));
+
+    expect(exploredPolygons(await queryFog(app, around(spot, 1), zoom))).toHaveLength(2);
+    expect(await zonesAt(app, spot.lat, spot.lon, zoom)).toEqual([]);
+  });
+
+  it("fills only the gap, not growing the zones' outer edge", async () => {
+    await storeCircles(databaseUrl, "explored", twoSpots(4));
+    const outerEdge = spotRadius * 2 + 2;
+
+    expect(await zonesAt(app, ...metersAway(0, pixels(outerEdge + 2)), zoom), "beyond the east edge").toEqual([]);
+    expect(await zonesAt(app, ...metersAway(0, -pixels(outerEdge + 2)), zoom), "beyond the west edge").toEqual([]);
+    expect(await zonesAt(app, ...metersAway(pixels(spotRadius + 2), 0), zoom), "beside the gap").toEqual([]);
+  });
+
+  it("merges only zones of the same kind", async () => {
+    const [west, east] = twoSpots(4);
+    if (!west || !east) throw new Error("two spots");
+    await storeCircles(databaseUrl, "explored", [west]);
+    await storeCircles(databaseUrl, "transit", [east]);
+
+    expect(await zonesAt(app, spot.lat, spot.lon, zoom)).toEqual([]);
+    expect(await zonesAt(app, ...west, zoom)).toEqual(["explored"]);
+    expect(await zonesAt(app, ...east, zoom)).toEqual(["transit"]);
+  });
+
+  it("merges Transit Zones among themselves", async () => {
+    await storeCircles(databaseUrl, "transit", twoSpots(4));
+
+    expect(await zonesAt(app, spot.lat, spot.lon, zoom)).toEqual(["transit"]);
+  });
+
+  it("merges a zone just outside the rectangle with one inside it", async () => {
+    await storeCircles(databaseUrl, "explored", twoSpots(4));
+
+    // 1 px into the gap from the west spot's edge: the east spot lies farther from it than a zone can grow.
+    expect(await zonesAt(app, ...metersAway(0, -pixels(1)), zoom)).toEqual(["explored"]);
+  });
+
+  it("doesn't merge zones a few tens of meters apart at street level", async () => {
+    // A 30 m gap between the circles.
+    await storeCircles(databaseUrl, "explored", [metersAway(0, -115), metersAway(0, 115)]);
+
+    expect(await zonesAt(app, spot.lat, spot.lon, 18)).toEqual([]);
+    expect(await zonesAt(app, ...metersAway(0, -115), 18)).toEqual(["explored"]);
   });
 });

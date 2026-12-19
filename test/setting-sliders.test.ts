@@ -44,6 +44,7 @@ describe("a Setting's value", () => {
     expect(spanish.settingValue("explorationSpeedKmh", 250.5)).toBe("250,5\u00a0km/h");
     expect(english.settingValue("accuracyThresholdMeters", 200)).toBe("200\u00a0m");
     expect(english.settingValue("minimumVisibleSizePx", 8)).toBe("8\u00a0px");
+    expect(spanish.settingValue("mergeDistancePx", 12)).toBe("12\u00a0px");
   });
 
   test("is named in each language", () => {

@@ -51,7 +51,9 @@ const GROWTH_SHORTFALL_PX = 0.05;
  * part of what they cover lies in a Sight Radius circle (around a Point, or along a Leg), so widening them by the
  * pixels that such a circle lacks to measure the Minimum Visible Size on screen leaves every part inside a spot at
  * least that wide, and adds nothing beyond what lies near it. Zones of a kind that grow into each other come back
- * merged. The geometry is simplified for the zoom.
+ * merged. Then zones of a kind closer on screen than the Merge Distance show merged too: each kind is grown by half
+ * of it and shrunk back by as much, which fills the gaps narrower than it and leaves the outer edges where they were.
+ * The geometry is simplified for the zoom.
  */
 export async function queryFog(
   pool: pg.Pool,
@@ -93,23 +95,24 @@ export async function queryFog(
   // Simplifying can cut up to its tolerance into a zone, so the growth makes up for it too, and for what the overview
   // may have cut into it: the simplification tolerance is what is left of the allowance. The cells of the overview
   // overlap, like the zones they come from, so simplifying each on its own leaves no cracks between them.
-  // The rectangle is widened by the most a zone can grow, so that zones just outside it grow into it too.
+  // The rectangle is widened by the most a zone can grow, and by the Merge Distance, so that zones just outside it
+  // grow into it too, and merge with those inside it.
   // Clipping the zone and the rectangle in the same projection keeps their shared edges exactly equal, and where
   // the rectangle only touches a zone, the intersection is a line or a point: only polygons are kept.
   const { rows } = await pool.query<{ kind: ZoneKind | "outline"; geometry: Polygon | MultiPolygon }>(
     `WITH setting AS (
        SELECT $5::float8 AS max_growth, $6::float8 AS max_latitude,
               $7::float8 AS sight_radius, $8::float8 AS tolerance, $9::smallint AS level,
-              $10::float8 AS overview_stray, $11::float8 AS earth_radius
+              $10::float8 AS overview_stray, $11::float8 AS earth_radius, $12::float8 AS merge_distance
      ), shown AS (
        SELECT ST_Transform(ST_MakeEnvelope($1, $2, $3, $4, 4326), 3857) AS envelope
      ), map_edges AS (
        SELECT ST_MakeEnvelope(-180, -setting.max_latitude, 180, setting.max_latitude, 4326) AS box FROM setting
      ), nearby AS (
-       SELECT ST_Intersection(ST_Transform(ST_Expand(shown.envelope, setting.max_growth), 4326), map_edges.box) AS box,
-              ST_Intersection(ST_Expand(shown.envelope, setting.max_growth), ST_Transform(map_edges.box, 3857))
-                AS mercator_box
-         FROM shown, setting, map_edges
+       SELECT ST_Intersection(ST_Transform(widened.envelope, 4326), map_edges.box) AS box,
+              ST_Intersection(widened.envelope, ST_Transform(map_edges.box, 3857)) AS mercator_box
+         FROM shown, setting, map_edges,
+              ST_Expand(shown.envelope, setting.max_growth + setting.merge_distance) AS widened (envelope)
      ), part AS (
        ${parts}
      ), placed AS (
@@ -126,10 +129,14 @@ export async function queryFog(
          FROM placed, setting
      ), grown AS (
        SELECT kind, CASE WHEN meters > 0 THEN ST_Buffer(geom, meters) ELSE geom END AS geom FROM growth
-     ), merged AS (
+     ), united AS (
        SELECT COALESCE(ST_Union(geom) FILTER (WHERE kind = 'explored'), 'SRID=3857;POLYGON EMPTY') AS explored,
               COALESCE(ST_Union(geom) FILTER (WHERE kind = 'transit'), 'SRID=3857;POLYGON EMPTY') AS transit
          FROM grown
+     ), merged AS (
+       SELECT ST_Buffer(ST_Buffer(explored, setting.merge_distance / 2), -setting.merge_distance / 2) AS explored,
+              ST_Buffer(ST_Buffer(transit, setting.merge_distance / 2), -setting.merge_distance / 2) AS transit
+         FROM united, setting
      ), simplified AS (
        SELECT ST_SimplifyPreserveTopology(explored, setting.tolerance) AS explored,
               ST_SimplifyPreserveTopology(transit, setting.tolerance) AS transit
@@ -163,6 +170,7 @@ export async function queryFog(
       level,
       overviewStray,
       EARTH_RADIUS_METERS,
+      settings.mergeDistancePx * metersPerPixel,
     ],
   );
   const features: ZoneFeature[] = [];

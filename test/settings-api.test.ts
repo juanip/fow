@@ -5,6 +5,7 @@ import { importTimeline, zonesAt } from "./support/api.ts";
 import { freshDatabase } from "./support/fresh-database.ts";
 import { metersAway, spot } from "./support/spot.ts";
 import { positionSignal, timeline, timelineJson } from "./support/timeline-builder.ts";
+import { storeCircles } from "./support/zones.ts";
 
 let databaseUrl: string;
 let app: App;
@@ -45,6 +46,7 @@ const chosen: Settings = {
   explorationSpeedKmh: 450.5,
   accuracyThresholdMeters: 75,
   minimumVisibleSizePx: 16,
+  mergeDistancePx: 20,
   knownCityDistanceMeters: 3_500,
   knownTownDistanceMeters: 1_200,
   knownVillageDistanceMeters: 650.5,
@@ -83,6 +85,7 @@ describe("the Settings API", () => {
     ["a negative Exploration Speed", { ...chosen, explorationSpeedKmh: -300 }],
     ["an accuracy threshold that is not a number", { ...chosen, accuracyThresholdMeters: "a lot" }],
     ["a missing Minimum Visible Size", { ...chosen, minimumVisibleSizePx: undefined }],
+    ["a Merge Distance of zero", { ...chosen, mergeDistancePx: 0 }],
     ["a null Sight Radius", { ...chosen, sightRadiusMeters: null }],
     ["a city's distance of zero", { ...chosen, knownCityDistanceMeters: 0 }],
     ["a missing neighbourhood's distance", { ...chosen, knownNeighbourhoodDistanceMeters: undefined }],
@@ -161,6 +164,17 @@ describe("a change of Settings", () => {
 
     await changeSettings({ minimumVisibleSizePx: 24 });
     expect(await zonesAt(app, ...afar, zoom)).toEqual(["explored"]);
+  });
+
+  it("a larger Merge Distance merges zones farther apart on screen", async () => {
+    const zoom = 9;
+    // At the spot's latitude, a pixel covers about 126 m of ground at this zoom: two Sight Radius circles, each grown
+    // to a spot about 13 px across, with some 16 px between their edges.
+    await storeCircles(databaseUrl, "explored", [metersAway(0, -1_800), metersAway(0, 1_800)]);
+    expect(await zonesAt(app, spot.lat, spot.lon, zoom)).toEqual([]);
+
+    await changeSettings({ mergeDistancePx: 32 });
+    expect(await zonesAt(app, spot.lat, spot.lon, zoom)).toEqual(["explored"]);
   });
 
   it("is what the next Import works with", async () => {

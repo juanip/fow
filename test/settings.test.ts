@@ -99,6 +99,7 @@ describe("Settings", () => {
   it.each([
     ["the same Settings", {}],
     ["another Minimum Visible Size, which only the Fog Query uses", { minimumVisibleSizePx: 24 }],
+    ["another Merge Distance, which only the Fog Query uses", { mergeDistancePx: 24 }],
   ])("starting again with %s recomputes nothing", async (_case, settings) => {
     await importTimeline(app, timelineJson([spot]));
     // Emptied behind the app's back: a recomputation would bring the Explored Zone back.

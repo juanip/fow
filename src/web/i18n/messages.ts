@@ -195,6 +195,7 @@ const SETTING_UNITS: Record<SettingName, string> = {
   explorationSpeedKmh: "km/h",
   accuracyThresholdMeters: "m",
   minimumVisibleSizePx: "px",
+  mergeDistancePx: "px",
   knownCityDistanceMeters: "m",
   knownTownDistanceMeters: "m",
   knownVillageDistanceMeters: "m",
