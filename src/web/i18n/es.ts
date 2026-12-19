@@ -164,7 +164,7 @@ export const es: Catalogue = {
       },
       settingHints: {
         sightRadiusMeters: "Cuánto se despeja alrededor de cada punto y a lo largo de cada tramo.",
-        explorationSpeedKmh: "Un tramo más rápido, como un vuelo, queda a medio despejar.",
+        explorationSpeedKmh: "Un tramo más rápido, como un vuelo, queda apenas despejado.",
         accuracyThresholdMeters: "Un punto con una precisión peor no despeja la niebla.",
         minimumVisibleSizePx: "Lo más chica que se ve una zona despejada al alejar el mapa.",
         knownCityDistanceMeters: "Una ciudad muestra su nombre si se exploró a esta distancia de su centro.",

@@ -163,7 +163,7 @@ export const en: Catalogue = {
       },
       settingHints: {
         sightRadiusMeters: "How much clears around each point and along each leg.",
-        explorationSpeedKmh: "A faster leg, like a flight, shows half-cleared.",
+        explorationSpeedKmh: "A faster leg, like a flight, shows faintly cleared.",
         accuracyThresholdMeters: "A point with worse accuracy clears no fog.",
         minimumVisibleSizePx: "The smallest a cleared zone shows as the map zooms out.",
         knownCityDistanceMeters: "A city shows its name once explored within this distance of its centre.",

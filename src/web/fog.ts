@@ -25,7 +25,7 @@ function polygonsOfZone(zones: FogQueryResult, kind: ZoneKind): Position[][][] {
     .flatMap((feature) => polygonsOf(feature.geometry));
 }
 
-/** The Transit Zone, which the map shows half-cleared. */
+/** The Transit Zone, which the map shows faintly cleared (Fog at about 70%). */
 export function transitFogFrom(zones: FogQueryResult): Feature<MultiPolygon> {
   return zoneFrom(zones, "transit");
 }

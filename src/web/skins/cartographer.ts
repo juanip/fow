@@ -35,15 +35,20 @@ function parchment(): ImageData {
 }
 
 const HATCH_SIZE = 12;
+/** How many pixels apart the hatch's strokes are: it divides the tile, so the strokes run on across tiles. */
+const HATCH_SPACING = 6;
 
-/** Diagonal ink strokes on a thin wash of paper, through which the base map still shows. */
+/**
+ * Close diagonal ink strokes on a wash of paper, reading as Fog at about 70%: a third of it is ink at about three
+ * quarters opacity, the rest paper at about three fifths, so most of the base map is veiled while the land still shows.
+ */
 function hatch(): ImageData {
   const image = new ImageData(HATCH_SIZE, HATCH_SIZE);
-  const stroke = [...rgb("#6e502d"), 150];
-  const paper = [...rgb(PARCHMENT_LIGHT), 70];
+  const stroke = [...rgb("#6e502d"), 190];
+  const paper = [...rgb(PARCHMENT_LIGHT), 160];
   for (let y = 0; y < HATCH_SIZE; y++) {
     for (let x = 0; x < HATCH_SIZE; x++) {
-      image.data.set((x + y) % HATCH_SIZE <= 1 ? stroke : paper, (y * HATCH_SIZE + x) * 4);
+      image.data.set((x + y) % HATCH_SPACING <= 1 ? stroke : paper, (y * HATCH_SIZE + x) * 4);
     }
   }
   return image;
