@@ -5,13 +5,13 @@ import { readHistory } from "../src/server/history.ts";
 import { listImports } from "../src/server/imports.ts";
 import { migrate } from "../src/server/migrate.ts";
 import { listSources } from "../src/server/sources.ts";
-import { freshDatabase } from "./support/fresh-database.ts";
+import { emptyDatabase } from "./support/fresh-database.ts";
 import { spot } from "./support/spot.ts";
 
 let pool: pg.Pool;
 
 beforeEach(async () => {
-  pool = new pg.Pool({ connectionString: await freshDatabase() });
+  pool = new pg.Pool({ connectionString: await emptyDatabase() });
 });
 
 afterEach(async () => {
