@@ -154,6 +154,8 @@ export const en: Catalogue = {
       settingNames: {
         sightRadiusMeters: "Sight radius",
         explorationSpeedKmh: "Exploration speed",
+        inferenceWindowMinutes: "Inference window",
+        inferenceSpeedKmh: "Inference speed",
         accuracyThresholdMeters: "Accuracy threshold",
         minimumVisibleSizePx: "Minimum visible size",
         mergeDistancePx: "Merge distance",
@@ -165,6 +167,8 @@ export const en: Catalogue = {
       settingHints: {
         sightRadiusMeters: "How much clears around each point and along each leg.",
         explorationSpeedKmh: "A faster leg, like a flight, shows faintly cleared.",
+        inferenceWindowMinutes: "Photos taken at most this far apart in time are joined by the likely path between them.",
+        inferenceSpeedKmh: "Photos that would need a faster trip than this, like a taxi ride, stay unjoined.",
         accuracyThresholdMeters: "A point with worse accuracy clears no fog.",
         minimumVisibleSizePx: "The smallest a cleared zone shows as the map zooms out.",
         mergeDistancePx: "Cleared zones closer than this on screen show as one.",

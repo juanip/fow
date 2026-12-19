@@ -9,6 +9,10 @@ export interface Settings {
   sightRadiusMeters: number;
   /** The Exploration Speed, in km/h. */
   explorationSpeedKmh: number;
+  /** The Inference Window, in minutes. */
+  inferenceWindowMinutes: number;
+  /** The Inference Speed, in km/h. */
+  inferenceSpeedKmh: number;
   /** A Point whose accuracy is worse than this many meters is an Imprecise Point. */
   accuracyThresholdMeters: number;
   /** The Minimum Visible Size, in pixels. Only the Fog Query uses it: changing it recomputes nothing. */
@@ -28,6 +32,8 @@ export interface Settings {
 export const DEFAULT_SETTINGS: Settings = {
   sightRadiusMeters: 100,
   explorationSpeedKmh: 300,
+  inferenceWindowMinutes: 30,
+  inferenceSpeedKmh: 30,
   accuracyThresholdMeters: 200,
   minimumVisibleSizePx: 12,
   mergeDistancePx: 12,
@@ -41,6 +47,8 @@ export const DEFAULT_SETTINGS: Settings = {
 export const SETTING_NAMES = [
   "sightRadiusMeters",
   "explorationSpeedKmh",
+  "inferenceWindowMinutes",
+  "inferenceSpeedKmh",
   "accuracyThresholdMeters",
   "minimumVisibleSizePx",
   "mergeDistancePx",
@@ -54,6 +62,8 @@ export const SETTING_NAMES = [
 const ENV_VARIABLES: Record<keyof Settings, string> = {
   sightRadiusMeters: "FOW_SIGHT_RADIUS_METERS",
   explorationSpeedKmh: "FOW_EXPLORATION_SPEED_KMH",
+  inferenceWindowMinutes: "FOW_INFERENCE_WINDOW_MINUTES",
+  inferenceSpeedKmh: "FOW_INFERENCE_SPEED_KMH",
   accuracyThresholdMeters: "FOW_ACCURACY_THRESHOLD_METERS",
   minimumVisibleSizePx: "FOW_MINIMUM_VISIBLE_SIZE_PX",
   mergeDistancePx: "FOW_MERGE_DISTANCE_PX",
@@ -98,6 +108,8 @@ export function pickSettings(source: Settings): Settings {
 const COLUMNS: Record<keyof Settings, string> = {
   sightRadiusMeters: "sight_radius_m",
   explorationSpeedKmh: "exploration_speed_kmh",
+  inferenceWindowMinutes: "inference_window_min",
+  inferenceSpeedKmh: "inference_speed_kmh",
   accuracyThresholdMeters: "accuracy_threshold_m",
   minimumVisibleSizePx: "minimum_visible_size_px",
   mergeDistancePx: "merge_distance_px",

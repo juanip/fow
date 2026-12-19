@@ -155,6 +155,8 @@ export const es: Catalogue = {
       settingNames: {
         sightRadiusMeters: "Radio de visión",
         explorationSpeedKmh: "Velocidad de exploración",
+        inferenceWindowMinutes: "Ventana de inferencia",
+        inferenceSpeedKmh: "Velocidad de inferencia",
         accuracyThresholdMeters: "Umbral de precisión",
         minimumVisibleSizePx: "Tamaño mínimo visible",
         mergeDistancePx: "Distancia de fusión",
@@ -166,6 +168,8 @@ export const es: Catalogue = {
       settingHints: {
         sightRadiusMeters: "Cuánto se despeja alrededor de cada punto y a lo largo de cada tramo.",
         explorationSpeedKmh: "Un tramo más rápido, como un vuelo, queda apenas despejado.",
+        inferenceWindowMinutes: "Las fotos sacadas con hasta este tiempo de diferencia se unen por el camino probable entre ellas.",
+        inferenceSpeedKmh: "Las fotos que pedirían un viaje más rápido que esto, como uno en taxi, quedan sin unir.",
         accuracyThresholdMeters: "Un punto con una precisión peor no despeja la niebla.",
         minimumVisibleSizePx: "Lo más chica que se ve una zona despejada al alejar el mapa.",
         mergeDistancePx: "Las zonas despejadas más cerca que esto en pantalla se ven como una sola.",

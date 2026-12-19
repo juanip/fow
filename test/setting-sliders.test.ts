@@ -45,10 +45,14 @@ describe("a Setting's value", () => {
     expect(english.settingValue("accuracyThresholdMeters", 200)).toBe("200\u00a0m");
     expect(english.settingValue("minimumVisibleSizePx", 8)).toBe("8\u00a0px");
     expect(spanish.settingValue("mergeDistancePx", 12)).toBe("12\u00a0px");
+    expect(spanish.settingValue("inferenceWindowMinutes", 30)).toBe("30\u00a0min");
+    expect(english.settingValue("inferenceSpeedKmh", 12.5)).toBe("12.5\u00a0km/h");
   });
 
   test("is named in each language", () => {
     expect(spanish.settingNames.sightRadiusMeters).toBe("Radio de visión");
     expect(english.settingNames.sightRadiusMeters).toBe("Sight radius");
+    expect(spanish.settingNames.inferenceWindowMinutes).toBe("Ventana de inferencia");
+    expect(english.settingNames.inferenceSpeedKmh).toBe("Inference speed");
   });
 });

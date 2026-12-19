@@ -4,6 +4,7 @@ import { buildApp, type App } from "../src/server/app.ts";
 import { DEFAULT_SETTINGS, type Settings } from "../src/server/settings.ts";
 import { importTimeline, zonesAt } from "./support/api.ts";
 import { freshDatabase } from "./support/fresh-database.ts";
+import { importAssets, photoAt } from "./support/immich.ts";
 import { metersAway, spot } from "./support/spot.ts";
 import { positionSignal, timeline, timelineJson } from "./support/timeline-builder.ts";
 
@@ -23,6 +24,20 @@ afterEach(async () => {
 async function restartWith(settings: Partial<Settings>): Promise<void> {
   await app.close();
   app = await buildApp({ databaseUrl, settings: { ...DEFAULT_SETTINGS, ...settings } });
+}
+
+/** The time this many minutes after 10:00 on the day of the tests. */
+const minutes = (after: number) => new Date(Date.parse("2024-05-01T10:00:00.000-03:00") + after * 60_000).toISOString();
+
+/** Empties the stored zones behind the app's back: only a recomputation brings them back. */
+async function emptyZones(): Promise<void> {
+  const client = new pg.Client({ connectionString: databaseUrl });
+  await client.connect();
+  try {
+    await client.query("DELETE FROM zone");
+  } finally {
+    await client.end();
+  }
 }
 
 const positionWithAccuracy = (accuracyMeters: number) =>
@@ -97,19 +112,43 @@ describe("Settings", () => {
   });
 
   it.each([
+    // Two photos 600 m east of each other.
+    ["a shorter Inference Window leaves two photos 20 minutes apart unjoined", 20, ["inferred"], 15, []],
+    ["a longer Inference Window joins two photos 45 minutes apart", 45, [], 60, ["inferred"]],
+  ])("%s", async (_case, apart, zonesBefore, inferenceWindowMinutes, zonesAfter) => {
+    await importAssets(app, [photoAt(0, 0, minutes(0)), photoAt(0, 600, minutes(apart))]);
+    expect(await zonesAt(app, ...metersAway(0, 300))).toEqual(zonesBefore);
+
+    await restartWith({ inferenceWindowMinutes });
+    expect(await zonesAt(app, ...metersAway(0, 300))).toEqual(zonesAfter);
+  });
+
+  it("a lower Inference Speed leaves two photos that were joined at 25 km/h unjoined", async () => {
+    // 2.5 km east in 6 minutes.
+    await importAssets(app, [photoAt(0, 0, minutes(0)), photoAt(0, 2_500, minutes(6))]);
+    expect(await zonesAt(app, ...metersAway(0, 1_250))).toEqual(["inferred"]);
+
+    await restartWith({ inferenceSpeedKmh: 20 });
+    expect(await zonesAt(app, ...metersAway(0, 1_250))).toEqual([]);
+  });
+
+  it("starting again with the same Inference Window and Speed as the last start recomputes nothing", async () => {
+    await importAssets(app, [photoAt(0, 0, minutes(0)), photoAt(0, 600, minutes(10))]);
+    await restartWith({ inferenceWindowMinutes: 45, inferenceSpeedKmh: 20 });
+    await emptyZones();
+
+    await restartWith({ inferenceWindowMinutes: 45, inferenceSpeedKmh: 20 });
+
+    expect(await zonesAt(app, ...metersAway(0, 300))).toEqual([]);
+  });
+
+  it.each([
     ["the same Settings", {}],
     ["another Minimum Visible Size, which only the Fog Query uses", { minimumVisibleSizePx: 24 }],
     ["another Merge Distance, which only the Fog Query uses", { mergeDistancePx: 24 }],
   ])("starting again with %s recomputes nothing", async (_case, settings) => {
     await importTimeline(app, timelineJson([spot]));
-    // Emptied behind the app's back: a recomputation would bring the Explored Zone back.
-    const client = new pg.Client({ connectionString: databaseUrl });
-    await client.connect();
-    try {
-      await client.query("DELETE FROM zone");
-    } finally {
-      await client.end();
-    }
+    await emptyZones();
 
     await restartWith(settings);
 

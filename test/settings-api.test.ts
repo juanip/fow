@@ -3,6 +3,7 @@ import { buildApp, type App } from "../src/server/app.ts";
 import { DEFAULT_SETTINGS, type Settings } from "../src/server/settings.ts";
 import { importTimeline, zonesAt } from "./support/api.ts";
 import { freshDatabase } from "./support/fresh-database.ts";
+import { importAssets, photoAt } from "./support/immich.ts";
 import { metersAway, spot } from "./support/spot.ts";
 import { positionSignal, timeline, timelineJson } from "./support/timeline-builder.ts";
 import { storeCircles } from "./support/zones.ts";
@@ -44,6 +45,8 @@ async function changeSettings(changes: Partial<Settings>): Promise<Settings> {
 const chosen: Settings = {
   sightRadiusMeters: 250,
   explorationSpeedKmh: 450.5,
+  inferenceWindowMinutes: 45,
+  inferenceSpeedKmh: 12.5,
   accuracyThresholdMeters: 75,
   minimumVisibleSizePx: 16,
   mergeDistancePx: 20,
@@ -83,6 +86,8 @@ describe("the Settings API", () => {
   it.each([
     ["a Sight Radius of zero", { ...chosen, sightRadiusMeters: 0 }],
     ["a negative Exploration Speed", { ...chosen, explorationSpeedKmh: -300 }],
+    ["an Inference Window of zero", { ...chosen, inferenceWindowMinutes: 0 }],
+    ["a missing Inference Speed", { ...chosen, inferenceSpeedKmh: undefined }],
     ["an accuracy threshold that is not a number", { ...chosen, accuracyThresholdMeters: "a lot" }],
     ["a missing Minimum Visible Size", { ...chosen, minimumVisibleSizePx: undefined }],
     ["a Merge Distance of zero", { ...chosen, mergeDistancePx: 0 }],
@@ -153,6 +158,21 @@ describe("a change of Settings", () => {
 
     await changeSettings({ explorationSpeedKmh: 400 });
     expect(await zonesAt(app, ...metersAway(15_000, 0))).toEqual(["explored"]);
+  });
+
+  it("a shorter Inference Window or a lower Inference Speed unjoins photos already imported, with no Import", async () => {
+    // 2.5 km east in 20 minutes: 7.5 km/h.
+    await importAssets(app, [photoAt(0, 0, "2024-05-01T10:00:00.000Z"), photoAt(0, 2_500, "2024-05-01T10:20:00.000Z")]);
+    expect(await zonesAt(app, ...metersAway(0, 1_250))).toEqual(["inferred"]);
+
+    await changeSettings({ inferenceWindowMinutes: 15 });
+    expect(await zonesAt(app, ...metersAway(0, 1_250)), "with a shorter Inference Window").toEqual([]);
+
+    await changeSettings({ inferenceWindowMinutes: 30, inferenceSpeedKmh: 5 });
+    expect(await zonesAt(app, ...metersAway(0, 1_250)), "with a lower Inference Speed").toEqual([]);
+
+    await changeSettings({ inferenceSpeedKmh: 10 });
+    expect(await zonesAt(app, ...metersAway(0, 1_250)), "with both letting them join").toEqual(["inferred"]);
   });
 
   it("a larger Minimum Visible Size grows the Explored Zone further when seen from far", async () => {

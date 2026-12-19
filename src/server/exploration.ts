@@ -15,13 +15,6 @@ const RECOMPUTE_LOCK = 4_242_002;
 const LEG_PIECE_METERS = 10_000;
 
 /**
- * The Inference Window, in minutes, and the Inference Speed, in km/h: how close in time, and how slowly, two
- * consecutive Points must have been recorded for an Inferred Leg to join them.
- */
-const INFERENCE_WINDOW_MINUTES = 30;
-const INFERENCE_SPEED_KMH = 30;
-
-/**
  * How many pieces of Legs are added to the zones at a time: those of a few weeks of an ordinary History. The first
  * time, only a few days of them, so that the next ones find most of their places already cleared.
  */
@@ -51,7 +44,14 @@ export async function lockExploration(client: pg.ClientBase): Promise<void> {
 
 /** What the stored zones depend on besides the History, in the order of the `exploration` table's columns. */
 function computedWith(settings: Settings): number[] {
-  return [EXPLORATION_VERSION, settings.sightRadiusMeters, settings.explorationSpeedKmh, settings.accuracyThresholdMeters];
+  return [
+    EXPLORATION_VERSION,
+    settings.sightRadiusMeters,
+    settings.explorationSpeedKmh,
+    settings.accuracyThresholdMeters,
+    settings.inferenceWindowMinutes,
+    settings.inferenceSpeedKmh,
+  ];
 }
 
 /**
@@ -62,7 +62,8 @@ export async function recomputeOutdatedZones(client: pg.ClientBase, settings: Se
   await lockExploration(client);
   const { rowCount } = await client.query(
     `SELECT FROM exploration
-      WHERE version >= $1 AND sight_radius_m = $2 AND exploration_speed_kmh = $3 AND accuracy_threshold_m = $4`,
+      WHERE version >= $1 AND sight_radius_m = $2 AND exploration_speed_kmh = $3 AND accuracy_threshold_m = $4
+        AND inference_window_min = $5 AND inference_speed_kmh = $6`,
     computedWith(settings),
   );
   if (rowCount !== 0) return false;
@@ -78,8 +79,9 @@ export async function recomputeZones(client: pg.ClientBase, settings: Settings):
   await lockExploration(client);
   await client.query("DELETE FROM exploration");
   await client.query(
-    `INSERT INTO exploration (version, sight_radius_m, exploration_speed_kmh, accuracy_threshold_m)
-     VALUES ($1, $2, $3, $4)`,
+    `INSERT INTO exploration
+       (version, sight_radius_m, exploration_speed_kmh, accuracy_threshold_m, inference_window_min, inference_speed_kmh)
+     VALUES ($1, $2, $3, $4, $5, $6)`,
     computedWith(settings),
   );
   await client.query("DELETE FROM zone");
@@ -97,8 +99,8 @@ export async function recomputeZones(client: pg.ClientBase, settings: Settings):
   );
   await client.query(insertInferredLegPieces(), [
     settings.accuracyThresholdMeters,
-    INFERENCE_WINDOW_MINUTES,
-    INFERENCE_SPEED_KMH,
+    settings.inferenceWindowMinutes,
+    settings.inferenceSpeedKmh,
     LEG_PIECE_METERS,
   ]);
   await client.query("CREATE TEMP TABLE fed (id bigint PRIMARY KEY) ON COMMIT DROP");

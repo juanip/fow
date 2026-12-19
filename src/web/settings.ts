@@ -1,10 +1,13 @@
 /**
- * The Settings as the API gives them: the Sight Radius, Exploration Speed, accuracy threshold, Minimum Visible Size,
- * Merge Distance, and the distance that makes each kind of place a Known Place.
+ * The Settings as the API gives them: the Sight Radius, Exploration Speed, Inference Window and Inference Speed,
+ * accuracy threshold, Minimum Visible Size, Merge Distance, and the distance that makes each kind of place a Known
+ * Place.
  */
 export interface Settings {
   sightRadiusMeters: number;
   explorationSpeedKmh: number;
+  inferenceWindowMinutes: number;
+  inferenceSpeedKmh: number;
   accuracyThresholdMeters: number;
   minimumVisibleSizePx: number;
   mergeDistancePx: number;
@@ -28,6 +31,8 @@ export interface SettingSlider {
 export const SETTING_SLIDERS: readonly SettingSlider[] = [
   { name: "sightRadiusMeters", min: 10, max: 500, step: 10 },
   { name: "explorationSpeedKmh", min: 50, max: 1000, step: 10 },
+  { name: "inferenceWindowMinutes", min: 5, max: 120, step: 5 },
+  { name: "inferenceSpeedKmh", min: 5, max: 100, step: 5 },
   { name: "accuracyThresholdMeters", min: 10, max: 1000, step: 10 },
   { name: "minimumVisibleSizePx", min: 1, max: 32, step: 1 },
   { name: "mergeDistancePx", min: 1, max: 32, step: 1 },

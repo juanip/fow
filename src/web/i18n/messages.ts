@@ -193,6 +193,8 @@ export const listed = (locale: Locale, items: readonly string[]): string =>
 const SETTING_UNITS: Record<SettingName, string> = {
   sightRadiusMeters: "m",
   explorationSpeedKmh: "km/h",
+  inferenceWindowMinutes: "min",
+  inferenceSpeedKmh: "km/h",
   accuracyThresholdMeters: "m",
   minimumVisibleSizePx: "px",
   mergeDistancePx: "px",
