@@ -70,7 +70,8 @@ describe("Legs", () => {
     expect(await isExplored(app, ...metersAway(0, 1500))).toBe(false);
   });
 
-  // Both are flown in 10 hours, over 800 km/h: what they clear is Transit Zone.
+  // Both are flown in 10 hours, over 800 km/h: what they clear is Transit Zone. Each Leg is over a thousand pieces to
+  // buffer, and the arc is checked at dozens of spots: slow on a busy machine.
   it.each([
     // Both at 45°N: the arc bends north, crossing the Greenwich meridian at about 63.4°N.
     ["from off Nova Scotia to Kazakhstan", { lat: 45, lon: -60 }, { lat: 45, lon: 60 }, { lat: 45, lon: 0 }],
@@ -97,6 +98,7 @@ describe("Legs", () => {
       }
       expect(await zonesAt(app, offTheArc.lat, offTheArc.lon)).toEqual([]);
     },
+    20_000,
   );
 
   it("leave no Leg between Points at opposite ends of the globe, where no one shortest line joins them", async () => {

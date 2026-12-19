@@ -45,8 +45,8 @@ async function aWeekOfSignals(): Promise<unknown[]> {
 const neighbourhood = { west: -58.6, south: -34.8, east: -58.2, north: -34.4 };
 
 /**
- * How far, in Web Mercator meters, the furthest part of the zones of a kind in one answer lies from those in the other,
- * and how many square meters they cover in the first.
+ * How far, in Web Mercator meters, the furthest part of the zones of a kind in one answer lies from those in the other
+ * (none if neither has any, endless if only one has), and how many square meters they cover in the first.
  */
 async function compare(kind: ZoneKind, one: FogQueryResult, other: FogQueryResult) {
   const geometryOf = (fog: FogQueryResult) =>
@@ -55,7 +55,10 @@ async function compare(kind: ZoneKind, one: FogQueryResult, other: FogQueryResul
       geometries: fog.features.filter((feature) => feature.properties.zone === kind).map((feature) => feature.geometry),
     });
   const [measured] = await inDatabase<{ apart: number; area: number }>(
-    `SELECT ST_HausdorffDistance(ST_Transform(one, 3857), ST_Transform(other, 3857)) AS apart,
+    `SELECT CASE WHEN ST_IsEmpty(one) AND ST_IsEmpty(other) THEN 0
+                 WHEN ST_IsEmpty(one) OR ST_IsEmpty(other) THEN 'Infinity'
+                 ELSE ST_HausdorffDistance(ST_Transform(one, 3857), ST_Transform(other, 3857))
+            END AS apart,
             ST_Area(one::geography) AS area
        FROM ST_UnaryUnion(ST_GeomFromGeoJSON($1)) AS one, ST_UnaryUnion(ST_GeomFromGeoJSON($2)) AS other`,
     [geometryOf(one), geometryOf(other)],
@@ -63,6 +66,9 @@ async function compare(kind: ZoneKind, one: FogQueryResult, other: FogQueryResul
   if (!measured) throw new Error("Nothing measured");
   return measured;
 }
+
+/** What a week of History clears in the neighbourhood with photos of a Sporadic Source along it, at least. */
+const WITH_PHOTOS = { explored: 1_000_000, inferred: 100_000 };
 
 /** Where and when a position signal of a synthetic `Timeline.json` was recorded. */
 function positionOf(signal: unknown): { lat: number; lon: number; time: string } {
@@ -85,8 +91,14 @@ function photosAlong(signals: unknown[]): FakeAsset[] {
   });
 }
 
-/** What the zones clear computed anew from the History, after the Imports so far cleared `afterImports`. */
-async function expectSameAsComputedAgain(afterImports: FogQueryResult): Promise<void> {
+/**
+ * What the zones clear computed anew from the History, after the Imports so far cleared `afterImports`, with at least
+ * these square meters of each kind of zone the History is expected to clear in the neighbourhood.
+ */
+async function expectSameAsComputedAgain(
+  afterImports: FogQueryResult,
+  expectedArea: Partial<Record<ZoneKind, number>>,
+): Promise<void> {
   // As an older version would leave the database: the app computes everything again when it starts.
   await app.close();
   await inDatabase("DELETE FROM exploration");
@@ -94,11 +106,13 @@ async function expectSameAsComputedAgain(afterImports: FogQueryResult): Promise<
   const computedAgain = await queryFog(app, neighbourhood, 22);
 
   // The circles of the Sight Radius are drawn as polygons, whose corners may fall elsewhere depending on how the
-  // pieces of Legs were buffered together, by up to about a meter. A Leg left out, or one that shouldn't be there,
-  // would be tens of meters away.
-  const explored = await compare("explored", computedAgain, afterImports);
-  expect(explored.area).toBeGreaterThan(1_000_000);
-  expect(explored.apart).toBeLessThan(2);
+  // pieces of Legs were buffered together, by up to about a meter. A Leg or an Inferred Leg left out, or one that
+  // shouldn't be there, would be tens of meters away.
+  for (const kind of ["explored", "inferred", "transit"] as const) {
+    const { apart, area } = await compare(kind, computedAgain, afterImports);
+    expect(area, kind).toBeGreaterThanOrEqual(expectedArea[kind] ?? 0);
+    expect(apart, kind).toBeLessThan(2);
+  }
 }
 
 describe("Exploration across Imports", () => {
@@ -109,7 +123,7 @@ describe("Exploration across Imports", () => {
       // Every other Point first, so that the rest lands between Points already joined by Legs.
       await importTimeline(app, timeline({ rawSignals: signals.filter((_signal, index) => index % 2 === 0) }));
       await importTimeline(app, timeline({ rawSignals: signals }));
-      await expectSameAsComputedAgain(await queryFog(app, neighbourhood, 22));
+      await expectSameAsComputedAgain(await queryFog(app, neighbourhood, 22), { explored: 1_000_000 });
     },
     60_000,
   );
@@ -124,7 +138,25 @@ describe("Exploration across Imports", () => {
       await importAssets(app, photos);
       await importTimeline(app, timeline({ rawSignals: signals }));
 
-      await expectSameAsComputedAgain(await queryFog(app, neighbourhood, 22));
+      await expectSameAsComputedAgain(await queryFog(app, neighbourhood, 22), WITH_PHOTOS);
+    },
+    60_000,
+  );
+
+  it(
+    "clears the same as computing everything again with photos and Timeline Points imported interleaved",
+    async () => {
+      const signals = await aWeekOfSignals();
+      const photos = photosAlong(signals);
+
+      // Half the photos first, alone: every Inferred Leg joins photos. Then the Timeline lands between them, a half at
+      // a time, and the rest of the photos between the Timeline's Points.
+      await importAssets(app, photos.filter((_photo, index) => index % 2 === 0));
+      await importTimeline(app, timeline({ rawSignals: signals.filter((_signal, index) => index % 2 === 1) }));
+      await importAssets(app, photos.filter((_photo, index) => index % 2 === 1));
+      await importTimeline(app, timeline({ rawSignals: signals }));
+
+      await expectSameAsComputedAgain(await queryFog(app, neighbourhood, 22), WITH_PHOTOS);
     },
     60_000,
   );
@@ -138,10 +170,11 @@ describe("Exploration across Imports", () => {
       await importTimeline(app, timeline({ rawSignals: signals.filter((_signal, index) => index % 2 === 0) }));
       const { link } = await importAssetsThroughLink(app, photos);
       await changeKind(app, link, "continuous");
-      await expectSameAsComputedAgain(await queryFog(app, neighbourhood, 22));
+      // The photos half a kilometer off the Timeline, a few seconds after its Points, make Legs too fast to explore.
+      await expectSameAsComputedAgain(await queryFog(app, neighbourhood, 22), { explored: 1_000_000, transit: 100 });
 
       await changeKind(app, link, "sporadic");
-      await expectSameAsComputedAgain(await queryFog(app, neighbourhood, 22));
+      await expectSameAsComputedAgain(await queryFog(app, neighbourhood, 22), WITH_PHOTOS);
     },
     90_000,
   );

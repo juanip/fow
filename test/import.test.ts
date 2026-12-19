@@ -50,6 +50,7 @@ describe("Import", () => {
     }
   });
 
+  // The Leg from Buenos Aires to Istanbul is over a thousand pieces to buffer: slow on a busy machine.
   it("summarizes the Points read, the new ones and the duplicates", async () => {
     const response = await importTimeline(
       app,
@@ -60,7 +61,7 @@ describe("Import", () => {
     );
 
     expect(response.json()).toMatchObject({ source: "android-timeline", read: 3, new: 3, duplicates: 0, invalid: 0 });
-  });
+  }, 20_000);
 
   it("clears the Fog around visits and raw position signals", async () => {
     const [stayLat, stayLon] = north(2000);

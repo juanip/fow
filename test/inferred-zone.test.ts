@@ -101,6 +101,38 @@ describe("Inferred Zone", () => {
     expect(await zonesAt(app, ...metersAway(0, 300)), "once sporadic again").toEqual(["inferred"]);
   });
 
+  describe("when a Point is imported between two photos already joined by an Inferred Leg", () => {
+    /** Imports a Point this many meters north and east of the spot, 10 minutes after the first photo. */
+    const importers: [string, (north: number, east: number) => Promise<unknown>][] = [
+      ["a photo", (north, east) => importAssets(app, [photoAt(north, east, minutes(10))])],
+      ["a Timeline Point", (north, east) => importPath(step(north, east, minutes(10)))],
+    ];
+
+    beforeEach(async () => {
+      await importAssets(app, [photoAt(0, 0, minutes(0)), photoAt(0, 1_200, minutes(20))]);
+      expect(await zonesAt(app, ...metersAway(0, 600)), "before").toEqual(["inferred"]);
+    });
+
+    it.each(importers)("replaces it by the two through %s", async (_point, importPoint) => {
+      // 850 m from each photo, in 10 minutes: about 5 km/h.
+      await importPoint(600, 600);
+
+      expect(await zonesAt(app, ...metersAway(0, 600)), "where the Inferred Leg replaced was").toEqual([]);
+      expect(await zonesAt(app, ...metersAway(300, 300)), "towards the Point").toEqual(["inferred"]);
+      expect(await zonesAt(app, ...metersAway(300, 900)), "from the Point").toEqual(["inferred"]);
+    });
+
+    it.each(importers)("replaces it by none if %s lies too far to reach", async (_point, importPoint) => {
+      // 8 km from each photo, in 10 minutes: about 48 km/h.
+      await importPoint(8_000, 600);
+
+      expect(await zonesAt(app, ...metersAway(0, 600)), "where the Inferred Leg replaced was").toEqual([]);
+      expect(await zonesAt(app, ...metersAway(4_000, 300)), "towards the Point").toEqual([]);
+      expect(await zonesAt(app, ...metersAway(8_000, 600)), "the Point").toEqual(["explored"]);
+      expect(await zonesAt(app, ...metersAway(0, 0)), "the photo").toEqual(["explored"]);
+    });
+  });
+
   describe("among the other zones", () => {
     beforeEach(async () => {
       // A flight due north crossing the walk between the photos half way, an hour before them: 30 km in 5 minutes.
