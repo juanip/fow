@@ -67,6 +67,8 @@ export interface Skin {
   baseMap: BaseMapLook;
   /** The wash over the Explored Zone, under the Fog: a fill, and a line bleeding out along its edge. */
   wash: { fill: FillPaint; bleed: LinePaint };
+  /** Over the Inferred Zone, under the Fog: it reads as Fog at about 50%, lighter than over the Transit Zone. */
+  inferredZone: FillPaint;
   /** Over the Transit Zone, under the Fog: it reads as Fog at about 70%, the land still showing through. */
   transitZone: FillPaint;
   /** Opaque: nothing of the base map's detail shows through it. */

@@ -5,7 +5,7 @@ import type {
   LayerSpecification,
   StyleSpecification,
 } from "maplibre-gl";
-import { exploredFrom, fogFrom, transitFogFrom, type FogQueryResult } from "./fog.ts";
+import { exploredFrom, fogFrom, inferredFogFrom, transitFogFrom, type FogQueryResult } from "./fog.ts";
 import type { Language } from "./i18n/locale.ts";
 import type { KnownPlaces } from "./known-places.ts";
 import type { LinePaint, Skin } from "./skins/skin.ts";
@@ -18,6 +18,7 @@ const ATTRIBUTION =
   '<a href="https://openfreemap.org" target="_blank">OpenFreeMap</a> <a href="https://www.openmaptiles.org/" target="_blank">© OpenMapTiles</a> Data from <a href="https://www.openstreetmap.org/copyright" target="_blank">OpenStreetMap</a>';
 
 const FOG = "fog";
+const INFERRED_FOG = "inferred-fog";
 const TRANSIT_FOG = "transit-fog";
 const EXPLORED = "explored";
 const KNOWN_PLACES = "known-places";
@@ -30,8 +31,8 @@ const noPlaces = { type: "FeatureCollection", features: [] } satisfies KnownPlac
 
 /**
  * The map's layers in the Skin's looks, their names in `language` where the base map has them. From the bottom up: the
- * base map, the wash on the Explored Zone, the Transit Zone, the Fog and its frontier, the land's silhouette through the
- * Fog, and the names above everything: the streets' where `showZones` finds them explored, and the Known Places'
+ * base map, the wash on the Explored Zone, the Inferred Zone, the Transit Zone, the Fog and its frontier, the land's
+ * silhouette through the Fog, and the names above everything: the streets' where `showZones` finds them explored, and the Known Places'
  * (`showKnownPlaces`), whole. The base map's own place names aren't shown.
  */
 export function styleFor(skin: Skin, language: Language): StyleSpecification {
@@ -73,6 +74,7 @@ export function styleFor(skin: Skin, language: Language): StyleSpecification {
     },
     { id: "wash", type: "fill", source: EXPLORED, paint: skin.wash.fill },
     { id: "wash-bleed", type: "line", source: EXPLORED, paint: skin.wash.bleed },
+    { id: "inferred-zone", type: "fill", source: INFERRED_FOG, paint: skin.inferredZone },
     { id: "transit-zone", type: "fill", source: TRANSIT_FOG, paint: skin.transitZone },
     { id: "fog", type: "fill", source: FOG, paint: skin.fog },
     ...skin.fogEdge.map(
@@ -129,6 +131,7 @@ export function styleFor(skin: Skin, language: Language): StyleSpecification {
     sources: {
       [BASE_MAP]: { type: "vector", url: BASE_MAP_TILES, attribution: ATTRIBUTION },
       [FOG]: { type: "geojson", data: fogFrom(empty) },
+      [INFERRED_FOG]: { type: "geojson", data: inferredFogFrom(empty) },
       [TRANSIT_FOG]: { type: "geojson", data: transitFogFrom(empty) },
       [EXPLORED]: { type: "geojson", data: exploredFrom(empty) },
       [KNOWN_PLACES]: { type: "geojson", data: noPlaces },
@@ -182,6 +185,7 @@ export function provideImages(map: maplibregl.Map, skin: Skin): void {
 export function showZones(map: maplibregl.Map, zones: FogQueryResult): void {
   const explored = exploredFrom(zones);
   void map.getSource<maplibregl.GeoJSONSource>(FOG)?.setData(fogFrom(zones));
+  void map.getSource<maplibregl.GeoJSONSource>(INFERRED_FOG)?.setData(inferredFogFrom(zones));
   void map.getSource<maplibregl.GeoJSONSource>(TRANSIT_FOG)?.setData(transitFogFrom(zones));
   void map.getSource<maplibregl.GeoJSONSource>(EXPLORED)?.setData(explored);
 

@@ -10,7 +10,7 @@ import {
   refreshOutdatedZoneOverview,
 } from "./zone-overview.ts";
 
-export type ZoneKind = "explored" | "transit";
+export type ZoneKind = "explored" | "inferred" | "transit";
 
 /** A map rectangle in WGS 84 degrees. */
 export interface Rectangle {
@@ -30,8 +30,8 @@ export interface FogQueryResult {
   type: "FeatureCollection";
   features: ZoneFeature[];
   /**
-   * The outline of the Explored Zone and the Transit Zone together, which the map cuts out of the opaque Fog. Present
-   * only when there is Transit Zone in the rectangle: without it, this is just the Explored Zone.
+   * The outline of the Explored, Inferred and Transit Zones together, which the map cuts out of the opaque Fog. Present
+   * only when there is Inferred or Transit Zone in the rectangle: without them, this is just the Explored Zone.
    */
   outline?: Polygon | MultiPolygon;
 }
@@ -45,15 +45,16 @@ const SIMPLIFICATION_TOLERANCE_PX = 0.5;
  */
 const GROWTH_SHORTFALL_PX = 0.05;
 /**
- * The Explored Zone and the Transit Zone as the map shows them at a zoom level, clipped to the rectangle.
+ * The Explored, Inferred and Transit Zones as the map shows them at a zoom level, clipped to the rectangle.
  *
- * Seen from far, both zones grow up to the Minimum Visible Size, and what both grow over shows as explored. Every
- * part of what they cover lies in a Sight Radius circle (around a Point, or along a Leg), so widening them by the
- * pixels that such a circle lacks to measure the Minimum Visible Size on screen leaves every part inside a spot at
- * least that wide, and adds nothing beyond what lies near it. Zones of a kind that grow into each other come back
+ * Seen from far, every zone grows up to the Minimum Visible Size. Every part of what they cover lies in a Sight Radius
+ * circle (around a Point, or along a Leg or an Inferred Leg), so widening them by the pixels that such a circle lacks
+ * to measure the Minimum Visible Size on screen leaves every part inside a spot at least that wide, and adds nothing
+ * beyond what lies near it. Zones of a kind that grow into each other come back
  * merged. Then zones of a kind closer on screen than the Merge Distance show merged too: each kind is grown by half
  * of it and shrunk back by as much, which fills the gaps narrower than it and leaves the outer edges where they were.
- * The geometry is simplified for the zoom.
+ * The geometry is simplified for the zoom. Where zones of several kinds overlap, the most certain one shows: what is
+ * explored shows as explored, and what is inferred and transited, as inferred.
  */
 export async function queryFog(
   pool: pg.Pool,
@@ -131,26 +132,33 @@ export async function queryFog(
        SELECT kind, CASE WHEN meters > 0 THEN ST_Buffer(geom, meters) ELSE geom END AS geom FROM growth
      ), united AS (
        SELECT COALESCE(ST_Union(geom) FILTER (WHERE kind = 'explored'), 'SRID=3857;POLYGON EMPTY') AS explored,
+              COALESCE(ST_Union(geom) FILTER (WHERE kind = 'inferred'), 'SRID=3857;POLYGON EMPTY') AS inferred,
               COALESCE(ST_Union(geom) FILTER (WHERE kind = 'transit'), 'SRID=3857;POLYGON EMPTY') AS transit
          FROM grown
      ), merged AS (
        SELECT ST_Buffer(ST_Buffer(explored, setting.merge_distance / 2), -setting.merge_distance / 2) AS explored,
+              ST_Buffer(ST_Buffer(inferred, setting.merge_distance / 2), -setting.merge_distance / 2) AS inferred,
               ST_Buffer(ST_Buffer(transit, setting.merge_distance / 2), -setting.merge_distance / 2) AS transit
          FROM united, setting
      ), simplified AS (
        SELECT ST_SimplifyPreserveTopology(explored, setting.tolerance) AS explored,
+              ST_SimplifyPreserveTopology(inferred, setting.tolerance) AS inferred,
               ST_SimplifyPreserveTopology(transit, setting.tolerance) AS transit
          FROM merged, setting
+     ), less_certain AS (
+       -- What is explored is neither inferred nor transited, and what is inferred is not transited: each zone is taken
+       -- out of the less certain ones, once all are simplified (each on its own).
+       SELECT explored, inferred_only, ST_Difference(transit, ST_Union(explored, inferred_only)) AS transit_only
+         FROM simplified, ST_Difference(inferred, explored) AS inferred_only
      ), zone_shown AS (
-       -- What is explored is not transited: the Explored Zone is taken out of the Transit Zone, once both are simplified
-       -- (each on its own). With nothing transited, the outline is just the Explored Zone.
+       -- With nothing inferred nor transited, the outline is just the Explored Zone.
        SELECT kind, geom
-         FROM simplified,
-              ST_Difference(transit, explored) AS transit_only,
+         FROM less_certain,
               LATERAL (VALUES ('explored', explored),
+                              ('inferred', inferred_only),
                               ('transit', transit_only),
-                              ('outline', CASE WHEN ST_IsEmpty(transit_only) THEN explored
-                                               ELSE ST_Union(explored, transit_only)
+                              ('outline', CASE WHEN ST_IsEmpty(inferred_only) AND ST_IsEmpty(transit_only) THEN explored
+                                               ELSE ST_Union(ARRAY[explored, inferred_only, transit_only])
                                           END)) AS of_kind (kind, geom)
      )
      SELECT zone_shown.kind, ST_AsGeoJSON(ST_Transform(visible.geom, 4326))::json AS geometry
@@ -179,6 +187,6 @@ export async function queryFog(
     if (kind === "outline") outline = geometry;
     else features.push({ type: "Feature", properties: { zone: kind }, geometry });
   }
-  const transited = features.some((feature) => feature.properties.zone === "transit");
-  return { type: "FeatureCollection", features, ...(transited && outline ? { outline } : {}) };
+  const lessCertain = features.some((feature) => feature.properties.zone !== "explored");
+  return { type: "FeatureCollection", features, ...(lessCertain && outline ? { outline } : {}) };
 }

@@ -10,9 +10,12 @@ const WORLD_RING: Position[] = [
   [-180, -MAX_LATITUDE],
 ];
 
-export type ZoneKind = "explored" | "transit";
+export type ZoneKind = "explored" | "inferred" | "transit";
 export type FogQueryResult = FeatureCollection<Polygon | MultiPolygon, { zone: ZoneKind }> & {
-  /** The outline of the Explored Zone and the Transit Zone together; present only when there is Transit Zone. */
+  /**
+   * The outline of the Explored, Inferred and Transit Zones together; present only when there is Inferred or Transit
+   * Zone.
+   */
   outline?: Polygon | MultiPolygon;
 };
 
@@ -23,6 +26,11 @@ function polygonsOfZone(zones: FogQueryResult, kind: ZoneKind): Position[][][] {
   return zones.features
     .filter((feature) => feature.properties.zone === kind)
     .flatMap((feature) => polygonsOf(feature.geometry));
+}
+
+/** The Inferred Zone, which the map shows half-cleared (Fog at about 50%). */
+export function inferredFogFrom(zones: FogQueryResult): Feature<MultiPolygon> {
+  return zoneFrom(zones, "inferred");
 }
 
 /** The Transit Zone, which the map shows faintly cleared (Fog at about 70%). */
@@ -44,7 +52,7 @@ function zoneFrom(zones: FogQueryResult, kind: ZoneKind): Feature<MultiPolygon> 
 }
 
 /**
- * The opaque Fog: the whole world minus the Explored Zone and the Transit Zone. That is the world with a hole for each
+ * The opaque Fog: the whole world minus the Explored, Inferred and Transit Zones. That is the world with a hole for each
  * polygon of those zones, plus a patch of Fog for each area that a polygon encloses (its inner rings).
  */
 export function fogFrom(zones: FogQueryResult): Feature<MultiPolygon> {

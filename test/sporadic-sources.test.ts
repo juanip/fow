@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { buildApp, type App } from "../src/server/app.ts";
-import { importTimeline, isExplored } from "./support/api.ts";
+import { importTimeline, isExplored, zonesAt } from "./support/api.ts";
 import { freshDatabase } from "./support/fresh-database.ts";
 import { importAssets, photoAt } from "./support/immich.ts";
 import { metersAway } from "./support/spot.ts";
@@ -41,6 +41,7 @@ describe("Points of a Sporadic Source", () => {
     ["the Timeline first", "timeline"],
     ["the photo first", "photo"],
   ] as const)("don't break the Leg between two Timeline Points they fall between, with %s", async (_case, first) => {
+    // The photo lies 2.1 km from either Timeline Point, 5 minutes away: Inferred Legs join it to both.
     const timeline = () =>
       importPath(step(0, 0, "2024-05-01T10:00:00.000-03:00"), step(0, 3000, "2024-05-01T10:10:00.000-03:00"));
     const photos = () => importAssets(app, [photoAt(1500, 1500, "2024-05-01T10:05:00.000-03:00")]);
@@ -52,10 +53,10 @@ describe("Points of a Sporadic Source", () => {
       await timeline();
     }
 
-    expect(await isExplored(app, ...metersAway(0, 1500)), "the Timeline's Leg").toBe(true);
-    expect(await isExplored(app, ...metersAway(1500, 1500)), "the photo").toBe(true);
-    expect(await isExplored(app, ...metersAway(750, 750)), "from the first Point to the photo").toBe(false);
-    expect(await isExplored(app, ...metersAway(750, 2250)), "from the photo to the second Point").toBe(false);
+    expect(await zonesAt(app, ...metersAway(0, 1500)), "the Timeline's Leg").toEqual(["explored"]);
+    expect(await zonesAt(app, ...metersAway(1500, 1500)), "the photo").toEqual(["explored"]);
+    expect(await zonesAt(app, ...metersAway(750, 750)), "from the first Point to the photo").toEqual(["inferred"]);
+    expect(await zonesAt(app, ...metersAway(750, 2250)), "from the photo to the second Point").toEqual(["inferred"]);
   });
 
   it("take part in Legs when they also came from a Continuous Source", async () => {

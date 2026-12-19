@@ -253,10 +253,20 @@ describe("Merge Distance", () => {
     expect(await zonesAt(app, ...east, zoom)).toEqual(["transit"]);
   });
 
-  it("merges Transit Zones among themselves", async () => {
-    await storeCircles(databaseUrl, "transit", twoSpots(4));
+  it.each(["inferred", "transit"] as const)("merges zones of kind %s among themselves", async (kind) => {
+    await storeCircles(databaseUrl, kind, twoSpots(4));
 
-    expect(await zonesAt(app, spot.lat, spot.lon, zoom)).toEqual(["transit"]);
+    expect(await zonesAt(app, spot.lat, spot.lon, zoom)).toEqual([kind]);
+  });
+
+  it("doesn't merge an Inferred Zone with an Explored Zone", async () => {
+    const [west, east] = twoSpots(4);
+    if (!west || !east) throw new Error("two spots");
+    await storeCircles(databaseUrl, "explored", [west]);
+    await storeCircles(databaseUrl, "inferred", [east]);
+
+    expect(await zonesAt(app, spot.lat, spot.lon, zoom)).toEqual([]);
+    expect(await zonesAt(app, ...east, zoom)).toEqual(["inferred"]);
   });
 
   it("merges a zone just outside the rectangle with one inside it", async () => {

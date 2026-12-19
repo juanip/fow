@@ -4,7 +4,7 @@ import { buildApp, type App } from "../src/server/app.ts";
 import type { Rectangle } from "../src/server/fog-query.ts";
 import type { KnownPlaceCollection } from "../src/server/known-places.ts";
 import { DEFAULT_SETTINGS, type Settings } from "../src/server/settings.ts";
-import { importTimeline } from "./support/api.ts";
+import { importTimeline, zonesAt } from "./support/api.ts";
 import { freshDatabase } from "./support/fresh-database.ts";
 import {
   asCity,
@@ -15,6 +15,7 @@ import {
   startWithGazetteer,
 } from "./support/gazetteer-app.ts";
 import { geoNamesDirectory, type SyntheticName, type SyntheticPlace } from "./support/geonames.ts";
+import { importAssets, photoAt } from "./support/immich.ts";
 import { metersAway, spot } from "./support/spot.ts";
 import { positionSignal, timeline, timelineJson, type PathStep } from "./support/timeline-builder.ts";
 
@@ -129,6 +130,20 @@ describe("Known Places", () => {
     );
     expect(response.statusCode).toBe(201);
 
+    expect(await knownNames()).toEqual([]);
+  });
+
+  it("aren't the places an Inferred Leg passes by: the Inferred Zone makes none known", async () => {
+    // Corvel lies half way between two photos 6 km apart, 3 km from either: a town is known within 1 km.
+    await startWith([place(1, "Corvel", 0, 3_000, asTown)]);
+
+    // 6 km in 20 minutes: 18 km/h.
+    await importAssets(app, [
+      photoAt(0, 0, "2024-05-01T10:00:00.000-03:00"),
+      photoAt(0, 6_000, "2024-05-01T10:20:00.000-03:00"),
+    ]);
+
+    expect(await zonesAt(app, ...metersAway(0, 3_000)), "Corvel lies in the Inferred Zone").toEqual(["inferred"]);
     expect(await knownNames()).toEqual([]);
   });
 

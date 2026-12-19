@@ -3,7 +3,7 @@ import type { Settings } from "./settings.ts";
 import { CELL_DEGREES, refreshZoneOverview } from "./zone-overview.ts";
 
 /** Raise it whenever the same History gives different zones, so that the stored ones are recomputed. */
-const EXPLORATION_VERSION = 4;
+const EXPLORATION_VERSION = 5;
 // Arbitrary key so that concurrent recomputations run one after the other, each seeing the previous one's Points.
 const RECOMPUTE_LOCK = 4_242_002;
 
@@ -13,6 +13,13 @@ const RECOMPUTE_LOCK = 4_242_002;
  * would be projected onto a world map, which bends its arc and stretches its width.
  */
 const LEG_PIECE_METERS = 10_000;
+
+/**
+ * The Inference Window, in minutes, and the Inference Speed, in km/h: how close in time, and how slowly, two
+ * consecutive Points must have been recorded for an Inferred Leg to join them.
+ */
+const INFERENCE_WINDOW_MINUTES = 30;
+const INFERENCE_SPEED_KMH = 30;
 
 /**
  * How many pieces of Legs are added to the zones at a time: those of a few weeks of an ordinary History. The first
@@ -64,7 +71,8 @@ export async function recomputeOutdatedZones(client: pg.ClientBase, settings: Se
 }
 
 /**
- * Recomputes the stored Legs, Explored Zone and Transit Zone from the whole History. Run it inside a transaction.
+ * Recomputes the stored Legs and Inferred Legs, and the Explored, Inferred and Transit Zones, from the whole History.
+ * Run it inside a transaction.
  */
 export async function recomputeZones(client: pg.ClientBase, settings: Settings): Promise<void> {
   await lockExploration(client);
@@ -87,6 +95,12 @@ export async function recomputeZones(client: pg.ClientBase, settings: Settings):
     ),
     [settings.accuracyThresholdMeters, settings.explorationSpeedKmh, LEG_PIECE_METERS],
   );
+  await client.query(insertInferredLegPieces(), [
+    settings.accuracyThresholdMeters,
+    INFERENCE_WINDOW_MINUTES,
+    INFERENCE_SPEED_KMH,
+    LEG_PIECE_METERS,
+  ]);
   await client.query("CREATE TEMP TABLE fed (id bigint PRIMARY KEY) ON COMMIT DROP");
   await client.query("INSERT INTO fed SELECT id FROM leg");
   await addToZones(client, settings);
@@ -94,82 +108,14 @@ export async function recomputeZones(client: pg.ClientBase, settings: Settings):
 }
 
 /**
- * Brings the stored Legs and zones up to date with the Points added to the History, made precise, or made to take
- * part in Legs or not, since they were computed: only the cells those Points change are touched. Run it inside a transaction.
+ * Brings the stored Legs, Inferred Legs and zones up to date with the Points added to the History, made precise, or
+ * made to take part in Legs or not, since they were computed. Run it inside a transaction.
+ *
+ * For now it recomputes them all from the History: an Inferred Leg joins Points of any kind, which updating only the
+ * cells the changed Points touch doesn't follow yet.
  */
 export async function updateZones(client: pg.ClientBase, settings: Settings): Promise<void> {
-  await lockExploration(client);
-  // With no Legs yet, the whole History is new: deriving all of its Legs at once is faster.
-  const { rowCount } = await client.query("SELECT FROM leg LIMIT 1");
-  if (rowCount === 0) {
-    await recomputeZones(client, settings);
-    return;
-  }
-  // A precise Point that brings no piece is new, or was imprecise until now; one whose pieces were derived while it
-  // took part in Legs, or didn't, has since changed. Its own pieces are derived anew. If it takes part in Legs, or did,
-  // so is the Leg leaving it, which takes the place of the Leg that arrived at the next precise continuous Point.
-  await client.query(
-    `CREATE TEMP TABLE arrived ON COMMIT DROP AS
-     SELECT id, recorded_at,
-            continuous OR EXISTS (SELECT FROM leg WHERE leg.point_id = point.id AND leg.point_continuous)
-              AS in_legs_now_or_before
-       FROM point
-      WHERE best_accuracy_m <= $1
-        AND NOT EXISTS (SELECT FROM leg WHERE leg.point_id = point.id AND leg.point_continuous = point.continuous)`,
-    [settings.accuracyThresholdMeters],
-  );
-  await client.query(
-    `CREATE TEMP TABLE relegged ON COMMIT DROP AS
-     SELECT id FROM arrived
-      UNION
-     SELECT next.id
-       FROM arrived,
-            LATERAL (SELECT id FROM point AS later
-                      WHERE later.best_accuracy_m <= $1
-                        AND later.continuous
-                        AND (later.recorded_at, later.id) > (arrived.recorded_at, arrived.id)
-                      ORDER BY later.recorded_at, later.id
-                      LIMIT 1) AS next
-      WHERE arrived.in_legs_now_or_before`,
-    [settings.accuracyThresholdMeters],
-  );
-  // The cells of the pieces taken away lose what those pieces cleared: they are made again from all of theirs.
-  await client.query("CREATE TEMP TABLE remade_cell (cell_x integer, cell_y integer) ON COMMIT DROP");
-  await client.query(
-    `WITH removed AS (DELETE FROM leg USING relegged WHERE leg.point_id = relegged.id RETURNING cell_x, cell_y)
-     INSERT INTO remade_cell SELECT DISTINCT cell_x, cell_y FROM removed`,
-  );
-  await client.query("CREATE TEMP TABLE fed (id bigint PRIMARY KEY) ON COMMIT DROP");
-  await client.query(
-    `WITH added AS (
-       ${insertLegPieces(
-         `SELECT point.id, point.geom, point.recorded_at, point.continuous,
-                 before.geom AS previous, before.recorded_at AS previous_at
-            FROM relegged
-            JOIN point USING (id)
-            LEFT JOIN LATERAL (SELECT geom, recorded_at FROM point AS earlier
-                                WHERE earlier.best_accuracy_m <= $1
-                                  AND earlier.continuous
-                                  AND (earlier.recorded_at, earlier.id) < (point.recorded_at, point.id)
-                                ORDER BY earlier.recorded_at DESC, earlier.id DESC
-                                LIMIT 1) AS before ON point.continuous`,
-       )}
-       RETURNING id
-     )
-     INSERT INTO fed SELECT id FROM added`,
-    [settings.accuracyThresholdMeters, settings.explorationSpeedKmh, LEG_PIECE_METERS],
-  );
-  await client.query(
-    "DELETE FROM zone USING remade_cell WHERE (zone.cell_x, zone.cell_y) = (remade_cell.cell_x, remade_cell.cell_y)",
-  );
-  await client.query(
-    `INSERT INTO fed
-     SELECT id FROM leg JOIN remade_cell USING (cell_x, cell_y)
-     ON CONFLICT DO NOTHING`,
-  );
-  await addToZones(client, settings);
-  await refreshZoneOverview(client);
-  await client.query("DROP TABLE arrived, relegged, remade_cell");
+  await recomputeZones(client, settings);
 }
 
 /**
@@ -191,11 +137,7 @@ function insertLegPieces(consecutive: string): string {
      WITH consecutive AS (
        ${consecutive}
      ), joined AS (
-       SELECT *,
-              previous IS NOT NULL
-              AND NOT ST_Equals(previous, geom)
-              AND NOT (ST_Y(previous) = -ST_Y(geom)
-                       AND (abs(ST_Y(geom)) = 90 OR abs(ST_X(previous) - ST_X(geom)) = 180)) AS has_leg
+       SELECT *, previous IS NOT NULL AND ${joinable("previous", "geom")} AS has_leg
          FROM consecutive
      ), leg AS (
        SELECT *,
@@ -222,6 +164,55 @@ function insertLegPieces(consecutive: string): string {
 }
 
 /**
+ * Whether two positions (SQL expressions) are joined by a single shortest line on the globe: they are not the same,
+ * nor at opposite ends of the globe.
+ */
+function joinable(from: string, to: string): string {
+  return `NOT ST_Equals(${from}, ${to})
+          AND NOT (ST_Y(${from}) = -ST_Y(${to})
+                   AND (abs(ST_Y(${to})) = 90 OR abs(ST_X(${from}) - ST_X(${to})) = 180))`;
+}
+
+/**
+ * The statement that stores the pieces of the Inferred Legs of the whole History, in the order they were recorded. Its
+ * parameters are the accuracy threshold, the Inference Window in minutes, the Inference Speed and the length of a piece.
+ *
+ * Consecutive precise Points of the History, whatever their Sources, are joined by an Inferred Leg when at least one
+ * of them is not continuous (two continuous ones are joined by their Leg), when the time between them is more than
+ * none and at most the Inference Window, and when covering their great-circle distance in that time takes at most the
+ * Inference Speed. Like Legs, two Points with no single shortest line between them form none. An Inferred Leg's
+ * pieces are cut like a Leg's, and stored with the Point it arrives at.
+ */
+function insertInferredLegPieces(): string {
+  return `INSERT INTO leg (point_id, point_continuous, kind, cell_x, cell_y, geom)
+     WITH consecutive AS (
+       SELECT id, geom, recorded_at, continuous,
+              lag(geom) OVER history AS previous,
+              lag(recorded_at) OVER history AS previous_at,
+              lag(continuous) OVER history AS previous_continuous
+         FROM point
+        WHERE best_accuracy_m <= $1
+       WINDOW history AS (ORDER BY recorded_at, id)
+     ), inferred AS (
+       SELECT *
+         FROM consecutive
+        WHERE previous IS NOT NULL
+          AND NOT (continuous AND previous_continuous)
+          AND recorded_at > previous_at
+          AND extract(epoch FROM recorded_at - previous_at) <= $2::float8 * 60
+          AND ${joinable("previous", "geom")}
+          AND ST_Distance(previous::geography, geom::geography)
+              <= $3::float8 / 3.6 * extract(epoch FROM recorded_at - previous_at)
+     )
+     SELECT inferred.id, inferred.continuous, 'inferred',
+            ${cellX("ST_X(ST_StartPoint(piece.geom))")}, ${cellY("ST_Y(ST_StartPoint(piece.geom))")}, piece.geom
+       FROM inferred,
+            ST_DumpSegments(ST_Segmentize(ST_MakeLine(inferred.previous, inferred.geom)::geography, $4)::geometry)
+              AS piece
+      ORDER BY inferred.recorded_at, inferred.id, piece.path[1]`;
+}
+
+/**
  * Adds to the zones of their cells what the pieces of Legs in the `fed` table clear, a few weeks of them at a time, in
  * the order they were recorded, and drops the table.
  *
@@ -230,9 +221,11 @@ function insertLegPieces(consecutive: string): string {
  * split in two. A cell's zone of each kind is the union of the buffers of its pieces of that kind.
  *
  * Most pieces are where earlier ones already were (at home, on the way to work), and adding them changes nothing. So
- * a piece whose cell's Explored Zone so far already covers the box around it, as far as the Sight Radius reaches in
- * any direction, is not buffered at all. The box is measured in degrees with fewer meters to a degree than anywhere on
- * the globe, and a margin for the projection each buffer is measured in, so it always holds the buffer.
+ * a piece whose cell's zone so far already covers the box around it, as far as the Sight Radius reaches in any
+ * direction, is not buffered at all: a piece of Legs, by the Explored Zone; one of Inferred Legs, by the Explored Zone
+ * or the Inferred Zone, since the Inferred Zone shows only beyond the Explored Zone. The box is measured in degrees
+ * with fewer meters to a degree than anywhere on the globe, and a margin for the projection each buffer is measured
+ * in, so it always holds the buffer.
  */
 async function addToZones(client: pg.ClientBase, settings: Settings): Promise<void> {
   // How many degrees of latitude, or of longitude on the equator, the Sight Radius reaches at most.
@@ -247,26 +240,32 @@ async function addToZones(client: pg.ClientBase, settings: Settings): Promise<vo
        ), cell AS (
          SELECT DISTINCT cell_x, cell_y FROM chunk
        ), cleared AS MATERIALIZED (
-         SELECT zone.cell_x, zone.cell_y, zone.geom
+         SELECT zone.cell_x, zone.cell_y, zone.kind, zone.geom
            FROM zone JOIN cell USING (cell_x, cell_y)
-          WHERE zone.kind = 'explored'
+          WHERE zone.kind IN ('explored', 'inferred')
        ), fresh AS (
          -- One cell after another, so that each cell's zone is prepared for the test once.
          SELECT chunk.*
            FROM (SELECT * FROM chunk ORDER BY cell_x, cell_y) AS chunk
            LEFT JOIN LATERAL (SELECT cleared.geom
                                 FROM cleared
-                               WHERE (cleared.cell_x, cleared.cell_y) = (chunk.cell_x, chunk.cell_y)) AS cleared
-             ON true,
+                               WHERE (cleared.cell_x, cleared.cell_y) = (chunk.cell_x, chunk.cell_y)
+                                 AND cleared.kind = 'explored') AS explored
+             ON true
+           LEFT JOIN LATERAL (SELECT cleared.geom
+                                FROM cleared
+                               WHERE (cleared.cell_x, cleared.cell_y) = (chunk.cell_x, chunk.cell_y)
+                                 AND cleared.kind = 'inferred') AS inferred
+             ON chunk.kind = 'inferred',
            -- The latitude furthest from the equator the box reaches, where its degrees of longitude are shortest.
            LATERAL (SELECT GREATEST(abs(ST_YMin(chunk.geom)), abs(ST_YMax(chunk.geom))) + $4::float8 AS latitude)
-             AS farthest
-          WHERE NOT coalesce(chunk.kind = 'explored'
-                             AND farthest.latitude < 89
-                             AND ST_Covers(cleared.geom,
-                                           ST_Expand(chunk.geom,
-                                                     $4::float8 / cos(radians(farthest.latitude)),
-                                                     $4::float8)),
+             AS farthest,
+           -- Near the poles no box in degrees holds the buffer: the piece is buffered.
+           LATERAL (SELECT CASE WHEN farthest.latitude < 89
+                                THEN ST_Expand(chunk.geom, $4::float8 / cos(radians(farthest.latitude)), $4::float8)
+                           END AS geom) AS box
+          WHERE NOT coalesce(chunk.kind IN ('explored', 'inferred')
+                             AND (ST_Covers(explored.geom, box.geom) OR ST_Covers(inferred.geom, box.geom)),
                              false)
        ), chained AS (
          -- Up to a few pieces that follow one another make up a line, buffered at once: the same as each piece on its

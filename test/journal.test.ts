@@ -270,7 +270,9 @@ describe("The Journal", () => {
     await photograph(at(600_000, 0, may(3, 23, 30)));
 
     expect(await told()).toEqual(["2024-05-05…2024-05-05: Belvane", "2024-05-03…2024-05-03: Ardencia"]);
-  });
+    // Importing the photo recomputes all the zones, those of 9,000 km of flights among them, as long as Imports don't
+    // update Inferred Legs incrementally.
+  }, 20_000);
 
   it("leaves a Leg from one day to another out of the later day, though a photo was taken on it first", async () => {
     await startWith([ardencia, belvane]);

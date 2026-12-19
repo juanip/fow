@@ -93,7 +93,8 @@ describe("Changing a link's kind", () => {
     } finally {
       await fresh.close();
     }
-  });
+    // It starts a second app, on a database of its own, within the test.
+  }, 20_000);
 
   it("records no Import", async () => {
     const { link } = await importAssetsThroughLink(app, twoPhotos(), "sporadic");

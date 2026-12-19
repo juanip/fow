@@ -35,24 +35,41 @@ function parchment(): ImageData {
 }
 
 const HATCH_SIZE = 12;
-/** How many pixels apart the hatch's strokes are: it divides the tile, so the strokes run on across tiles. */
-const HATCH_SPACING = 6;
+const HATCH_INK = "#6e502d";
 
-/**
- * Close diagonal ink strokes on a wash of paper, reading as Fog at about 70%: a third of it is ink at about three
- * quarters opacity, the rest paper at about three fifths, so most of the base map is veiled while the land still shows.
- */
-function hatch(): ImageData {
+/** How diagonal ink strokes on a wash of paper look: sizes in pixels, opacities from 0 to 255. */
+interface Strokes {
+  /** How far apart the strokes are: it divides the tile, so the strokes run on across tiles. */
+  spacing: number;
+  width: number;
+  inkAlpha: number;
+  paperAlpha: number;
+}
+
+/** Diagonal ink strokes on a wash of paper. */
+function diagonalStrokes({ spacing, width, inkAlpha, paperAlpha }: Strokes): ImageData {
   const image = new ImageData(HATCH_SIZE, HATCH_SIZE);
-  const stroke = [...rgb("#6e502d"), 190];
-  const paper = [...rgb(PARCHMENT_LIGHT), 160];
+  const stroke = [...rgb(HATCH_INK), inkAlpha];
+  const paper = [...rgb(PARCHMENT_LIGHT), paperAlpha];
   for (let y = 0; y < HATCH_SIZE; y++) {
     for (let x = 0; x < HATCH_SIZE; x++) {
-      image.data.set((x + y) % HATCH_SPACING <= 1 ? stroke : paper, (y * HATCH_SIZE + x) * 4);
+      image.data.set((x + y) % spacing < width ? stroke : paper, (y * HATCH_SIZE + x) * 4);
     }
   }
   return image;
 }
+
+/**
+ * Close strokes, reading as Fog at about 70%: a third of it is ink at about three quarters opacity, the rest paper at
+ * about three fifths, so most of the base map is veiled while the land still shows.
+ */
+const hatch = () => diagonalStrokes({ spacing: 6, width: 2, inkAlpha: 190, paperAlpha: 160 });
+
+/**
+ * Sparse, fainter strokes, reading as Fog at about 50%: a twelfth of it is ink at about three fifths opacity, the rest
+ * paper at under half, so the base map shows through more than under the hatch.
+ */
+const lightHatch = () => diagonalStrokes({ spacing: 12, width: 1, inkAlpha: 150, paperAlpha: 115 });
 
 /** A width at zoom 8, 13 and 17: the frontier stays thin far out, so it doesn't swallow small zones. */
 const frontierWidth = (z8: number, z13: number, z17: number): ExpressionSpecification => [
@@ -103,6 +120,7 @@ export const cartographer: Skin = {
       "line-opacity": byZoom(0.8, 0.5, 0.15),
     },
   },
+  inferredZone: { "fill-pattern": "light-hatch" },
   transitZone: { "fill-pattern": "hatch" },
   fog: { "fill-pattern": "parchment" },
   // A burnt band and a thin hand-drawn ink line.
@@ -119,7 +137,7 @@ export const cartographer: Skin = {
     water: { "fill-color": "#8fa59c", "fill-opacity": 0.5 },
     borders: { "line-color": "#6b4a2a", "line-opacity": 0.45, "line-width": 1, "line-dasharray": [4, 3] },
   },
-  images: { parchment, hatch },
+  images: { parchment, hatch, "light-hatch": lightHatch },
   interface: {
     "--map-background": AGED_PAPER,
     "--panel-background": PAPER,
