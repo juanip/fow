@@ -4,11 +4,13 @@ import type {
   LineLayerSpecification,
   SymbolLayerSpecification,
 } from "maplibre-gl";
+import type { Side, Stance } from "../footprints.ts";
 import type { ThematicNames } from "../i18n/thematic-names.ts";
 
 export type FillPaint = NonNullable<FillLayerSpecification["paint"]>;
 export type LinePaint = NonNullable<LineLayerSpecification["paint"]>;
 export type TextPaint = NonNullable<SymbolLayerSpecification["paint"]>;
+export type IconPaint = NonNullable<SymbolLayerSpecification["paint"]>;
 export type TextSize = NonNullable<SymbolLayerSpecification["layout"]>["text-size"];
 
 /**
@@ -43,13 +45,43 @@ export interface BaseMapLook {
  * tilts with itself, at a size that changes with the zoom.
  */
 export interface CurrentPositionLook {
-  /** Built when the map first needs it, centred on the Current Position. */
-  image: () => ImageData;
+  /**
+   * Built when the map first needs it, centred on the Current Position: one for each stance of the explorer's feet,
+   * side by side while still, and stepping forward in turn while moving.
+   */
+  image: (stance: Stance) => ImageData;
   /** How many of the image's pixels make one pixel of the screen, at size 1. */
   pixelRatio: number;
   /** The image's scale, by zoom: small far out, so it hides little of the map; larger close up. */
   size: ExpressionSpecification;
 }
+
+/**
+ * How a Skin draws the footprints the explorer leaves as they move: an image of each foot's print facing north, which
+ * the map turns to the way the explorer faced, tilts with itself, sets aside from the path towards its own side, and
+ * tints and fades as the print ages.
+ */
+export interface FootprintsLook {
+  /**
+   * Built when the map first needs it, centred: a signed-distance image, which the map fills with the paint's
+   * `icon-color` and can surround with a halo.
+   */
+  image: (side: Side) => ImageData;
+  /** How many of the image's pixels make one pixel of the screen, at size 1. */
+  pixelRatio: number;
+  /** The image's scale, by zoom. */
+  size: ExpressionSpecification;
+  /** How far from the path each print lies, towards its own side, in pixels of the screen at size 1. */
+  sideways: number;
+  /** How a print looks as it ages, from when it is left until it is gone: its paints read its age with `printAge`. */
+  paint: IconPaint;
+}
+
+/**
+ * A footprint's age, in milliseconds since it was left, for the paints of `FootprintsLook`; 0 until the map is told.
+ * It changes every frame, so the map keeps it apart from the print's own properties.
+ */
+export const printAge: ExpressionSpecification = ["number", ["feature-state", "age"], 0];
 
 /** The CSS custom properties the interface's stylesheet is written with: every Skin gives them all. */
 export interface InterfaceProperties {
@@ -94,6 +126,8 @@ export interface Skin {
   images: Record<string, () => ImageData>;
   /** Where the explorer stands, and which way they face. */
   currentPosition: CurrentPositionLook;
+  /** The trail of prints the explorer leaves as they move, under the Current Position. */
+  footprints: FootprintsLook;
   interface: InterfaceProperties;
   /** The colour of the browser's own interface around the app (`theme-color`). */
   themeColor: string;

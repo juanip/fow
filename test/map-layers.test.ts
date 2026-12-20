@@ -2,7 +2,8 @@ import type * as maplibregl from "maplibre-gl";
 import type { LayerSpecification } from "maplibre-gl";
 import { describe, expect, test } from "vitest";
 import type { FogQueryResult } from "../src/web/fog.ts";
-import { showCurrentPosition, showZones, styleFor } from "../src/web/map-layers.ts";
+import type { Print } from "../src/web/footprints.ts";
+import { ageFootprints, showCurrentPosition, showFootprints, showZones, styleFor } from "../src/web/map-layers.ts";
 import { DEFAULT_SKIN } from "../src/web/skins/index.ts";
 
 /** A Fog Query's answer with an Explored Zone, so that some street names show. */
@@ -62,6 +63,7 @@ function recordingMap(): { map: maplibregl.Map; data: Map<string, unknown> } {
         return Promise.resolve();
       },
     }),
+    removeFeatureState: () => undefined,
   };
   return { map: map as unknown as maplibregl.Map, data };
 }
@@ -81,12 +83,12 @@ describe("the Current Position", () => {
     const { source } = topLayer();
     const { map, data } = recordingMap();
 
-    showCurrentPosition(map, { position: here, heading: 135 });
+    showCurrentPosition(map, { position: here, heading: 135, stance: "standing" });
 
     expect(source && sources[source]?.type).toBe("geojson");
     expect(source && data.get(source)).toEqual({
       type: "Feature",
-      properties: { heading: 135 },
+      properties: { heading: 135, stance: "standing" },
       geometry: { type: "Point", coordinates: [-58.3816, -34.6037] },
     });
   });
@@ -95,7 +97,7 @@ describe("the Current Position", () => {
     const { source } = topLayer();
     const { map, data } = recordingMap();
 
-    showCurrentPosition(map, { position: here, heading: null });
+    showCurrentPosition(map, { position: here, heading: null, stance: "standing" });
 
     expect(source && data.get(source)).toMatchObject({ properties: { heading: 0 } });
   });
@@ -116,9 +118,99 @@ describe("the Current Position", () => {
     const { source } = topLayer();
     const { map, data } = recordingMap();
 
-    showCurrentPosition(map, { position: here, heading: 135 });
+    showCurrentPosition(map, { position: here, heading: 135, stance: "standing" });
     showCurrentPosition(map, null);
 
     expect(source && data.get(source)).toEqual({ type: "FeatureCollection", features: [] });
+  });
+});
+
+describe("the marker's feet", () => {
+  test("are drawn in the stance the explorer's walk puts them in", () => {
+    const { layer, source } = topLayer();
+    const { map, data } = recordingMap();
+
+    showCurrentPosition(map, { position: here, heading: 0, stance: "leftAhead" });
+
+    expect(source && data.get(source)).toMatchObject({ properties: { stance: "leftAhead" } });
+    expect(layer?.type === "symbol" && layer.layout?.["icon-image"]).toEqual([
+      "concat",
+      "current-position-",
+      ["get", "stance"],
+    ]);
+  });
+});
+
+const prints: Print[] = [
+  { id: 7, position: here, heading: 90, side: "left", bornAt: 1000 },
+  { id: 8, position: { lat: -34.6036, lon: -58.3815 }, heading: 95, side: "right", bornAt: 2000 },
+];
+
+/** The layer just under the Current Position's, and the source it draws. */
+function footprintsLayer(): { layer: LayerSpecification | undefined; source: string | undefined } {
+  const layer = styleFor(DEFAULT_SKIN, "es").layers.at(-2);
+  return { layer, source: layer && "source" in layer ? layer.source : undefined };
+}
+
+describe("the footprints", () => {
+  test("are drawn by the map, just under the Current Position, each where it was left", () => {
+    const { sources } = styleFor(DEFAULT_SKIN, "es");
+    const { source } = footprintsLayer();
+    const { map, data } = recordingMap();
+
+    showFootprints(map, prints);
+
+    expect(source && sources[source]?.type).toBe("geojson");
+    expect(source && data.get(source)).toEqual({
+      type: "FeatureCollection",
+      features: [
+        {
+          type: "Feature",
+          id: 7,
+          properties: { heading: 90, side: "left" },
+          geometry: { type: "Point", coordinates: [-58.3816, -34.6037] },
+        },
+        {
+          type: "Feature",
+          id: 8,
+          properties: { heading: 95, side: "right" },
+          geometry: { type: "Point", coordinates: [-58.3815, -34.6036] },
+        },
+      ],
+    });
+  });
+
+  // The prints are marks on the paper: they turn and tilt with the map, like everything drawn on it.
+  test("are turned to the way the explorer faced, on the map, and set aside towards their own foot's side", () => {
+    const { layer } = footprintsLayer();
+    const sideways = DEFAULT_SKIN.footprints.sideways;
+
+    expect(layer?.type).toBe("symbol");
+    expect(layer?.type === "symbol" && layer.layout).toMatchObject({
+      "icon-image": ["concat", "footprint-", ["get", "side"]],
+      "icon-rotate": ["get", "heading"],
+      "icon-rotation-alignment": "map",
+      "icon-pitch-alignment": "map",
+      "icon-offset": ["match", ["get", "side"], "left", ["literal", [-sideways, 0]], ["literal", [sideways, 0]]],
+    });
+  });
+
+  // The age changes every frame: as a property of the print, the map would have to take in its data again each time.
+  test("are told their age apart from their data, each by its own name", () => {
+    const { source } = footprintsLayer();
+    const states: unknown[] = [];
+    const map = {
+      getSource: () => ({}),
+      setFeatureState: (target: unknown, state: unknown) => {
+        states.push([target, state]);
+      },
+    } as unknown as maplibregl.Map;
+
+    ageFootprints(map, prints, 2500);
+
+    expect(states).toEqual([
+      [{ source, id: 7 }, { age: 1500 }],
+      [{ source, id: 8 }, { age: 500 }],
+    ]);
   });
 });

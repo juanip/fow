@@ -1,6 +1,7 @@
 import type { ExpressionSpecification } from "maplibre-gl";
-import { engravedFeet } from "./feet.ts";
-import { byZoom, type Skin } from "./skin.ts";
+import { PRINT_LIFE } from "../footprints.ts";
+import { blurredFootprint, engravedFeet } from "./feet.ts";
+import { byZoom, printAge, type Skin } from "./skin.ts";
 import { mix, rgb, seededRandom, tileableNoise } from "./textures.ts";
 
 const PARCHMENT_LIGHT = "#ead9b0";
@@ -105,6 +106,28 @@ const FOOT_ON_SCREEN: readonly (readonly [zoom: number, pixels: number])[] = [
   [20, 110],
 ];
 
+/** An image's scale by zoom, for its feet to be as long on the screen as `FOOT_ON_SCREEN` says, times `scale`. */
+const feetSize = (footLength: number, pixelRatio: number, scale = 1): ExpressionSpecification =>
+  [
+    "interpolate",
+    ["exponential", 2],
+    ["zoom"],
+    ...FOOT_ON_SCREEN.flatMap(([zoom, pixels]) => [zoom, (scale * pixels) / (footLength / pixelRatio)]),
+  ] as ExpressionSpecification;
+
+/** A footprint's image: its side, in pixels, at twice the screen's density, and the foot's length in it. */
+const PRINT_IMAGE = 96;
+const PRINT_PIXEL_RATIO = 2;
+const PRINT_FOOT_LENGTH = 0.7 * PRINT_IMAGE;
+
+/** A footprint's colour as the ink dries, and its haze while it is still wet. */
+const DRY_INK = FADED_INK;
+const WET_HAZE = "rgb(62 40 20 / 0.6)";
+
+/** A value as a footprint ages, through pairs of age in milliseconds and value. */
+const byPrintAge = (...stops: (number | string)[]): ExpressionSpecification =>
+  ["interpolate", ["linear"], printAge, ...stops] as ExpressionSpecification;
+
 /** The antique cartographer: a parchment world where the explored land is inked and washed in ochre watercolour. */
 export const cartographer: Skin = {
   baseMap: {
@@ -157,14 +180,24 @@ export const cartographer: Skin = {
   images: { parchment, hatch, "light-hatch": lightHatch },
   // A pair of bare feet engraved in ink, where the explorer stands.
   currentPosition: {
-    image: () => engravedFeet(FEET_IMAGE, FOOT_LENGTH, { ink: INK, paper: PAPER }),
+    image: (stance) => engravedFeet(FEET_IMAGE, FOOT_LENGTH, { ink: INK, paper: PAPER }, stance),
     pixelRatio: FEET_PIXEL_RATIO,
-    size: [
-      "interpolate",
-      ["exponential", 2],
-      ["zoom"],
-      ...FOOT_ON_SCREEN.flatMap(([zoom, pixels]) => [zoom, pixels / (FOOT_LENGTH / FEET_PIXEL_RATIO)]),
-    ] as ExpressionSpecification,
+    size: feetSize(FOOT_LENGTH, FEET_PIXEL_RATIO),
+  },
+  // Prints of wet ink, a little smaller than the feet: each bleeds a dark haze into the paper, which soaks in within a
+  // second, then dries from dark brown to faded sepia and fades out.
+  footprints: {
+    image: (side) => blurredFootprint(PRINT_IMAGE, PRINT_FOOT_LENGTH, side),
+    pixelRatio: PRINT_PIXEL_RATIO,
+    size: feetSize(PRINT_FOOT_LENGTH, PRINT_PIXEL_RATIO, 0.87),
+    sideways: (0.33 * PRINT_FOOT_LENGTH) / PRINT_PIXEL_RATIO,
+    paint: {
+      "icon-color": byPrintAge(600, INK, 2200, DRY_INK),
+      "icon-opacity": byPrintAge(0, 0, 250, 1, 2200, 1, PRINT_LIFE, 0),
+      "icon-halo-color": WET_HAZE,
+      "icon-halo-width": byPrintAge(0, 5, 800, 0),
+      "icon-halo-blur": byPrintAge(0, 4, 800, 0),
+    },
   },
   interface: {
     "--map-background": AGED_PAPER,

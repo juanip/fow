@@ -15,6 +15,7 @@ import {
 import { watchCompass } from "./compass.ts";
 import { setUpConnectorsSection } from "./connectors.ts";
 import { watchCurrentPosition } from "./current-position.ts";
+import { emptyTrail, heard, nextTrail, settled, stanceOf, type Stance } from "./footprints.ts";
 import { MAX_LATITUDE, type FogQueryResult } from "./fog.ts";
 import { setUpGazetteerSection } from "./gazetteer.ts";
 import { chosenLanguage, localeFor, type Language } from "./i18n/locale.ts";
@@ -29,8 +30,10 @@ import { fetchJournal, setUpJournalList } from "./journal.ts";
 import { setUpLanguageSelector } from "./language-selector.ts";
 import { setUpMapControls } from "./map-controls.ts";
 import {
+  ageFootprints,
   provideImages,
   showCurrentPosition,
+  showFootprints,
   showKnownPlaces,
   showNamesIn,
   showZones,
@@ -116,15 +119,52 @@ let heading = unknownHeading();
 let drawnHeading: number | null = null;
 let markerDrawPending = false;
 
-/** Draws the Skin's marker as the Current Position and the heading now are, at the next frame: once, however often asked. */
+// The footprints the explorer leaves as they move, and the steps of the marker's feet: animated frame by frame while
+// the explorer moves or a print still shows, and not at all once the trail settles.
+let trail = emptyTrail();
+/** The prints last drawn, and the stance the marker's feet were last drawn in. */
+let drawnPrints = trail.prints;
+let drawnStance: Stance = "standing";
+let trailAnimating = false;
+
+/**
+ * Draws the Skin's marker as the Current Position, the heading and the feet's stance now are, at the next frame: once,
+ * however often asked.
+ */
 function drawCurrentPosition(): void {
   if (markerDrawPending) return;
   markerDrawPending = true;
-  requestAnimationFrame(() => {
+  requestAnimationFrame((now) => {
     markerDrawPending = false;
     drawnHeading = heading.degrees;
-    showCurrentPosition(map, currentPosition && { position: currentPosition, heading: heading.degrees });
+    drawnStance = stanceOf(trail, now);
+    showCurrentPosition(
+      map,
+      currentPosition && { position: currentPosition, heading: heading.degrees, stance: drawnStance },
+    );
   });
+}
+
+/** Moves the trail on to this frame: leaves and drops prints, ages them, and steps the marker's feet. */
+function animateTrail(now: number): void {
+  trail = nextTrail(trail, now, currentPosition && { position: currentPosition, heading: heading.degrees ?? 0 });
+  if (trail.prints !== drawnPrints) {
+    drawnPrints = trail.prints;
+    showFootprints(map, drawnPrints);
+  }
+  ageFootprints(map, trail.prints, now);
+  if (stanceOf(trail, now) !== drawnStance) drawCurrentPosition();
+  trailAnimating = !settled(trail, now);
+  if (trailAnimating) requestAnimationFrame(animateTrail);
+}
+
+/** Learns whether the explorer is moving, and animates the trail while it is unsettled. */
+function learnMovement(moving: boolean): void {
+  trail = heard(trail, performance.now(), moving);
+  if (!trailAnimating && !settled(trail, performance.now())) {
+    trailAnimating = true;
+    requestAnimationFrame(animateTrail);
+  }
 }
 
 /** Learns which way the explorer faces, and turns the marker when it has turned enough to be seen. */
@@ -138,6 +178,7 @@ watchCurrentPosition({
   known(position, movement) {
     currentPosition = position;
     heading = nextHeading(heading, movement);
+    learnMovement(movement !== "still");
     drawCurrentPosition();
     duringOpening({ position });
     // The compass only matters where the explorer is: on iOS, it is asked for once the Current Position is known.
@@ -150,6 +191,7 @@ watchCurrentPosition({
   },
   lost() {
     currentPosition = null;
+    learnMovement(false);
     drawCurrentPosition();
   },
 });

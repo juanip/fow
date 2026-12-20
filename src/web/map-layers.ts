@@ -6,6 +6,7 @@ import type {
   LayerSpecification,
   StyleSpecification,
 } from "maplibre-gl";
+import { ageOf, type Print, type Stance } from "./footprints.ts";
 import { exploredFrom, fogFrom, inferredFogFrom, transitFogFrom, type FogQueryResult } from "./fog.ts";
 import type { Language } from "./i18n/locale.ts";
 import type { KnownPlaces } from "./known-places.ts";
@@ -25,8 +26,11 @@ const TRANSIT_FOG = "transit-fog";
 const EXPLORED = "explored";
 const KNOWN_PLACES = "known-places";
 const CURRENT_POSITION = "current-position";
-/** The Skin's image of the Current Position, by the name the map knows it. */
-const CURRENT_POSITION_IMAGE = "current-position";
+/** The Skin's images of the Current Position, one for each stance of the feet, by the names the map knows them. */
+const CURRENT_POSITION_IMAGE = "current-position-";
+const FOOTPRINTS = "footprints";
+/** The Skin's images of a footprint, one for each foot, by the names the map knows them. */
+const FOOTPRINT_IMAGE = "footprint-";
 
 const STREET_NAMES = "street-names";
 /**
@@ -47,7 +51,8 @@ const nowhere: FeatureCollection<Point> = { type: "FeatureCollection", features:
  * The map's layers in the Skin's looks, their names in `language` where the base map has them. From the bottom up: the
  * base map, the wash on the Explored Zone, the Inferred Zone, the Transit Zone, the Fog and its frontier, the land's
  * silhouette through the Fog, the names: the streets' where `showZones` finds them explored, and the Known Places'
- * (`showKnownPlaces`), whole; and the Skin's marker of the Current Position above everything (`showCurrentPosition`).
+ * (`showKnownPlaces`), whole; the footprints the explorer leaves as they move (`showFootprints`); and the Skin's marker
+ * of the Current Position above everything (`showCurrentPosition`).
  * The base map's own place names aren't shown.
  */
 export function styleFor(skin: Skin, language: Language): StyleSpecification {
@@ -139,11 +144,34 @@ export function styleFor(skin: Skin, language: Language): StyleSpecification {
       paint: look.names.paint,
     },
     {
+      id: FOOTPRINTS,
+      type: "symbol",
+      source: FOOTPRINTS,
+      layout: {
+        "icon-image": ["concat", FOOTPRINT_IMAGE, ["get", "side"]],
+        "icon-size": skin.footprints.size,
+        "icon-rotate": ["get", "heading"],
+        "icon-rotation-alignment": "map",
+        "icon-pitch-alignment": "map",
+        // In the print's own frame, turned with it: towards the left of the path for a left foot.
+        "icon-offset": [
+          "match",
+          ["get", "side"],
+          "left",
+          ["literal", [-skin.footprints.sideways, 0]],
+          ["literal", [skin.footprints.sideways, 0]],
+        ],
+        "icon-allow-overlap": true,
+        "icon-ignore-placement": true,
+      },
+      paint: skin.footprints.paint,
+    },
+    {
       id: CURRENT_POSITION,
       type: "symbol",
       source: CURRENT_POSITION,
       layout: {
-        "icon-image": CURRENT_POSITION_IMAGE,
+        "icon-image": ["concat", CURRENT_POSITION_IMAGE, ["get", "stance"]],
         "icon-size": skin.currentPosition.size,
         "icon-rotate": ["get", "heading"],
         "icon-rotation-alignment": "map",
@@ -171,6 +199,7 @@ export function styleFor(skin: Skin, language: Language): StyleSpecification {
       [TRANSIT_FOG]: { type: "geojson", data: transitFogFrom(empty) },
       [EXPLORED]: { type: "geojson", data: exploredFrom(empty) },
       [KNOWN_PLACES]: { type: "geojson", data: noPlaces },
+      [FOOTPRINTS]: { type: "geojson", data: nowhere },
       [CURRENT_POSITION]: { type: "geojson", data: nowhere },
     },
     layers,
@@ -194,26 +223,60 @@ export function showKnownPlaces(map: maplibregl.Map, places: KnownPlaces): void 
   void map.getSource<maplibregl.GeoJSONSource>(KNOWN_PLACES)?.setData(places);
 }
 
-/** The Current Position, and which way the explorer faces there, in degrees clockwise from north, if known. */
+/**
+ * The Current Position, which way the explorer faces there, in degrees clockwise from north, if known, and how their
+ * feet stand.
+ */
 export interface PositionAndHeading {
   position: LatLon;
   heading: number | null;
+  stance: Stance;
 }
 
 /**
- * Draws the Current Position where it is, turned to the explorer's heading (north while it is unknown), or nowhere once
- * it is lost. The map draws it itself, as one of its layers: a marker of the page over the map makes the map stutter
+ * Draws the Current Position where it is, turned to the explorer's heading (north while it is unknown), its feet in
+ * their stance, or nowhere once it is lost. The map draws it itself, as one of its layers: a marker of the page over the map makes the map stutter
  * while it moves, on a phone.
  */
 export function showCurrentPosition(map: maplibregl.Map, explorer: PositionAndHeading | null): void {
   const data: Feature<Point> | FeatureCollection<Point> = explorer
     ? {
         type: "Feature",
-        properties: { heading: explorer.heading ?? 0 },
+        properties: { heading: explorer.heading ?? 0, stance: explorer.stance },
         geometry: { type: "Point", coordinates: [explorer.position.lon, explorer.position.lat] },
       }
     : nowhere;
   void map.getSource<maplibregl.GeoJSONSource>(CURRENT_POSITION)?.setData(data);
+}
+
+/**
+ * Draws these footprints, each where it was left, in place of those drawn before. Their age, which changes every frame,
+ * the map is told apart (`ageFootprints`), again after this: they show nothing until it is.
+ */
+export function showFootprints(map: maplibregl.Map, prints: readonly Print[]): void {
+  const data: FeatureCollection<Point> = {
+    type: "FeatureCollection",
+    features: prints.map((print) => ({
+      type: "Feature",
+      id: print.id,
+      properties: { heading: print.heading, side: print.side },
+      geometry: { type: "Point", coordinates: [print.position.lon, print.position.lat] },
+    })),
+  };
+  const source = map.getSource<maplibregl.GeoJSONSource>(FOOTPRINTS);
+  if (!source) return;
+  void source.setData(data);
+  // The ages of the prints gone go with them; those still drawn are told theirs again before the next frame.
+  map.removeFeatureState({ source: FOOTPRINTS });
+}
+
+/**
+ * Tells the map how old each footprint is at `now`, for the Skin's paints to age it. Kept apart from the prints' data:
+ * the map takes in a source's data again, in its worker, whenever it changes.
+ */
+export function ageFootprints(map: maplibregl.Map, prints: readonly Print[], now: number): void {
+  if (!map.getSource(FOOTPRINTS)) return;
+  for (const print of prints) map.setFeatureState({ source: FOOTPRINTS, id: print.id }, { age: ageOf(print, now) });
 }
 
 function road(id: string, classes: string[], paint: LinePaint, minzoom = 0): LayerSpecification {
@@ -229,13 +292,25 @@ function road(id: string, classes: string[], paint: LinePaint, minzoom = 0): Lay
   };
 }
 
-/** Builds the Skin's images, its patterns' and its Current Position's, when the map first asks for them. */
+const STANCES: readonly Stance[] = ["standing", "leftAhead", "rightAhead"];
+
+/**
+ * Builds the Skin's images, its patterns', its Current Position's and its footprints', when the map first asks for
+ * them.
+ */
 export function provideImages(map: maplibregl.Map, skin: Skin): void {
   map.setMissingStyleImageResolver((id) => {
     if (map.hasImage(id)) return;
-    if (id === CURRENT_POSITION_IMAGE) {
+    const stance = STANCES.find((name) => id === CURRENT_POSITION_IMAGE + name);
+    if (stance) {
       const look = skin.currentPosition;
-      map.addImage(id, look.image(), { pixelRatio: look.pixelRatio });
+      map.addImage(id, look.image(stance), { pixelRatio: look.pixelRatio });
+      return;
+    }
+    const side = (["left", "right"] as const).find((name) => id === FOOTPRINT_IMAGE + name);
+    if (side) {
+      const look = skin.footprints;
+      map.addImage(id, look.image(side), { pixelRatio: look.pixelRatio, sdf: true });
       return;
     }
     const build = skin.images[id];
