@@ -17,6 +17,7 @@ import {
 } from "./support/gazetteer-app.ts";
 import { geoNamesDirectory, type SyntheticName, type SyntheticPlace } from "./support/geonames.ts";
 import { changeKind, importAssets, importAssetsThroughLink } from "./support/immich.ts";
+import { recordLivePoints, SESSION } from "./support/live-exploration.ts";
 import { metersAway } from "./support/spot.ts";
 import { timelineJson, type PathStep } from "./support/timeline-builder.ts";
 
@@ -301,6 +302,17 @@ describe("The Journal", () => {
     expect(await told()).toEqual(["2024-05-03…2024-05-03: Ardencia"]);
 
     await travel(at(...AT_BELVANE, may(10)));
+
+    expect(await told()).toEqual(["2024-05-10…2024-05-10: Belvane", "2024-05-03…2024-05-03: Ardencia"]);
+  });
+
+  it("follows Live Exploration, with no Import", async () => {
+    await startWith([ardencia, belvane]);
+    await travel(at(...AT_ARDENCIA, may(3)));
+    expect(await told()).toEqual(["2024-05-03…2024-05-03: Ardencia"]);
+
+    const [lat, lon] = metersAway(...AT_BELVANE);
+    await recordLivePoints(app, [{ lat, lon, accuracyMeters: 10, recordedAt: may(10), liveSession: SESSION }]);
 
     expect(await told()).toEqual(["2024-05-10…2024-05-10: Belvane", "2024-05-03…2024-05-03: Ardencia"]);
   });

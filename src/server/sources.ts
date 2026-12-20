@@ -98,8 +98,9 @@ const LINK_COLUMNS = "id::int AS id, connector, alias, address, kind";
  */
 export const SOURCE_NAME = "coalesce(source.name, source.alias)";
 
-/** The Sources that are links the user can choose from: not the file Connector's, and not unlinked. */
-const IS_LINKED = "connector <> 'file' AND unlinked_at IS NULL";
+/** The Sources that are links the user can choose from: of a service the user links, and not unlinked. */
+const IS_LINKED = `connector IN (${LINKABLE_CONNECTORS.map((connector) => `'${connector}'`).join(", ")})
+                   AND unlinked_at IS NULL`;
 
 /** The links the user can choose from (not unlinked), in the order they were linked. */
 export async function listLinks(client: pg.ClientBase | pg.Pool): Promise<Link[]> {

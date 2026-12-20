@@ -9,6 +9,7 @@ import { importTimeline, queryFog } from "./support/api.ts";
 import { syntheticAsset, type FakeAsset } from "./support/fake-immich.ts";
 import { freshDatabase } from "./support/fresh-database.ts";
 import { changeKind, importAssets, importAssetsThroughLink } from "./support/immich.ts";
+import { recordLivePoints, type LivePoint } from "./support/live-exploration.ts";
 import { timeline } from "./support/timeline-builder.ts";
 
 let databaseUrl: string;
@@ -92,6 +93,21 @@ function photosAlong(signals: unknown[]): FakeAsset[] {
 }
 
 /**
+ * The app's recording of where and when the phone recorded these position signals, in a Live Session a day, sent a
+ * batch at a time as a device does.
+ */
+async function recordLive(signals: unknown[]): Promise<void> {
+  const points = signals.map((signal): LivePoint => {
+    const { lat, lon, time } = positionOf(signal);
+    const day = new Date(time).toISOString().slice(0, 10).replaceAll("-", "");
+    return { lat, lon, accuracyMeters: 10, recordedAt: time, liveSession: `00000000-0000-4000-8000-0000${day}` };
+  });
+  for (let start = 0; start < points.length; start += 1_000) {
+    await recordLivePoints(app, points.slice(start, start + 1_000));
+  }
+}
+
+/**
  * What the zones clear computed anew from the History, after the Imports so far cleared `afterImports`, with at least
  * these square meters of each kind of zone the History is expected to clear in the neighbourhood.
  */
@@ -159,6 +175,25 @@ describe("Exploration across Imports", () => {
       await expectSameAsComputedAgain(await queryFog(app, neighbourhood, 22), WITH_PHOTOS);
     },
     60_000,
+  );
+
+  it(
+    "clears the same as computing everything again with Live Exploration and Timeline Points interleaved",
+    async () => {
+      const signals = await aWeekOfSignals();
+      const photos = photosAlong(signals);
+
+      // The app recorded every other Point, and the photos land among them. Then the Timeline brings every Point,
+      // repeating those the app recorded, and the app sends again what it had recorded.
+      const recorded = signals.filter((_signal, index) => index % 2 === 0);
+      await recordLive(recorded);
+      await importAssets(app, photos);
+      await importTimeline(app, timeline({ rawSignals: signals }));
+      await recordLive(recorded);
+
+      await expectSameAsComputedAgain(await queryFog(app, neighbourhood, 22), WITH_PHOTOS);
+    },
+    90_000,
   );
 
   it(

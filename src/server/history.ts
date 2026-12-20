@@ -34,7 +34,7 @@ export async function addToHistory(
   client: pg.ClientBase,
   settings: Settings,
   sourceId: number,
-  entries: AsyncIterable<SourcePoint | InvalidEntry>,
+  entries: AsyncIterable<SourcePoint | InvalidEntry> | Iterable<SourcePoint | InvalidEntry>,
 ): Promise<ImportSummary> {
   await client.query("SELECT pg_advisory_xact_lock($1)", [IMPORT_LOCK]);
   const summary: ImportSummary = { read: 0, new: 0, duplicates: 0, imprecise: 0, invalid: 0 };

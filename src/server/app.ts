@@ -9,8 +9,15 @@ import { NAME_LANGUAGES, type NameLanguage } from "./geonames/dump.ts";
 import { addToHistory, followSourceKinds, historyIsEmpty, lastPoint } from "./history.ts";
 import { listImports, recordImport, type ImportRange } from "./imports.ts";
 import { ImmichError, readImmichLibrary, testImmichConnection } from "./connectors/immich.ts";
-import { readJournal, recomputeJournal, recomputeOutdatedJournal } from "./journal.ts";
+import {
+  journalIsOutdated,
+  markJournalOutdated,
+  readJournal,
+  recomputeJournal,
+  recomputeOutdatedJournal,
+} from "./journal.ts";
 import { knownPlacesIn } from "./known-places.ts";
+import { addLivePoints, livePointBatchSchema, type LivePointBatch } from "./live-exploration.ts";
 import { explorerSchema, keptName, MAX_EXPLORER_NAME_LENGTH, readExplorer, storeExplorer, type Explorer } from "./explorer.ts";
 import { migrate } from "./migrate.ts";
 import {
@@ -431,6 +438,21 @@ export async function buildApp(options: AppOptions): Promise<App> {
     },
   );
 
+  // Answers once the zones follow the Points, so that the device can redraw the map at once. The Journal, derived
+  // again from the whole History, would take too long after every batch: it follows when it is next read.
+  app.post<{ Body: LivePointBatch }>(
+    "/api/live-exploration/points",
+    { schema: { body: livePointBatchSchema } },
+    async (request) =>
+      inTransaction(pool, async (client) => {
+        const current = await lockAndReadSettings(client);
+        const summary = await addLivePoints(client, current, request.body.points);
+        await updateZones(client, current);
+        await markJournalOutdated(client);
+        return summary;
+      }),
+  );
+
   app.get("/api/connectors", async () => ({
     file: { sources: await listSources(pool) },
     immich: { suggestedAddress: options.immichAddress ?? DEFAULT_IMMICH_ADDRESS },
@@ -498,9 +520,15 @@ export async function buildApp(options: AppOptions): Promise<App> {
     return { empty, lastPoint: latest };
   });
 
-  app.get<{ Querystring: { lang: NameLanguage } }>("/api/journal", { schema: journalSchema }, async (request) =>
-    readJournal(pool, request.query.lang),
-  );
+  // Live Exploration leaves the Journal outdated, to be derived again when it is next read.
+  app.get<{ Querystring: { lang: NameLanguage } }>("/api/journal", { schema: journalSchema }, async (request) => {
+    if (await journalIsOutdated(pool, settings)) {
+      await inTransaction(pool, async (client) => {
+        await recomputeOutdatedJournal(client, await lockAndReadSettings(client));
+      });
+    }
+    return readJournal(pool, request.query.lang);
+  });
 
   app.get("/api/settings", (_request, reply) => reply.send(settings));
 

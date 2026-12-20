@@ -59,13 +59,29 @@ function computedWith(settings: Settings) {
   };
 }
 
-/** Derives the stored days again if an older version of the Journal, or other Settings, derived them. */
-export async function recomputeOutdatedJournal(client: pg.ClientBase, settings: Settings): Promise<void> {
-  await lockExploration(client);
+/**
+ * Whether the stored days are outdated: an older version of the Journal, or other Settings, derived them, or the History
+ * changed since without deriving them again.
+ */
+export async function journalIsOutdated(client: pg.ClientBase | pg.Pool, settings: Settings): Promise<boolean> {
   const { rowCount } = await client.query("SELECT FROM journal WHERE settings = $1::jsonb", [
     JSON.stringify(computedWith(settings)),
   ]);
-  if (rowCount === 0) await recomputeJournal(client, settings);
+  return rowCount === 0;
+}
+
+/** Derives the stored days again if they are outdated. */
+export async function recomputeOutdatedJournal(client: pg.ClientBase, settings: Settings): Promise<void> {
+  await lockExploration(client);
+  if (await journalIsOutdated(client, settings)) await recomputeJournal(client, settings);
+}
+
+/**
+ * Marks the stored days outdated, for a change of the History too frequent to derive them again each time: they are
+ * derived again when next read. Run it within the exploration lock.
+ */
+export async function markJournalOutdated(client: pg.ClientBase): Promise<void> {
+  await client.query("DELETE FROM journal");
 }
 
 /**
