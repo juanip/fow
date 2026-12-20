@@ -1,9 +1,8 @@
-import pg from "pg";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { buildApp, type App } from "../src/server/app.ts";
-import { readHistory, type StoredPoint } from "../src/server/history.ts";
 import { importTimeline, listImports, queryFog, type ImportReport } from "./support/api.ts";
 import { freshDatabase } from "./support/fresh-database.ts";
+import { historyIn } from "./support/history.ts";
 import { metersAway } from "./support/spot.ts";
 import { timelineJson, type PathStep } from "./support/timeline-builder.ts";
 
@@ -26,15 +25,7 @@ function step(northMeters: number, eastMeters: number, seconds: number): PathSte
   return { lat, lon, time: time.toISOString() };
 }
 
-async function history(): Promise<StoredPoint[]> {
-  const client = new pg.Client({ connectionString: databaseUrl });
-  await client.connect();
-  try {
-    return await readHistory(client);
-  } finally {
-    await client.end();
-  }
-}
+const history = () => historyIn(databaseUrl);
 
 async function importReport(contents: string): Promise<ImportReport> {
   const response = await importTimeline(app, contents);

@@ -520,7 +520,8 @@ export async function buildApp(options: AppOptions): Promise<App> {
     return { empty, lastPoint: latest };
   });
 
-  // Live Exploration leaves the Journal outdated, to be derived again when it is next read.
+  // Live Exploration leaves the Journal outdated, to be derived again when it is next read. Checked first without the
+  // exploration lock, so that reading an up-to-date Journal never waits for an Import; checked again under it.
   app.get<{ Querystring: { lang: NameLanguage } }>("/api/journal", { schema: journalSchema }, async (request) => {
     if (await journalIsOutdated(pool, settings)) {
       await inTransaction(pool, async (client) => {

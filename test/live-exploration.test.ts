@@ -1,9 +1,8 @@
-import pg from "pg";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { buildApp, type App } from "../src/server/app.ts";
-import { readHistory, type StoredPoint } from "../src/server/history.ts";
 import { importTimeline, isExplored, lastPoint, listImports, zonesAt } from "./support/api.ts";
 import { freshDatabase } from "./support/fresh-database.ts";
+import { historyIn } from "./support/history.ts";
 import { livePoint, OTHER_SESSION, recordLivePoints, sendLivePoints } from "./support/live-exploration.ts";
 import { metersAway } from "./support/spot.ts";
 import { timelineJson } from "./support/timeline-builder.ts";
@@ -20,15 +19,7 @@ afterEach(async () => {
   await app.close();
 });
 
-async function history(): Promise<StoredPoint[]> {
-  const client = new pg.Client({ connectionString: databaseUrl });
-  await client.connect();
-  try {
-    return await readHistory(client);
-  } finally {
-    await client.end();
-  }
-}
+const history = () => historyIn(databaseUrl);
 
 describe("Live Exploration Points", () => {
   it("enter the History with the Live Exploration Source and their Live Session, with no Import", async () => {

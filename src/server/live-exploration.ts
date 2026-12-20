@@ -83,6 +83,11 @@ export async function addLivePoints(
   settings: Settings,
   points: readonly LivePoint[],
 ): Promise<LiveExplorationSummary> {
-  const summary = await addToHistory(client, settings, await liveExplorationSourceId(client), sourcePoints(points));
-  return { read: summary.read, new: summary.new, duplicates: summary.duplicates, imprecise: summary.imprecise };
+  const { invalid, ...summary } = await addToHistory(
+    client,
+    settings,
+    await liveExplorationSourceId(client),
+    sourcePoints(points),
+  );
+  return summary;
 }

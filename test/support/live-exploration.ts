@@ -1,20 +1,11 @@
 import { expect } from "vitest";
 import type { App } from "../../src/server/app.ts";
-import type { LiveExplorationSummary } from "../../src/server/live-exploration.ts";
+import type { LiveExplorationSummary, LivePoint } from "../../src/server/live-exploration.ts";
 import { metersAway } from "./spot.ts";
 
-/** A Point as the app records it while open, in a Live Session. */
-export interface LivePoint {
-  lat: number;
-  lon: number;
-  accuracyMeters: number;
-  /** ISO 8601: the moment it was recorded on the device. */
-  recordedAt: string;
-  liveSession: string;
-}
-
-/** Two Live Sessions' identities, as a device makes them up: synthetic. */
+/** A Live Session's identity, as a device makes it up: synthetic. */
 export const SESSION = "6a1f6c1e-2f43-4d36-9a57-1d2c3b4a5e6f";
+/** Another Live Session's identity. */
 export const OTHER_SESSION = "0b9d8c7a-6e5f-4a3b-8c2d-1e0f9a8b7c6d";
 
 /**

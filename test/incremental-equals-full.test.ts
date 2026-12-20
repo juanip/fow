@@ -5,11 +5,12 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { syntheticTimeline } from "../bench/synthetic-history.ts";
 import { buildApp, type App } from "../src/server/app.ts";
 import type { FogQueryResult, ZoneKind } from "../src/server/fog-query.ts";
+import { MAX_LIVE_POINTS_IN_A_BATCH, type LivePoint } from "../src/server/live-exploration.ts";
 import { importTimeline, queryFog } from "./support/api.ts";
 import { syntheticAsset, type FakeAsset } from "./support/fake-immich.ts";
 import { freshDatabase } from "./support/fresh-database.ts";
 import { changeKind, importAssets, importAssetsThroughLink } from "./support/immich.ts";
-import { recordLivePoints, type LivePoint } from "./support/live-exploration.ts";
+import { recordLivePoints } from "./support/live-exploration.ts";
 import { timeline } from "./support/timeline-builder.ts";
 
 let databaseUrl: string;
@@ -102,8 +103,8 @@ async function recordLive(signals: unknown[]): Promise<void> {
     const day = new Date(time).toISOString().slice(0, 10).replaceAll("-", "");
     return { lat, lon, accuracyMeters: 10, recordedAt: time, liveSession: `00000000-0000-4000-8000-0000${day}` };
   });
-  for (let start = 0; start < points.length; start += 1_000) {
-    await recordLivePoints(app, points.slice(start, start + 1_000));
+  for (let start = 0; start < points.length; start += MAX_LIVE_POINTS_IN_A_BATCH) {
+    await recordLivePoints(app, points.slice(start, start + MAX_LIVE_POINTS_IN_A_BATCH));
   }
 }
 
