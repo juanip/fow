@@ -80,7 +80,7 @@ export function nextTrail(trail: Trail, now: number, explorer: Explorer | null):
       id: (last?.id ?? 0) + 1,
       position: explorer.position,
       heading: explorer.heading,
-      side: last?.side === "left" ? "right" : "left",
+      side: last ? otherSide(last.side) : "left",
       bornAt: now,
     };
     prints = [...prints, print];
@@ -90,14 +90,20 @@ export function nextTrail(trail: Trail, now: number, explorer: Explorer | null):
 }
 
 /**
- * How the marker's feet stand at `now`: while the explorer moves, the foot that left the last print stands ahead, and
- * the two pass each other halfway to the next print; still, they stand side by side.
+ * How the marker's feet stand at `now`: while the explorer moves, the foot that left the last print stands ahead, the
+ * two pass each other side by side, and the foot to leave the next print stands ahead as it is left; still, they stand
+ * side by side.
  */
 export function stanceOf(trail: Trail, now: number): Stance {
   const { last } = trail;
-  if (!isMoving(trail, now) || last === null || now - last.bornAt >= PRINT_EVERY / 2) return "standing";
-  return last.side === "left" ? "leftAhead" : "rightAhead";
+  if (!isMoving(trail, now) || last === null) return "standing";
+  const stride = (now - last.bornAt) / PRINT_EVERY;
+  if (stride >= 0.25 && stride < 0.75) return "standing";
+  const ahead = stride < 0.25 ? last.side : otherSide(last.side);
+  return ahead === "left" ? "leftAhead" : "rightAhead";
 }
+
+const otherSide = (side: Side): Side => (side === "left" ? "right" : "left");
 
 /** Whether nothing about the trail will change on its own: no print shows, and the explorer is still. */
 export function settled(trail: Trail, now: number): boolean {

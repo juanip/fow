@@ -120,12 +120,14 @@ describe("the marker's feet", () => {
     expect(stanceOf(emptyTrail(), 0)).toBe("standing");
   });
 
-  test("put forward the foot that left the last print, then pass each other halfway to the next", () => {
+  test("put forward the foot that left the last print, pass each other, then put forward the one to leave the next", () => {
     const trail = walked([0, 1000]);
 
     expect(stanceOf(trail, 1000)).toBe("rightAhead");
-    expect(stanceOf(trail, 1499)).toBe("rightAhead");
-    expect(stanceOf(trail, 1500)).toBe("standing");
+    expect(stanceOf(trail, 1249)).toBe("rightAhead");
+    expect(stanceOf(trail, 1250)).toBe("standing");
+    expect(stanceOf(trail, 1749)).toBe("standing");
+    expect(stanceOf(trail, 1750)).toBe("leftAhead");
     expect(stanceOf(walked([0]), 0)).toBe("leftAhead");
   });
 

@@ -27,10 +27,10 @@ const EXPLORED = "explored";
 const KNOWN_PLACES = "known-places";
 const CURRENT_POSITION = "current-position";
 /** The Skin's images of the Current Position, one for each stance of the feet, by the names the map knows them. */
-const CURRENT_POSITION_IMAGE = "current-position-";
+const CURRENT_POSITION_IMAGE_PREFIX = "current-position-";
 const FOOTPRINTS = "footprints";
 /** The Skin's images of a footprint, one for each foot, by the names the map knows them. */
-const FOOTPRINT_IMAGE = "footprint-";
+const FOOTPRINT_IMAGE_PREFIX = "footprint-";
 
 const STREET_NAMES = "street-names";
 /**
@@ -148,7 +148,7 @@ export function styleFor(skin: Skin, language: Language): StyleSpecification {
       type: "symbol",
       source: FOOTPRINTS,
       layout: {
-        "icon-image": ["concat", FOOTPRINT_IMAGE, ["get", "side"]],
+        "icon-image": ["concat", FOOTPRINT_IMAGE_PREFIX, ["get", "side"]],
         "icon-size": skin.footprints.size,
         "icon-rotate": ["get", "heading"],
         "icon-rotation-alignment": "map",
@@ -171,7 +171,7 @@ export function styleFor(skin: Skin, language: Language): StyleSpecification {
       type: "symbol",
       source: CURRENT_POSITION,
       layout: {
-        "icon-image": ["concat", CURRENT_POSITION_IMAGE, ["get", "stance"]],
+        "icon-image": ["concat", CURRENT_POSITION_IMAGE_PREFIX, ["get", "stance"]],
         "icon-size": skin.currentPosition.size,
         "icon-rotate": ["get", "heading"],
         "icon-rotation-alignment": "map",
@@ -235,8 +235,8 @@ export interface PositionAndHeading {
 
 /**
  * Draws the Current Position where it is, turned to the explorer's heading (north while it is unknown), its feet in
- * their stance, or nowhere once it is lost. The map draws it itself, as one of its layers: a marker of the page over the map makes the map stutter
- * while it moves, on a phone.
+ * their stance, or nowhere once it is lost. The map draws it itself, as one of its layers: a marker of the page over
+ * the map makes the map stutter while it moves, on a phone.
  */
 export function showCurrentPosition(map: maplibregl.Map, explorer: PositionAndHeading | null): void {
   const data: Feature<Point> | FeatureCollection<Point> = explorer
@@ -301,13 +301,13 @@ const STANCES: readonly Stance[] = ["standing", "leftAhead", "rightAhead"];
 export function provideImages(map: maplibregl.Map, skin: Skin): void {
   map.setMissingStyleImageResolver((id) => {
     if (map.hasImage(id)) return;
-    const stance = STANCES.find((name) => id === CURRENT_POSITION_IMAGE + name);
+    const stance = STANCES.find((name) => id === CURRENT_POSITION_IMAGE_PREFIX + name);
     if (stance) {
       const look = skin.currentPosition;
       map.addImage(id, look.image(stance), { pixelRatio: look.pixelRatio });
       return;
     }
-    const side = (["left", "right"] as const).find((name) => id === FOOTPRINT_IMAGE + name);
+    const side = (["left", "right"] as const).find((name) => id === FOOTPRINT_IMAGE_PREFIX + name);
     if (side) {
       const look = skin.footprints;
       map.addImage(id, look.image(side), { pixelRatio: look.pixelRatio, sdf: true });
