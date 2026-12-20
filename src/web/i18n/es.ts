@@ -11,7 +11,7 @@ const CONNECTORS: Record<LinkableConnector, string> = { immich: "Immich" };
 /** Spanish, the interface's default language. */
 export const es: Catalogue = {
   name: "Español",
-  concepts: { journal: "Diario", settings: "Ajustes", import: "Importar" },
+  concepts: { journal: "Diario", settings: "Ajustes", import: "Importar", liveExploration: "Exploración en vivo" },
   messages: (locale, names) => {
     const count = counter(locale);
     const rangeOf = importRangeText(locale, "completa");
@@ -118,6 +118,14 @@ export const es: Catalogue = {
       connectorsHeading: "Conectores",
       fileConnector: "Archivo de Cronología de Android",
       fileConnectorHint: "Siempre disponible: se importa desde el diario.",
+      liveExplorationHint: "Siempre disponible. Apagarla la apaga en todos tus dispositivos.",
+      liveExplorationRecorded: ({ points, lastPointAt }, now) => {
+        if (lastPointAt === null) return "Ningún punto todavía";
+        const last = ago(locale, new Date(lastPointAt), now);
+        return points === 1 ? `1 punto, ${last}` : `${count(points, "punto", "puntos")} · el último, ${last}`;
+      },
+      liveExplorationTurned: (on) => (on ? "Todos tus dispositivos van a grabar." : "Ninguno de tus dispositivos va a grabar."),
+      liveExplorationUnavailable: "Este dispositivo no puede grabar: el navegador no da la posición sin HTTPS.",
       linkDetails: (link) => `${CONNECTORS[link.connector]} · ${SOURCE_KINDS[link.kind].toLowerCase()}`,
       linkImmich: "Vincular Immich",
       linkFields: { alias: "Alias", address: "Dirección", apiKey: "Clave de API", kind: "Tipo" },

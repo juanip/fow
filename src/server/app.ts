@@ -17,7 +17,15 @@ import {
   recomputeOutdatedJournal,
 } from "./journal.ts";
 import { knownPlacesIn } from "./known-places.ts";
-import { addLivePoints, livePointBatchSchema, type LivePointBatch } from "./live-exploration.ts";
+import {
+  addLivePoints,
+  liveExplorationSwitchSchema,
+  livePointBatchSchema,
+  readLiveExploration,
+  switchLiveExploration,
+  type LiveExplorationSwitch,
+  type LivePointBatch,
+} from "./live-exploration.ts";
 import { explorerSchema, keptName, MAX_EXPLORER_NAME_LENGTH, readExplorer, storeExplorer, type Explorer } from "./explorer.ts";
 import { migrate } from "./migrate.ts";
 import {
@@ -453,8 +461,19 @@ export async function buildApp(options: AppOptions): Promise<App> {
       }),
   );
 
+  // Off for every device at once: they stop recording. The Points already recorded stay.
+  app.put<{ Body: LiveExplorationSwitch }>(
+    "/api/live-exploration",
+    { schema: { body: liveExplorationSwitchSchema } },
+    async (request) => {
+      await switchLiveExploration(pool, request.body);
+      return readLiveExploration(pool);
+    },
+  );
+
   app.get("/api/connectors", async () => ({
     file: { sources: await listSources(pool) },
+    live: await readLiveExploration(pool),
     immich: { suggestedAddress: options.immichAddress ?? DEFAULT_IMMICH_ADDRESS },
     links: await listLinks(pool),
   }));

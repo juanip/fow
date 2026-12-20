@@ -18,7 +18,7 @@ import {
 } from "./camera.ts";
 import { watchCompass } from "./compass.ts";
 import { setUpConnectorsSection } from "./connectors.ts";
-import { watchCurrentPosition } from "./current-position.ts";
+import { positionAvailable, watchCurrentPosition } from "./current-position.ts";
 import { setUpExplorerSection } from "./explorer.ts";
 import { emptyTrail, heard, nextTrail, settled, stanceOf, type Stance } from "./footprints.ts";
 import { MAX_LATITUDE, type FogQueryResult } from "./fog.ts";
@@ -503,10 +503,12 @@ const gazetteerSection = setUpGazetteerSection(
 );
 
 // The Import action offers the links the Connectors section lists, as they change. A change of a link's kind
-// recomputes the map and the Journal without a new Import, like a change of Settings.
+// recomputes the map and the Journal without a new Import, like a change of Settings. Live Exploration's row tells
+// whether this device can record at all.
 const connectorsSection = setUpConnectorsSection(
   required("#settings section.connectors"),
   () => texts,
+  positionAvailable(),
   (links) => {
     importAction.offer(links);
   },

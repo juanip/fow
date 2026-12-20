@@ -17,9 +17,21 @@ export interface Link {
   kind: SourceKind;
 }
 
-/** The Connectors as the API lists them: the file Connector's Sources, what linking Immich suggests, and the links. */
+/** Live Exploration as the API tells it: whether it records, for every device, and what it has recorded. */
+export interface LiveExploration {
+  on: boolean;
+  points: number;
+  /** The moment its latest Point was recorded, as ISO 8601: null while it has recorded none. */
+  lastPointAt: string | null;
+}
+
+/**
+ * The Connectors as the API lists them: the file Connector's Sources, Live Exploration, what linking Immich suggests,
+ * and the links.
+ */
 export interface Connectors {
   file: { sources: { name: string; kind: SourceKind }[] };
+  live: LiveExploration;
   immich: { suggestedAddress: string };
   links: Link[];
 }
@@ -51,8 +63,8 @@ export type LinkFailure =
   | { reason: "invalid" }
   | { reason: "failed"; status: number };
 
-/** A request to the API about links. */
-export interface LinkRequest {
+/** A request to the API about the Connectors. */
+export interface ConnectorRequest {
   method: "POST" | "PUT" | "DELETE";
   url: string;
   body?: Record<string, unknown>;
@@ -66,7 +78,7 @@ export const changesKind = (values: LinkFormValues, editing: Link | null): boole
  * Saving the form: linking anew, or editing `editing`, keeping its key if none was typed. Its kind is sent only when it
  * changes, since a change of kind redraws the map before the server answers.
  */
-export function saveLinkRequest(values: LinkFormValues, editing: Link | null): LinkRequest {
+export function saveLinkRequest(values: LinkFormValues, editing: Link | null): ConnectorRequest {
   if (!editing) {
     return { method: "POST", url: "/api/links", body: { connector: "immich", ...values } };
   }
@@ -77,15 +89,22 @@ export function saveLinkRequest(values: LinkFormValues, editing: Link | null): L
 }
 
 /** Testing the form's values, saved or not: when editing with no key typed, the saved key is tested. */
-export function testConnectionRequest(values: LinkFormValues, editing: Link | null): LinkRequest {
+export function testConnectionRequest(values: LinkFormValues, editing: Link | null): ConnectorRequest {
   const body: Record<string, unknown> = { connector: "immich", address: values.address };
   if (values.apiKey !== "") body.apiKey = values.apiKey;
   else if (editing) body.id = editing.id;
   return { method: "POST", url: "/api/links/test", body };
 }
 
+/** Turning Live Exploration off or on, for every device. */
+export const switchLiveExplorationRequest = (on: boolean): ConnectorRequest => ({
+  method: "PUT",
+  url: "/api/live-exploration",
+  body: { on },
+});
+
 /** Unlinking a link. */
-export const unlinkRequest = (link: Link): LinkRequest => ({ method: "DELETE", url: `/api/links/${String(link.id)}` });
+export const unlinkRequest = (link: Link): ConnectorRequest => ({ method: "DELETE", url: `/api/links/${String(link.id)}` });
 
 /** Why the server refused a request about links, from its HTTP status. */
 export function linkFailureFor(status: number): LinkFailure {
@@ -102,8 +121,8 @@ class LinkRequestFailed extends Error {
   }
 }
 
-/** Sends a request about links: its answer, if any. */
-async function send<T>(request: LinkRequest): Promise<T> {
+/** Sends a request about the Connectors: its answer, if any. */
+async function send<T>(request: ConnectorRequest): Promise<T> {
   let response: Response;
   try {
     response = await fetch(request.url, {
@@ -138,14 +157,18 @@ function part<T extends Element>(parent: ParentNode, selector: string, kind: new
 }
 
 /**
- * Wires the section: its `ul.connector-list` lists the file Connector, which can't be unlinked, and each link by its alias
- * and kind, with buttons to edit and unlink it; `button.link-immich` opens `form.link-form` to link Immich, which also
- * edits a link, and tests a connection with `button.test` before or without saving. `onLinks` gets the links each time
- * they are listed anew; `onKindChanged` is called once a link's change of kind has redrawn the map on the server.
+ * Wires the section: its `ul.connector-list` lists the file Connector and Live Exploration, neither of which can be
+ * unlinked, and each link by its alias and kind, with buttons to edit and unlink it. Live Exploration's row has a switch
+ * that turns it off and on for every device, tells what it has recorded, and, where `canRecord` is false (the browser
+ * gives this device no position), why this device can't record. `button.link-immich` opens `form.link-form` to link
+ * Immich, which also edits a link, and tests a connection with `button.test` before or without saving. `onLinks` gets
+ * the links each time they are listed anew; `onKindChanged` is called once a link's change of kind has redrawn the map
+ * on the server.
  */
 export function setUpConnectorsSection(
   section: HTMLElement,
   texts: () => Texts,
+  canRecord: boolean,
   onLinks: (links: readonly Link[]) => void,
   onKindChanged: () => void,
 ): ConnectorsSection {
@@ -206,6 +229,8 @@ export function setUpConnectorsSection(
     fileHint.textContent = current.fileConnectorHint;
     file.append(fileName, fileHint);
 
+    const live = connectors ? [liveItem(connectors, current)] : [];
+
     const links = (connectors?.links ?? []).map((link) => {
       const item = document.createElement("li");
       const name = document.createElement("strong");
@@ -243,7 +268,47 @@ export function setUpConnectorsSection(
       item.append(name, details, actions);
       return item;
     });
-    list.replaceChildren(file, ...links);
+    list.replaceChildren(file, ...live, ...links);
+  };
+
+  /** Live Exploration's row: its name, what it is, what it has recorded, and its switch. */
+  const liveItem = (listed: Connectors, current: Texts): HTMLLIElement => {
+    const item = document.createElement("li");
+    const name = document.createElement("strong");
+    name.textContent = current.liveExploration;
+    const hint = document.createElement("small");
+    hint.textContent = current.liveExplorationHint;
+    const recorded = document.createElement("small");
+    recorded.textContent = current.liveExplorationRecorded(listed.live, new Date());
+    const unavailable = document.createElement("small");
+    unavailable.textContent = canRecord ? "" : current.liveExplorationUnavailable;
+    unavailable.hidden = canRecord;
+    const actions = document.createElement("span");
+    actions.className = "actions";
+    const toggle = document.createElement("input");
+    toggle.type = "checkbox";
+    toggle.setAttribute("role", "switch");
+    toggle.setAttribute("aria-label", current.liveExploration);
+    toggle.checked = listed.live.on;
+    toggle.addEventListener("change", () => {
+      const on = toggle.checked;
+      toggle.disabled = true;
+      send<LiveExploration>(switchLiveExplorationRequest(on))
+        .then((live) => {
+          listed.live = live;
+          tell((t) => t.liveExplorationTurned(live.on), "done");
+          renderList();
+        })
+        .catch((error: unknown) => {
+          toggle.checked = !on;
+          toggle.disabled = false;
+          tellFailure(error);
+        });
+    });
+    actions.append(toggle);
+    item.className = "live";
+    item.append(name, actions, hint, recorded, unavailable);
+    return item;
   };
 
   const renderForm = () => {

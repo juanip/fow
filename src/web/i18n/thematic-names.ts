@@ -1,7 +1,7 @@
 import { languageOf, type Language, type Locale } from "./locale.ts";
 
 /** The domain concepts a Skin can give a Thematic Name. */
-export const CONCEPTS = ["journal", "settings", "import"] as const;
+export const CONCEPTS = ["journal", "settings", "import", "liveExploration"] as const;
 export type Concept = (typeof CONCEPTS)[number];
 
 /** A name for each concept. */

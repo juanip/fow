@@ -1,4 +1,4 @@
-import type { ConnectionOutcome, Link, LinkFailure, SourceKind } from "../connectors.ts";
+import type { ConnectionOutcome, Link, LinkFailure, LiveExploration, SourceKind } from "../connectors.ts";
 import type { GazetteerFailure } from "../gazetteer.ts";
 import type { Import, ImportFailure } from "../imports.ts";
 import type { SettingName } from "../settings.ts";
@@ -82,6 +82,14 @@ export interface Messages {
   fileConnector: string;
   /** That the file Connector is always there. */
   fileConnectorHint: string;
+  /** That Live Exploration is always there, and that turning it off does so on every device. */
+  liveExplorationHint: string;
+  /** How many Points Live Exploration recorded, and how long before `now` the last of them was. */
+  liveExplorationRecorded: (recorded: Pick<LiveExploration, "points" | "lastPointAt">, now: Date) => string;
+  /** Live Exploration was turned on or off, for every device. */
+  liveExplorationTurned: (on: boolean) => string;
+  /** Why this device can't record: the browser gives it no position. */
+  liveExplorationUnavailable: string;
   /** How the list of Connectors describes a link, under its alias: its service and kind. */
   linkDetails: (link: Link) => string;
   linkImmich: string;

@@ -11,7 +11,7 @@ const CONNECTORS: Record<LinkableConnector, string> = { immich: "Immich" };
 /** English. */
 export const en: Catalogue = {
   name: "English",
-  concepts: { journal: "Journal", settings: "Settings", import: "Import" },
+  concepts: { journal: "Journal", settings: "Settings", import: "Import", liveExploration: "Live exploration" },
   messages: (locale, names) => {
     const count = counter(locale);
     const rangeOf = importRangeText(locale, "complete");
@@ -118,6 +118,14 @@ export const en: Catalogue = {
       connectorsHeading: "Connectors",
       fileConnector: "Android Timeline file",
       fileConnectorHint: "Always available: import it from the journal.",
+      liveExplorationHint: "Always available. Turning it off turns it off on all your devices.",
+      liveExplorationRecorded: ({ points, lastPointAt }, now) => {
+        if (lastPointAt === null) return "No points yet";
+        const last = ago(locale, new Date(lastPointAt), now);
+        return points === 1 ? `1 point, ${last}` : `${count(points, "point", "points")} · the last, ${last}`;
+      },
+      liveExplorationTurned: (on) => (on ? "All your devices will record." : "None of your devices will record."),
+      liveExplorationUnavailable: "This device can't record: the browser gives no position without HTTPS.",
       linkDetails: (link) => `${CONNECTORS[link.connector]} · ${SOURCE_KINDS[link.kind].toLowerCase()}`,
       linkImmich: "Link Immich",
       linkFields: { alias: "Alias", address: "Address", apiKey: "API key", kind: "Kind" },

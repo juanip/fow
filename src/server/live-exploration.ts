@@ -53,6 +53,54 @@ export const livePointBatchSchema = {
 /** What a batch brought into the History: like an Import's summary, though no Import is recorded, nor anything invalid. */
 export type LiveExplorationSummary = Omit<ImportSummary, "invalid">;
 
+/** Live Exploration as the Connectors list it: whether it records, for every device, and what it has recorded. */
+export interface LiveExplorationState {
+  on: boolean;
+  /** How many Points of the History it recorded, whether or not other Sources brought them too. */
+  points: number;
+  /** The moment the latest of them was recorded, as ISO 8601: null while it has recorded none. */
+  lastPointAt: string | null;
+}
+
+/** What turning Live Exploration off or on takes. */
+export interface LiveExplorationSwitch {
+  on: boolean;
+}
+
+/** What turning Live Exploration off or on takes, as JSON Schema. */
+export const liveExplorationSwitchSchema = {
+  type: "object",
+  required: ["on"],
+  // Not `type: "boolean"`, which the API would coerce null and "false" into: only true or false turn it.
+  properties: { on: { enum: [true, false] } },
+} as const;
+
+/** Live Exploration's state: on unless it was turned off, with the Points it recorded. */
+export async function readLiveExploration(client: pg.ClientBase | pg.Pool): Promise<LiveExplorationState> {
+  const { rows } = await client.query<{ on: boolean; points: number; lastPointAt: Date | null }>(
+    `SELECT coalesce((SELECT is_on FROM live_exploration), true) AS on,
+            count(*)::int AS points,
+            max(point.recorded_at) AS "lastPointAt"
+       FROM point_source
+       JOIN source ON source.id = point_source.source_id AND source.connector = 'live'
+       JOIN point ON point.id = point_source.point_id`,
+  );
+  const [state] = rows;
+  if (!state) throw new Error("Reading Live Exploration returned nothing");
+  return { ...state, lastPointAt: state.lastPointAt?.toISOString() ?? null };
+}
+
+/**
+ * Turns Live Exploration off or on, for every device at once. It only says whether devices record: the Points already
+ * recorded stay, and those recorded while it was on are still taken.
+ */
+export async function switchLiveExploration(client: pg.ClientBase | pg.Pool, { on }: LiveExplorationSwitch): Promise<void> {
+  await client.query(
+    "INSERT INTO live_exploration (is_on) VALUES ($1) ON CONFLICT (only_row) DO UPDATE SET is_on = EXCLUDED.is_on",
+    [on],
+  );
+}
+
 /** The id of Live Exploration's Source: there is exactly one, always continuous. */
 async function liveExplorationSourceId(client: pg.ClientBase): Promise<number> {
   const { rows } = await client.query<{ id: number }>("SELECT id::int AS id FROM source WHERE connector = 'live'");

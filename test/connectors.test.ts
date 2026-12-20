@@ -30,6 +30,7 @@ interface LinkReport {
 
 interface ConnectorsReport {
   file: { sources: { name: string; kind: string }[] };
+  live: { on: boolean; points: number; lastPointAt: string | null };
   immich: { suggestedAddress: string };
   links: LinkReport[];
 }
@@ -75,9 +76,10 @@ async function testConnection(values: Record<string, unknown>): Promise<unknown>
 }
 
 describe("the Connectors", () => {
-  it("list the Timeline file Connector, with its continuous Source, and no links at first", async () => {
+  it("list the Timeline file Connector, with its continuous Source, Live Exploration, on, and no links at first", async () => {
     expect(await connectors()).toEqual({
       file: { sources: [{ name: "android-timeline", kind: "continuous" }] },
+      live: { on: true, points: 0, lastPointAt: null },
       immich: { suggestedAddress: SUGGESTED_ADDRESS },
       links: [],
     });

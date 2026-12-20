@@ -3,8 +3,8 @@ import { thematicName, type DomainNames, type ThematicNames } from "../src/web/i
 
 /** The domain's terms: the base languages, and a regional variant of one of them. */
 const domain: DomainNames = {
-  es: { journal: "Diario", settings: "Ajustes", import: "Importar" },
-  en: { journal: "Journal", settings: "Settings", import: "Import" },
+  es: { journal: "Diario", settings: "Ajustes", import: "Importar", liveExploration: "Exploración en vivo" },
+  en: { journal: "Journal", settings: "Settings", import: "Import", liveExploration: "Live exploration" },
   "es-AR": { journal: "Diario de viaje" },
 };
 

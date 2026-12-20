@@ -810,3 +810,15 @@ ul.connector-list .actions button {
   color: var(--panel-muted);
   font-size: 13px;
 }
+
+ul.connector-list li.live small {
+  flex-basis: 100%;
+}
+
+ul.connector-list input[role="switch"] {
+  width: var(--touch);
+  height: 24px;
+  margin: 0;
+  accent-color: var(--accent);
+  cursor: pointer;
+}

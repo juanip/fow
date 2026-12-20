@@ -2,6 +2,7 @@ import { describe, expect, test } from "vitest";
 import {
   linkFailureFor,
   saveLinkRequest,
+  switchLiveExplorationRequest,
   testConnectionRequest,
   unlinkRequest,
   type ConnectionOutcome,
@@ -9,6 +10,7 @@ import {
   type LinkFailure,
 } from "../src/web/connectors.ts";
 import { textsFor } from "../src/web/i18n/texts.ts";
+import { cartographer } from "../src/web/skins/cartographer.ts";
 
 const spanish = textsFor("es", {});
 const english = textsFor("en", {});
@@ -80,6 +82,11 @@ test("unlinking asks the server to unlink that link", () => {
   expect(unlinkRequest(home)).toEqual({ method: "DELETE", url: "/api/links/7" });
 });
 
+test("turning Live Exploration off or on asks the server to, for every device", () => {
+  expect(switchLiveExplorationRequest(false)).toEqual({ method: "PUT", url: "/api/live-exploration", body: { on: false } });
+  expect(switchLiveExplorationRequest(true).body).toEqual({ on: true });
+});
+
 test("a refused request tells a taken alias and refused values apart from other failures", () => {
   expect(linkFailureFor(409)).toEqual({ reason: "aliasTaken" });
   expect(linkFailureFor(400)).toEqual({ reason: "invalid" });
@@ -129,5 +136,55 @@ describe("the Connectors section's texts", () => {
     expect(Object.keys(spanish.linkFields)).toEqual(Object.keys(english.linkFields));
     expect(spanish.sourceKinds).toEqual({ continuous: "Continua", sporadic: "Esporádica" });
     expect(english.sourceKinds).toEqual({ continuous: "Continuous", sporadic: "Sporadic" });
+  });
+});
+
+describe("Live Exploration's row", () => {
+  const now = new Date("2026-03-05T14:30:00Z");
+  const minutesAgo = (minutes: number) => new Date(now.getTime() - minutes * 60_000).toISOString();
+
+  test("is called by its domain term in each language, unless the Skin gives it a Thematic Name", () => {
+    expect(spanish.liveExploration).toBe("Exploración en vivo");
+    expect(english.liveExploration).toBe("Live exploration");
+    expect(textsFor("es-AR", { es: { liveExploration: "Relevamiento" } }).liveExploration).toBe("Relevamiento");
+    expect(textsFor("es-AR", cartographer.thematicNames).liveExploration).toBe("Exploración en vivo");
+  });
+
+  test("tells how many Points it recorded, and when the last one was", () => {
+    expect(spanish.liveExplorationRecorded({ points: 12_345, lastPointAt: minutesAgo(5) }, now)).toBe(
+      "12.345 puntos · el último, hace 5 minutos",
+    );
+    expect(english.liveExplorationRecorded({ points: 12_345, lastPointAt: minutesAgo(5) }, now)).toBe(
+      "12,345 points · the last, 5 minutes ago",
+    );
+  });
+
+  test("tells a single Point in the singular", () => {
+    expect(spanish.liveExplorationRecorded({ points: 1, lastPointAt: minutesAgo(3 * 24 * 60) }, now)).toBe(
+      "1 punto, hace 3 días",
+    );
+    expect(english.liveExplorationRecorded({ points: 1, lastPointAt: minutesAgo(3 * 24 * 60) }, now)).toBe(
+      "1 point, 3 days ago",
+    );
+  });
+
+  test("tells when it has recorded nothing yet", () => {
+    expect(spanish.liveExplorationRecorded({ points: 0, lastPointAt: null }, now)).toBe("Ningún punto todavía");
+    expect(english.liveExplorationRecorded({ points: 0, lastPointAt: null }, now)).toBe("No points yet");
+  });
+
+  test("tells, in each language, that it is always there, that it was turned off or on, and why a device can't record", () => {
+    for (const texts of [spanish, english]) {
+      const told = [
+        texts.liveExplorationHint,
+        texts.liveExplorationTurned(true),
+        texts.liveExplorationTurned(false),
+        texts.liveExplorationUnavailable,
+      ];
+      expect(new Set(told).size).toBe(told.length);
+      expect(told).not.toContain("");
+    }
+    expect(english.liveExplorationUnavailable).toContain("HTTPS");
+    expect(spanish.liveExplorationUnavailable).toContain("HTTPS");
   });
 });
