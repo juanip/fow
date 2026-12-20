@@ -1,5 +1,7 @@
-/** The inks a compass rose is drawn in. */
-export interface RoseInks {
+/** A compass rose engraved in ink, for the Skins that draw the compass as one. */
+
+/** How an engraved compass rose looks: its inks, the N's typeface, and how much of it shows. */
+export interface RoseLook {
   /** The rings, the north–south needle and the N. */
   ink: string;
   /** The east–west cross, behind the needle. */
@@ -16,7 +18,7 @@ export interface RoseInks {
  * An engraved compass rose, north up, as SVG markup in a 100 × 100 box: two rings, the dotted one inside, a needle
  * pointing north and south over a cross pointing east and west, its north half inked apart, and an N above.
  */
-export function compassRose({ ink, muted, north, font, opacity }: RoseInks): string {
+export function engravedRose({ ink, muted, north, font, opacity }: RoseLook): string {
   return `
     <g opacity="${String(opacity)}">
       <g fill="none" stroke="${ink}" stroke-width="1.5">

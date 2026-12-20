@@ -177,12 +177,10 @@ function learnHeading(reading: HeadingReading): void {
   if (currentPosition && turnedVisibly(drawnHeading, heading.degrees)) drawCurrentPosition();
 }
 
-/** The last Point of the History, as the server last told it: null while it is empty or untold. */
-let lastPoint: LatLon | null = null;
-
 // The compass shows where north is, as the Skin draws it, and tapping it finds the explorer: it flies the map to the
 // Current Position, facing north, or north over where the map opens while the Current Position is unknown, which
-// the Skin's drawing dims.
+// the Skin's drawing dims. The tap leaves the opening alone: it asked to find the explorer, so a Current Position
+// arriving later still flies the map there.
 const compass = required("#compass");
 const compassDrawing = required("#compass svg");
 /** Whether the compass was last drawn dimmed; null until it is drawn. */
@@ -204,7 +202,7 @@ compass.addEventListener("click", () => {
   moveMap(compassMove({ position: currentPosition, lastPoint }));
 });
 
-let compassWatched = false;
+let deviceCompassWatched = false;
 watchCurrentPosition({
   known(position, movement) {
     currentPosition = position;
@@ -213,9 +211,10 @@ watchCurrentPosition({
     drawCurrentPosition();
     drawCompass();
     duringOpening({ position });
-    // The compass only matters where the explorer is: on iOS, it is asked for once the Current Position is known.
-    if (!compassWatched) {
-      compassWatched = true;
+    // The device's compass only matters where the explorer is: on iOS, it is asked for once the Current Position is
+    // known.
+    if (!deviceCompassWatched) {
+      deviceCompassWatched = true;
       watchCompass((degrees) => {
         learnHeading({ compass: degrees });
       });
@@ -313,6 +312,8 @@ const journalList = setUpJournalList(
 
 /** Whether the History is empty, as the server tells, and whether the Journal has entries. */
 let historyEmpty = false;
+/** The last Point of the History, as the server last told it: null while it is empty or untold. */
+let lastPoint: LatLon | null = null;
 let journalHasEntries = false;
 
 /** The Journal's list makes way for the guide to the first Import, unless it has something to tell. */

@@ -1,6 +1,6 @@
 import type { ExpressionSpecification } from "maplibre-gl";
 import { PRINT_LIFE } from "../footprints.ts";
-import { compassRose } from "./compass-rose.ts";
+import { engravedRose } from "./compass-rose.ts";
 import { blurredFootprint, engravedFeet } from "./feet.ts";
 import { engravedRibbon, RIBBON_TEXT_SIZE } from "./ribbon.ts";
 import { byZoom, printAge, type Skin } from "./skin.ts";
@@ -224,8 +224,8 @@ export const cartographer: Skin = {
   compass: {
     drawing: (dimmed) =>
       dimmed
-        ? compassRose({ ink: FADED_INK, muted: FADED_INK, north: FADED_OXBLOOD, font: SERIF, opacity: 0.6 })
-        : compassRose({ ink: INK, muted: TARNISHED_INK, north: OXBLOOD, font: SERIF, opacity: 1 }),
+        ? engravedRose({ ink: FADED_INK, muted: FADED_INK, north: FADED_OXBLOOD, font: SERIF, opacity: 0.6 })
+        : engravedRose({ ink: INK, muted: TARNISHED_INK, north: OXBLOOD, font: SERIF, opacity: 1 }),
   },
   interface: {
     "--map-background": AGED_PAPER,
