@@ -5,7 +5,7 @@ export interface Explorer {
   name: string;
 }
 
-/** Asking for the Explorer, or storing it, failed: the server answered with an HTTP status, or couldn't be reached (null). */
+/** Asking for the Explorer's Name, or storing it, failed: the server answered with an HTTP status, or couldn't be reached (null). */
 export class ExplorerRequestFailed extends Error {
   readonly status: number | null;
   constructor(status: number | null) {
@@ -25,10 +25,10 @@ async function ask(init?: RequestInit): Promise<Explorer> {
   return (await response.json()) as Explorer;
 }
 
-/** The Explorer as the server keeps it. */
+/** What the server keeps about the explorer. */
 export const fetchExplorer = (): Promise<Explorer> => ask();
 
-/** Stores the Explorer's Name, and gives the Explorer as kept: the server drops the spaces around the name. */
+/** Stores the Explorer's Name, and gives it as kept: the server drops the spaces around it. */
 export const saveExplorer = (explorer: Explorer): Promise<Explorer> =>
   ask({ method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify(explorer) });
 
@@ -79,7 +79,9 @@ export function setUpExplorerSection(
       input.value = inForce;
       return;
     }
+    // Not edited again until it is stored: what is kept then takes the field's place.
     saving = true;
+    input.readOnly = true;
     try {
       const kept = await saveExplorer({ name: asked });
       show(kept.name);
@@ -91,6 +93,7 @@ export function setUpExplorerSection(
       input.value = inForce;
     } finally {
       saving = false;
+      input.readOnly = false;
     }
   };
 

@@ -3,7 +3,10 @@
 import type { StretchableImage } from "./skin.ts";
 import { canvas } from "./textures.ts";
 
-/** The ribbon's image, in pixels at twice the screen's density: for a text 12 px high on the screen at size 1. */
+/** How high on the screen, in pixels, the text the ribbon is drawn for is at size 1. */
+export const RIBBON_TEXT_SIZE = 12;
+
+/** The ribbon's image, in pixels at twice the screen's density: for a text `RIBBON_TEXT_SIZE` high at size 1. */
 const WIDTH = 128;
 const HEIGHT = 36;
 const PIXEL_RATIO = 2;

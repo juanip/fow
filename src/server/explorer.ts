@@ -9,25 +9,29 @@ export interface Explorer {
   name: string;
 }
 
-/** The Explorer as JSON Schema: a name, as text no longer than a ribbon holds. */
+/** What the API takes about the explorer, as JSON Schema: their name, as text. */
 export const explorerSchema = {
   type: "object",
   required: ["name"],
-  properties: { name: { type: "string", maxLength: MAX_EXPLORER_NAME_LENGTH } },
+  properties: { name: { type: "string" } },
 } as const;
 
-/** The Explorer as stored: an empty name while none was ever given. */
+/** The name as kept: without the spaces around it. Null if it is longer, so kept, than a ribbon holds. */
+export function keptName(name: string): string | null {
+  const kept = name.trim();
+  return kept.length <= MAX_EXPLORER_NAME_LENGTH ? kept : null;
+}
+
+/** What the explorer told about themselves, as stored: an empty name while none was ever given. */
 export async function readExplorer(client: pg.ClientBase | pg.Pool): Promise<Explorer> {
   const { rows } = await client.query<Explorer>("SELECT name FROM explorer");
   return { name: rows[0]?.name ?? "" };
 }
 
-/** Keeps the Explorer's Name, without the spaces around it, in place of any given before; and gives the Explorer kept. */
-export async function storeExplorer(client: pg.ClientBase | pg.Pool, explorer: Explorer): Promise<Explorer> {
-  const name = explorer.name.trim();
+/** Keeps the Explorer's Name, as `keptName` gives it, in place of any given before. */
+export async function storeExplorer(client: pg.ClientBase | pg.Pool, { name }: Explorer): Promise<void> {
   await client.query(
     `INSERT INTO explorer (name) VALUES ($1) ON CONFLICT (only_row) DO UPDATE SET name = EXCLUDED.name`,
     [name],
   );
-  return { name };
 }

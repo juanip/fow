@@ -1,7 +1,7 @@
 import type { ExpressionSpecification } from "maplibre-gl";
 import { PRINT_LIFE } from "../footprints.ts";
 import { blurredFootprint, engravedFeet } from "./feet.ts";
-import { engravedRibbon } from "./ribbon.ts";
+import { engravedRibbon, RIBBON_TEXT_SIZE } from "./ribbon.ts";
 import { byZoom, printAge, type Skin } from "./skin.ts";
 import { mix, rgb, seededRandom, tileableNoise } from "./textures.ts";
 
@@ -120,9 +120,8 @@ const onFeetCurve = (scale: number): ExpressionSpecification =>
 const feetSize = (footLength: number, pixelRatio: number, scale = 1): ExpressionSpecification =>
   onFeetCurve(scale / (footLength / pixelRatio));
 
-/** The Explorer's Name's size, in units of a foot's length on the screen, and the size its ribbon is drawn for. */
+/** The Explorer's Name's size, in units of a foot's length on the screen. */
 const NAME_TO_FOOT = 0.5;
-const RIBBON_TEXT_SIZE = 12;
 
 /** A footprint's image: its side, in pixels, at twice the screen's density, and the foot's length in it. */
 const PRINT_IMAGE = 96;
@@ -208,7 +207,7 @@ export const cartographer: Skin = {
       "icon-halo-blur": byPrintAge(0, 4, 800, 0),
     },
   },
-  // Written in sepia italics on a paper ribbon beside the feet, the size of the feet's toes.
+  // Written in sepia italics on a paper ribbon beside the feet, half a foot high.
   explorerName: {
     ribbon: engravedRibbon({ ink: INK, paper: PAPER, shade: PARCHMENT_DARK }),
     font: ["Noto Sans Italic"],

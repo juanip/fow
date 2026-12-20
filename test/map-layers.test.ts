@@ -79,7 +79,7 @@ function layerOf(id: string, skin: Skin = DEFAULT_SKIN): { layer: LayerSpecifica
 const layerIds = (skin: Skin = DEFAULT_SKIN) => styleFor(skin, "es").layers.map((layer) => layer.id);
 
 /** The Current Position's layer, and the source it draws. */
-const topLayer = () => layerOf("current-position");
+const currentPositionLayer = () => layerOf("current-position");
 
 const here = { lat: -34.6037, lon: -58.3816 };
 
@@ -87,7 +87,7 @@ describe("the Current Position", () => {
   // A marker of the page, over the map, makes the map stutter while it moves on a phone: the map draws it itself.
   test("is drawn by the map, above everything but the Explorer's Name, facing the explorer's heading", () => {
     const { sources } = styleFor(DEFAULT_SKIN, "es");
-    const { source } = topLayer();
+    const { source } = currentPositionLayer();
     const { map, data } = recordingMap();
 
     showCurrentPosition(map, { position: here, heading: 135, stance: "standing", name: "" });
@@ -102,7 +102,7 @@ describe("the Current Position", () => {
   });
 
   test("faces north while the heading is unknown", () => {
-    const { source } = topLayer();
+    const { source } = currentPositionLayer();
     const { map, data } = recordingMap();
 
     showCurrentPosition(map, { position: here, heading: null, stance: "standing", name: "" });
@@ -112,7 +112,7 @@ describe("the Current Position", () => {
 
   // The heading is a direction on the ground: the marker turns and tilts with the map, like everything drawn on it.
   test("is turned to its heading on the map, not on the screen", () => {
-    const { layer } = topLayer();
+    const { layer } = currentPositionLayer();
 
     expect(layer?.type).toBe("symbol");
     expect(layer?.type === "symbol" && layer.layout).toMatchObject({
@@ -123,7 +123,7 @@ describe("the Current Position", () => {
   });
 
   test("is drawn nowhere once it is lost", () => {
-    const { source } = topLayer();
+    const { source } = currentPositionLayer();
     const { map, data } = recordingMap();
 
     showCurrentPosition(map, { position: here, heading: 135, stance: "standing", name: "" });
@@ -135,7 +135,7 @@ describe("the Current Position", () => {
 
 describe("the marker's feet", () => {
   test("are drawn in the stance the explorer's walk puts them in", () => {
-    const { layer, source } = topLayer();
+    const { layer, source } = currentPositionLayer();
     const { map, data } = recordingMap();
 
     showCurrentPosition(map, { position: here, heading: 0, stance: "leftAhead", name: "" });
@@ -156,7 +156,7 @@ describe("the Explorer's Name", () => {
 
     showCurrentPosition(map, { position: here, heading: 135, stance: "standing", name: "Ana" });
 
-    expect(source).toBe(topLayer().source);
+    expect(source).toBe(currentPositionLayer().source);
     expect(source && data.get(source)).toMatchObject({ properties: { name: "Ana" } });
     expect(layer?.type).toBe("symbol");
     expect(layer?.type === "symbol" && layer.layout).toMatchObject({

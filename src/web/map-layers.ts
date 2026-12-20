@@ -264,7 +264,7 @@ export function showKnownPlaces(map: maplibregl.Map, places: KnownPlaces): void 
  * The Current Position, which way the explorer faces there, in degrees clockwise from north, if known, how their
  * feet stand, and the Explorer's Name (empty when they have given none).
  */
-export interface PositionAndHeading {
+export interface ExplorerOnMap {
   position: LatLon;
   heading: number | null;
   stance: Stance;
@@ -276,7 +276,7 @@ export interface PositionAndHeading {
  * their stance, with the Explorer's Name beside it where the Skin shows it, or nowhere once it is lost. The map draws it itself, as one of its layers: a marker of the page over
  * the map makes the map stutter while it moves, on a phone.
  */
-export function showCurrentPosition(map: maplibregl.Map, explorer: PositionAndHeading | null): void {
+export function showCurrentPosition(map: maplibregl.Map, explorer: ExplorerOnMap | null): void {
   const data: Feature<Point> | FeatureCollection<Point> = explorer
     ? {
         type: "Feature",

@@ -11,7 +11,7 @@ import { listImports, recordImport, type ImportRange } from "./imports.ts";
 import { ImmichError, readImmichLibrary, testImmichConnection } from "./connectors/immich.ts";
 import { readJournal, recomputeJournal, recomputeOutdatedJournal } from "./journal.ts";
 import { knownPlacesIn } from "./known-places.ts";
-import { explorerSchema, readExplorer, storeExplorer, type Explorer } from "./explorer.ts";
+import { explorerSchema, keptName, MAX_EXPLORER_NAME_LENGTH, readExplorer, storeExplorer, type Explorer } from "./explorer.ts";
 import { migrate } from "./migrate.ts";
 import {
   DEFAULT_SETTINGS,
@@ -519,9 +519,14 @@ export async function buildApp(options: AppOptions): Promise<App> {
   // The Explorer's Name is no Setting: changing it recomputes nothing.
   app.get("/api/explorer", async () => readExplorer(pool));
 
-  app.put<{ Body: Explorer }>("/api/explorer", { schema: { body: explorerSchema } }, async (request) =>
-    storeExplorer(pool, { name: request.body.name }),
-  );
+  app.put<{ Body: Explorer }>("/api/explorer", { schema: { body: explorerSchema } }, async (request, reply) => {
+    const name = keptName(request.body.name);
+    if (name === null) {
+      return reply.code(400).send({ error: `The Explorer's Name holds at most ${String(MAX_EXPLORER_NAME_LENGTH)} characters` });
+    }
+    await storeExplorer(pool, { name });
+    return { name };
+  });
 
   app.get("/api/gazetteer", async () => gazetteerReport(await gazetteer.status()));
 

@@ -115,6 +115,7 @@ export interface ExplorerNameLook {
   ribbonSize: ExpressionSpecification;
   /** Where the text starts, in ems from the Current Position: beside the feet, clear of them whichever way they face. */
   offset: [number, number];
+  /** How the name's text is painted on the ribbon. */
   paint: TextPaint;
 }
 

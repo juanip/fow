@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { buildApp, type App } from "../src/server/app.ts";
+import { MAX_EXPLORER_NAME_LENGTH } from "../src/server/explorer.ts";
 import { importTimeline, zonesAt } from "./support/api.ts";
 import { freshDatabase } from "./support/fresh-database.ts";
 import { metersAway, spot } from "./support/spot.ts";
@@ -61,6 +62,10 @@ describe("the Explorer's Name", () => {
     await putExplorer({ name: "  Ana  " });
     expect(await getName()).toBe("Ana");
 
+    const longest = "A".repeat(MAX_EXPLORER_NAME_LENGTH);
+    expect((await putExplorer({ name: ` ${longest} ` })).statusCode).toBe(200);
+    expect(await getName()).toBe(longest);
+
     await putExplorer({ name: "   " });
     expect(await getName()).toBe("");
   });
@@ -68,7 +73,7 @@ describe("the Explorer's Name", () => {
   it.each([
     ["a missing name", {}],
     ["a name that is not text", { name: { first: "Ana" } }],
-    ["a name too long for a ribbon", { name: "A".repeat(41) }],
+    ["a name too long for a ribbon", { name: "A".repeat(MAX_EXPLORER_NAME_LENGTH + 1) }],
   ])("rejects %s, and keeps the name as it was", async (_case, payload) => {
     await putExplorer({ name: "Ana" });
 

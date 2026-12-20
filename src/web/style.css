@@ -615,10 +615,6 @@ button.import-action:focus-visible {
   display: none;
 }
 
-.explorer output.status[data-state="busy"] {
-  cursor: progress;
-}
-
 .explorer output.status[data-state="error"] {
   color: var(--error-ink);
 }
