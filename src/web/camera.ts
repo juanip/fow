@@ -86,6 +86,42 @@ export function nextOpening(state: Opening, event: OpeningEvent): { state: Openi
 }
 
 /**
+ * Whether the map follows the explorer, keeping the Current Position at its centre as it moves, and the Current
+ * Position it follows, as last known. The map never starts following on its own: only a tap on the explorer's marker
+ * starts it, and a drag of the map stops it.
+ */
+export interface Following {
+  on: boolean;
+  position: LatLon | null;
+}
+
+/**
+ * What happens to the following: the Current Position is known, or has changed, or is lost; the user taps the
+ * explorer's marker, drags the map, or zooms or turns it with a gesture (once the gesture ends).
+ */
+export type FollowingEvent = { position: LatLon } | "lost" | "markerTapped" | "dragged" | "zoomed" | "rotated";
+
+/** The map as it opens: not following, which neither the opening nor the compass change. */
+export function notFollowing(): Following {
+  return { on: false, position: null };
+}
+
+/**
+ * The following after the event, and where it asks the map to be centred, if anywhere, keeping its zoom and bearing:
+ * on the Current Position while the map follows it, after each change of either.
+ */
+export function nextFollowing(state: Following, event: FollowingEvent): { state: Following; centre: LatLon | null } {
+  if (event === "lost") return { state: notFollowing(), centre: null };
+  if (event === "dragged") return { state: { ...state, on: false }, centre: null };
+  if (typeof event === "object") {
+    return { state: { ...state, position: event.position }, centre: state.on ? event.position : null };
+  }
+  // A tap on the marker, a zoom or a turn: each centres the map on the Current Position, if it follows it.
+  const on = state.position !== null && (state.on || event === "markerTapped");
+  return { state: { ...state, on }, centre: on ? state.position : null };
+}
+
+/**
  * Which way the explorer faces, in degrees clockwise from north (`null` until something tells it), and whether the
  * device's compass told it.
  */

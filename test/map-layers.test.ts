@@ -3,7 +3,14 @@ import type { LayerSpecification } from "maplibre-gl";
 import { describe, expect, test } from "vitest";
 import type { FogQueryResult } from "../src/web/fog.ts";
 import type { Print } from "../src/web/footprints.ts";
-import { ageFootprints, showCurrentPosition, showFootprints, showZones, styleFor } from "../src/web/map-layers.ts";
+import {
+  ageFootprints,
+  explorerTapped,
+  showCurrentPosition,
+  showFootprints,
+  showZones,
+  styleFor,
+} from "../src/web/map-layers.ts";
 import { DEFAULT_SKIN } from "../src/web/skins/index.ts";
 import type { Skin } from "../src/web/skins/skin.ts";
 
@@ -90,13 +97,13 @@ describe("the Current Position", () => {
     const { source } = currentPositionLayer();
     const { map, data } = recordingMap();
 
-    showCurrentPosition(map, { position: here, heading: 135, stance: "standing", name: "" });
+    showCurrentPosition(map, { position: here, heading: 135, stance: "standing", name: "", following: false });
 
     expect(layerIds().slice(-2)).toEqual(["current-position", "explorer-name"]);
     expect(source && sources[source]?.type).toBe("geojson");
     expect(source && data.get(source)).toEqual({
       type: "Feature",
-      properties: { heading: 135, stance: "standing", name: "" },
+      properties: { heading: 135, stance: "standing", name: "", following: false },
       geometry: { type: "Point", coordinates: [-58.3816, -34.6037] },
     });
   });
@@ -105,7 +112,7 @@ describe("the Current Position", () => {
     const { source } = currentPositionLayer();
     const { map, data } = recordingMap();
 
-    showCurrentPosition(map, { position: here, heading: null, stance: "standing", name: "" });
+    showCurrentPosition(map, { position: here, heading: null, stance: "standing", name: "", following: false });
 
     expect(source && data.get(source)).toMatchObject({ properties: { heading: 0 } });
   });
@@ -126,7 +133,7 @@ describe("the Current Position", () => {
     const { source } = currentPositionLayer();
     const { map, data } = recordingMap();
 
-    showCurrentPosition(map, { position: here, heading: 135, stance: "standing", name: "" });
+    showCurrentPosition(map, { position: here, heading: 135, stance: "standing", name: "", following: false });
     showCurrentPosition(map, null);
 
     expect(source && data.get(source)).toEqual({ type: "FeatureCollection", features: [] });
@@ -138,7 +145,7 @@ describe("the marker's feet", () => {
     const { layer, source } = currentPositionLayer();
     const { map, data } = recordingMap();
 
-    showCurrentPosition(map, { position: here, heading: 0, stance: "leftAhead", name: "" });
+    showCurrentPosition(map, { position: here, heading: 0, stance: "leftAhead", name: "", following: false });
 
     expect(source && data.get(source)).toMatchObject({ properties: { stance: "leftAhead" } });
     expect(layer?.type === "symbol" && layer.layout?.["icon-image"]).toEqual([
@@ -154,7 +161,7 @@ describe("the Explorer's Name", () => {
     const { layer, source } = layerOf("explorer-name");
     const { map, data } = recordingMap();
 
-    showCurrentPosition(map, { position: here, heading: 135, stance: "standing", name: "Ana" });
+    showCurrentPosition(map, { position: here, heading: 135, stance: "standing", name: "Ana", following: false });
 
     expect(source).toBe(currentPositionLayer().source);
     expect(source && data.get(source)).toMatchObject({ properties: { name: "Ana" } });
@@ -163,7 +170,6 @@ describe("the Explorer's Name", () => {
       "text-field": ["get", "name"],
       "text-anchor": "left",
       "text-rotation-alignment": "viewport",
-      "icon-image": "explorer-name-ribbon",
       "icon-text-fit": "both",
       "icon-rotation-alignment": "viewport",
     });
@@ -180,6 +186,80 @@ describe("the Explorer's Name", () => {
 
     expect(layerIds(skin)).not.toContain("explorer-name");
     expect(layerIds(skin).at(-1)).toBe("current-position");
+  });
+});
+
+describe("while the map follows the explorer", () => {
+  test("the Current Position is drawn knowing it", () => {
+    const { source } = currentPositionLayer();
+    const { map, data } = recordingMap();
+
+    showCurrentPosition(map, { position: here, heading: 0, stance: "standing", name: "Ana", following: true });
+
+    expect(source && data.get(source)).toMatchObject({ properties: { following: true } });
+  });
+
+  test("the Explorer's Name is written in the Skin's look for following, and in its other look otherwise", () => {
+    const look = DEFAULT_SKIN.explorerName;
+    const { layer } = layerOf("explorer-name");
+    const layout = layer?.type === "symbol" ? layer.layout : undefined;
+
+    expect(look).not.toBeNull();
+    expect(layout?.["text-font"]).toEqual([
+      "case",
+      ["get", "following"],
+      ["literal", look?.font.following],
+      ["literal", look?.font.free],
+    ]);
+    expect(layout?.["icon-image"]).toEqual([
+      "case",
+      ["get", "following"],
+      "explorer-name-ribbon-following",
+      "explorer-name-ribbon",
+    ]);
+  });
+
+  // The cartographer's ribbon turns bold: a following map shows it, so that the explorer knows a drag stops it.
+  test("looks different in the cartographer's Skin than while the map moves freely", () => {
+    const look = DEFAULT_SKIN.explorerName;
+
+    expect(look?.font.following).not.toEqual(look?.font.free);
+    expect(look?.ribbon.following).not.toBe(look?.ribbon.free);
+  });
+});
+
+/** What a tap at a point of the screen asks the map for, and whether it found the explorer there. */
+function tapAt(found: unknown[], skin: Skin = DEFAULT_SKIN): { box: unknown; layers: unknown; tapped: boolean } {
+  let asked: { box: unknown; layers: unknown } = { box: undefined, layers: undefined };
+  const map = {
+    getLayer: (id: string) => styleFor(skin, "es").layers.find((layer) => layer.id === id),
+    queryRenderedFeatures: (box: unknown, options: { layers: unknown }) => {
+      asked = { box, layers: options.layers };
+      return found;
+    },
+  } as unknown as maplibregl.Map;
+  const tapped = explorerTapped(map, { x: 100, y: 200 });
+  return { ...asked, tapped };
+}
+
+describe("tapping the explorer", () => {
+  test("finds them on their feet or on the ribbon with their name, a fingertip around the tap", () => {
+    const { box, layers, tapped } = tapAt([{}]);
+
+    expect(tapped).toBe(true);
+    expect(layers).toEqual(["current-position", "explorer-name"]);
+    expect(box).toEqual([
+      [88, 188],
+      [112, 212],
+    ]);
+  });
+
+  test("finds nothing where they aren't drawn", () => {
+    expect(tapAt([]).tapped).toBe(false);
+  });
+
+  test("finds them on their feet alone, under a Skin that shows no name", () => {
+    expect(tapAt([{}], { ...DEFAULT_SKIN, explorerName: null }).layers).toEqual(["current-position"]);
   });
 });
 

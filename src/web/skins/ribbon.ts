@@ -17,20 +17,23 @@ const NOTCH = 12;
 /** The thin rules along the band, inside its edges. */
 const RULE_INSET = 4;
 
-/** The colours of an engraved ribbon. */
+/** The colours of an engraved ribbon, and how heavy its ink is. */
 export interface RibbonInk {
   ink: string;
   paper: string;
   /** The paper where the band folds away, at its ends. */
   shade: string;
+  /** Bold: its edges and rules drawn in heavier strokes. */
+  bold?: boolean;
 }
 
 /**
  * A band of paper with a notch cut into each end, edged in ink with a thin rule along it inside, its ends shaded where
  * they fold away: stretched along its middle to fit the name, its ends and edges keeping their shape.
  */
-export function engravedRibbon({ ink, paper, shade }: RibbonInk): StretchableImage {
+export function engravedRibbon({ ink, paper, shade, bold = false }: RibbonInk): StretchableImage {
   const middle = (TOP + BOTTOM) / 2;
+  const weight = bold ? 1.8 : 1;
   return {
     image: () => {
       const context = canvas(WIDTH, HEIGHT).getContext("2d");
@@ -54,11 +57,11 @@ export function engravedRibbon({ ink, paper, shade }: RibbonInk): StretchableIma
 
       context.lineJoin = "round";
       context.strokeStyle = ink;
-      context.lineWidth = 2.5;
+      context.lineWidth = 2.5 * weight;
       context.stroke(band);
 
-      context.globalAlpha = 0.6;
-      context.lineWidth = 1;
+      context.globalAlpha = bold ? 0.9 : 0.6;
+      context.lineWidth = weight;
       context.beginPath();
       for (const y of [TOP + RULE_INSET, BOTTOM - RULE_INSET]) {
         context.moveTo(NOTCH + 6, y);

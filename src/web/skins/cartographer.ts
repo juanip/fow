@@ -211,10 +211,15 @@ export const cartographer: Skin = {
       "icon-halo-blur": byPrintAge(0, 4, 800, 0),
     },
   },
-  // Written in sepia italics on a paper ribbon beside the feet, half a foot high.
+  // Written in sepia italics on a paper ribbon beside the feet, half a foot high; bold, ribbon and name, while the map
+  // follows the explorer.
   explorerName: {
-    ribbon: engravedRibbon({ ink: INK, paper: PAPER, shade: PARCHMENT_DARK }),
-    font: ["Noto Sans Italic"],
+    ribbon: {
+      free: engravedRibbon({ ink: INK, paper: PAPER, shade: PARCHMENT_DARK }),
+      following: engravedRibbon({ ink: INK, paper: PAPER, shade: PARCHMENT_DARK, bold: true }),
+    },
+    // The glyph server has no bold italics.
+    font: { free: ["Noto Sans Italic"], following: ["Noto Sans Bold"] },
     size: onFeetCurve(NAME_TO_FOOT),
     ribbonSize: onFeetCurve(NAME_TO_FOOT / RIBBON_TEXT_SIZE),
     offset: [2.1, 0],

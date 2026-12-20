@@ -11,7 +11,7 @@ import { exploredFrom, fogFrom, inferredFogFrom, transitFogFrom, type FogQueryRe
 import type { Language } from "./i18n/locale.ts";
 import type { KnownPlaces } from "./known-places.ts";
 import type { LatLon } from "./lat-lon.ts";
-import type { ExplorerNameLook, LinePaint, Skin } from "./skins/skin.ts";
+import type { ExplorerNameLook, LinePaint, Skin, StretchableImage } from "./skins/skin.ts";
 
 /** Vector tiles in the OpenMapTiles schema (ADR 0005). Any source in that schema can replace it. */
 const BASE_MAP = "openmaptiles";
@@ -29,8 +29,9 @@ const CURRENT_POSITION = "current-position";
 /** The Skin's images of the Current Position, one for each stance of the feet, by the names the map knows them. */
 const CURRENT_POSITION_IMAGE_PREFIX = "current-position-";
 const EXPLORER_NAME = "explorer-name";
-/** The Skin's ribbon the Explorer's Name is written on, by the name the map knows it. */
+/** The Skin's ribbon the Explorer's Name is written on, by the name the map knows it, and the one while following. */
 const EXPLORER_NAME_RIBBON = "explorer-name-ribbon";
+const EXPLORER_NAME_RIBBON_FOLLOWING = "explorer-name-ribbon-following";
 const FOOTPRINTS = "footprints";
 /** The Skin's images of a footprint, one for each foot, by the names the map knows them. */
 const FOOTPRINT_IMAGE_PREFIX = "footprint-";
@@ -211,9 +212,12 @@ export function styleFor(skin: Skin, language: Language): StyleSpecification {
   };
 }
 
+/** Whether the map follows the explorer, as the Current Position's feature tells it. */
+const following: ExpressionSpecification = ["get", "following"];
+
 /**
- * The Explorer's Name beside the Current Position, on the Skin's ribbon, upright on the screen; nowhere while it is
- * empty. Always drawn, and hiding the names it would cover.
+ * The Explorer's Name beside the Current Position, on the Skin's ribbon, upright on the screen, in the Skin's look for
+ * whether the map follows the explorer; nowhere while it is empty. Always drawn, and hiding the names it would cover.
  */
 function explorerNameLayer(look: ExplorerNameLook): LayerSpecification {
   return {
@@ -223,7 +227,7 @@ function explorerNameLayer(look: ExplorerNameLook): LayerSpecification {
     filter: ["!=", ["get", "name"], ""],
     layout: {
       "text-field": ["get", "name"],
-      "text-font": look.font,
+      "text-font": ["case", following, ["literal", look.font.following], ["literal", look.font.free]],
       "text-size": look.size,
       "text-anchor": "left",
       "text-offset": look.offset,
@@ -232,7 +236,7 @@ function explorerNameLayer(look: ExplorerNameLook): LayerSpecification {
       "text-rotation-alignment": "viewport",
       "text-pitch-alignment": "viewport",
       "text-allow-overlap": true,
-      "icon-image": EXPLORER_NAME_RIBBON,
+      "icon-image": ["case", following, EXPLORER_NAME_RIBBON_FOLLOWING, EXPLORER_NAME_RIBBON],
       "icon-size": look.ribbonSize,
       "icon-text-fit": "both",
       "icon-rotation-alignment": "viewport",
@@ -262,29 +266,52 @@ export function showKnownPlaces(map: maplibregl.Map, places: KnownPlaces): void 
 
 /**
  * The Current Position, which way the explorer faces there, in degrees clockwise from north, if known, how their
- * feet stand, and the Explorer's Name (empty when they have given none).
+ * feet stand, the Explorer's Name (empty when they have given none), and whether the map follows them.
  */
 export interface ExplorerOnMap {
   position: LatLon;
   heading: number | null;
   stance: Stance;
   name: string;
+  following: boolean;
 }
 
 /**
  * Draws the Current Position where it is, turned to the explorer's heading (north while it is unknown), its feet in
- * their stance, with the Explorer's Name beside it where the Skin shows it, or nowhere once it is lost. The map draws it itself, as one of its layers: a marker of the page over
- * the map makes the map stutter while it moves, on a phone.
+ * their stance, with the Explorer's Name beside it where the Skin shows it, as the Skin shows whether the map follows
+ * them; or nowhere once it is lost. The map draws it itself, as one of its layers: a marker of the page over the map
+ * makes the map stutter while it moves, on a phone.
  */
 export function showCurrentPosition(map: maplibregl.Map, explorer: ExplorerOnMap | null): void {
   const data: Feature<Point> | FeatureCollection<Point> = explorer
     ? {
         type: "Feature",
-        properties: { heading: explorer.heading ?? 0, stance: explorer.stance, name: explorer.name },
+        properties: {
+          heading: explorer.heading ?? 0,
+          stance: explorer.stance,
+          name: explorer.name,
+          following: explorer.following,
+        },
         geometry: { type: "Point", coordinates: [explorer.position.lon, explorer.position.lat] },
       }
     : nowhere;
   void map.getSource<maplibregl.GeoJSONSource>(CURRENT_POSITION)?.setData(data);
+}
+
+/** How far around a tap, in pixels of the screen, it still finds the explorer: about a fingertip. */
+const TAP_TOLERANCE = 12;
+
+/**
+ * Whether a tap at this point of the screen falls on the explorer as the map draws them: on their feet, or on the
+ * ribbon with their name, where the Skin shows it.
+ */
+export function explorerTapped(map: maplibregl.Map, point: { x: number; y: number }): boolean {
+  const layers = [CURRENT_POSITION, EXPLORER_NAME].filter((id) => map.getLayer(id));
+  const box: [maplibregl.PointLike, maplibregl.PointLike] = [
+    [point.x - TAP_TOLERANCE, point.y - TAP_TOLERANCE],
+    [point.x + TAP_TOLERANCE, point.y + TAP_TOLERANCE],
+  ];
+  return map.queryRenderedFeatures(box, { layers }).length > 0;
 }
 
 /**
@@ -351,14 +378,22 @@ export function provideImages(map: maplibregl.Map, skin: Skin): void {
       map.addImage(id, look.image(side), { pixelRatio: look.pixelRatio, sdf: true });
       return;
     }
-    if (id === EXPLORER_NAME_RIBBON && skin.explorerName) {
-      const { image, pixelRatio, stretchX, stretchY, content } = skin.explorerName.ribbon;
+    const ribbon = skin.explorerName && ribbonFor(skin.explorerName, id);
+    if (ribbon) {
+      const { image, pixelRatio, stretchX, stretchY, content } = ribbon;
       map.addImage(id, image(), { pixelRatio, stretchX, stretchY, content });
       return;
     }
     const build = skin.images[id];
     if (build) map.addImage(id, build());
   });
+}
+
+/** The Skin's ribbon the map knows by this name, if it is one. */
+function ribbonFor(look: ExplorerNameLook, id: string): StretchableImage | undefined {
+  if (id === EXPLORER_NAME_RIBBON) return look.ribbon.free;
+  if (id === EXPLORER_NAME_RIBBON_FOLLOWING) return look.ribbon.following;
+  return undefined;
 }
 
 /**

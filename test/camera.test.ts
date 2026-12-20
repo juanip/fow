@@ -3,17 +3,22 @@ import {
   compassMove,
   COUNTRY_ZOOM,
   NEIGHBOURHOOD_ZOOM,
+  nextFollowing,
   nextHeading,
   nextOpening,
+  notFollowing,
   opening,
   turnedVisibly,
   unknownHeading,
   WORLD,
   type CameraMove,
+  type Following,
+  type FollowingEvent,
   type HeadingReading,
   type Opening,
   type OpeningEvent,
 } from "../src/web/camera.ts";
+import type { LatLon } from "../src/web/lat-lon.ts";
 import { spot } from "./support/spot.ts";
 
 const here = { lat: spot.lat, lon: spot.lon };
@@ -118,6 +123,77 @@ describe("tapping the compass", () => {
 
   test("without a Current Position nor a History, flies the map to the whole world, facing north", () => {
     expect(compassMove({ position: null, lastPoint: null })).toEqual({ to: WORLD, animate: true });
+  });
+});
+
+/**
+ * Whether the map follows the explorer after each event, from the opening, and where each event asks the map to be
+ * centred (null when it stays put).
+ */
+function followingAfter(...events: FollowingEvent[]): { following: boolean; centres: (LatLon | null)[] } {
+  let state: Following = notFollowing();
+  const centres = events.map((event) => {
+    const next = nextFollowing(state, event);
+    state = next.state;
+    return next.centre;
+  });
+  return { following: state.on, centres };
+}
+
+describe("following the explorer", () => {
+  test("is off as the map opens, even once the Current Position is known", () => {
+    expect(followingAfter()).toEqual({ following: false, centres: [] });
+    expect(followingAfter({ position: here }, { position: later })).toEqual({ following: false, centres: [null, null] });
+  });
+
+  test("starts with a tap on the marker, centring the map on the Current Position", () => {
+    expect(followingAfter({ position: here }, "markerTapped")).toEqual({ following: true, centres: [null, here] });
+  });
+
+  test("keeps the map centred on the Current Position as it moves", () => {
+    expect(followingAfter({ position: here }, "markerTapped", { position: later })).toEqual({
+      following: true,
+      centres: [null, here, later],
+    });
+  });
+
+  test("stops with a drag of the map, which then stays where the user left it", () => {
+    expect(followingAfter({ position: here }, "markerTapped", "dragged", { position: later })).toEqual({
+      following: false,
+      centres: [null, here, null, null],
+    });
+  });
+
+  test("goes on through a zoom or a turn of the map, centring it on the Current Position again", () => {
+    expect(followingAfter({ position: here }, "markerTapped", "zoomed", "rotated", { position: later })).toEqual({
+      following: true,
+      centres: [null, here, here, here, later],
+    });
+  });
+
+  test("doesn't start with a zoom or a turn of the map", () => {
+    expect(followingAfter({ position: here }, "zoomed", "rotated")).toEqual({
+      following: false,
+      centres: [null, null, null],
+    });
+  });
+
+  test("starts again with another tap on the marker, after a drag", () => {
+    expect(followingAfter({ position: here }, "markerTapped", "dragged", "markerTapped")).toEqual({
+      following: true,
+      centres: [null, here, null, here],
+    });
+  });
+
+  test("stops once the Current Position is lost, with nothing to follow", () => {
+    expect(followingAfter({ position: here }, "markerTapped", "lost", { position: later })).toEqual({
+      following: false,
+      centres: [null, here, null, null],
+    });
+  });
+
+  test("doesn't start without a Current Position", () => {
+    expect(followingAfter("markerTapped")).toEqual({ following: false, centres: [null] });
   });
 });
 

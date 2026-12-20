@@ -100,15 +100,22 @@ export interface StretchableImage {
   content: [number, number, number, number];
 }
 
+/** A look in two states: while the map moves freely, and while it follows the explorer, which a drag stops. */
+export interface WhileFollowing<T> {
+  free: T;
+  following: T;
+}
+
 /**
  * How a Skin shows the Explorer's Name beside the Current Position: written on an image stretched to fit it, upright on
- * the screen whichever way the map turns, growing with the zoom as the marker does.
+ * the screen whichever way the map turns, growing with the zoom as the marker does. It shows whether the map follows the
+ * explorer.
  */
 export interface ExplorerNameLook {
   /** What the name is written on. */
-  ribbon: StretchableImage;
+  ribbon: WhileFollowing<StretchableImage>;
   /** A font stack, named as the base map's glyph server names it. */
-  font: string[];
+  font: WhileFollowing<string[]>;
   /** The text's size by zoom, on the marker's curve. */
   size: ExpressionSpecification;
   /** The ribbon's scale by zoom: the parts of it that don't stretch grow with it, as the text does. */
