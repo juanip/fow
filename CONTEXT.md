@@ -11,7 +11,7 @@ A geographic position recorded at a given moment (latitude, longitude, date and 
 _Avoid_: Record, location, coordinate, sample
 
 **Source**:
-Where a set of Points comes from (for example, a phone Timeline export or a photo library). Through the file Connector, each kind of file is a Source; through a linked service, each link is a Source of its own, known by its alias. Every Source is either a Continuous Source or a Sporadic Source: the phone Timeline always is a continuous one, and a link's kind is chosen when linking it. Changing a link's kind redraws the map from the History, with nothing to import again.
+Where a set of Points comes from (for example, a phone Timeline export or a photo library). Through the file Connector, each kind of file is a Source; through a linked service, each link is a Source of its own, known by its alias. Every Source is either a Continuous Source or a Sporadic Source: the phone Timeline and Live Exploration always are continuous ones, and a link's kind is chosen when linking it. Changing a link's kind redraws the map from the History, with nothing to import again.
 _Avoid_: Provider, input
 
 **Continuous Source**:
@@ -23,8 +23,12 @@ A Source whose Points are loose moments, like the photos of a photo library: the
 _Avoid_: Sparse source, occasional source
 
 **Connector**:
-The means by which the app brings a Source's Points into the History: uploading a file, always available and never unlinked, or a service the user links by giving it what it needs to reach it (a photo library server, say). The same service can be linked several times, each link under an alias of the user's, and any link can be unlinked. Unlinking keeps its Points in the History.
+The means by which the app brings a Source's Points into the History: uploading a file or Live Exploration, both always available and never unlinked, or a service the user links by giving it what it needs to reach it (a photo library server, say). The same service can be linked several times, each link under an alias of the user's, and any link can be unlinked. Unlinking keeps its Points in the History.
 _Avoid_: Integration, plugin, importer
+
+**Live Exploration**:
+The Connector by which the app itself records the user's Current Position as Points, every 10 seconds while it is in view, in Live Sessions, on any device the app is open on. It is one Source, on by default, and can be turned off and on again for every device at once. Each Point keeps the moment it was recorded, even when it reaches the History later (after a stretch without connection). Its Points enter the History directly, without an Import.
+_Avoid_: Tracking, live mode, GPS logging
 
 **Import**:
 The act of bringing a Source's Points into the user's History through a Connector, all of them or only those within an Import Range. It is idempotent: importing the same thing twice, or overlapping exports, never duplicates Points.
@@ -50,6 +54,14 @@ _Avoid_: Bad point, outlier, inaccurate point
 The complete set of the user's Points, with all their original metadata (time, Source, etc.), kept even though only the accumulated state is shown today.
 _Avoid_: Timeline, dataset, log
 
+**Live Session**:
+A stretch of time in which the app recorded the user's Current Position without interruption: it starts when the app is in view with recording on and ends as soon as the app goes out of view, closes or stops recording. Its Points form Legs among themselves; the last Point of one and the first of the next form at most an Inferred Leg. A later Import of the phone Timeline over the same hours makes Legs through its own Points, as with any Continuous Source.
+_Avoid_: Recording session, tracking session, trip
+
+**Current Position**:
+Where the user's device says the user is right now, while the app is open. It is not a Point: it is never part of the History unless something records it.
+_Avoid_: Current location, my location, GPS position
+
 ### Exploration
 
 **Fog**:
@@ -61,11 +73,11 @@ The distance around a Point considered seen by the user; it approximates what a 
 _Avoid_: Buffer, clearing radius
 
 **Leg**:
-The stretch between two consecutive Points of Continuous Sources in the History, approximated by the shortest line between them on the globe (a great-circle arc) regardless of how much time passed between them. Points of Sporadic Sources in between are skipped; a Point that came from several Sources counts if any of them is continuous. It clears Fog along its whole line, not just at its ends.
+The stretch between two consecutive Points of Continuous Sources in the History, approximated by the shortest line between them on the globe (a great-circle arc) regardless of how much time passed between them. Points of Sporadic Sources in between are skipped; a Point that came from several Sources counts if any of them is continuous. Two Points recorded only by the app in different Live Sessions form no Leg, however close. It clears Fog along its whole line, not just at its ends.
 _Avoid_: Segment, route, track
 
 **Inferred Leg**:
-The stretch between two consecutive Points of the History, at least one of them from no Continuous Source, recorded at most the Inference Window apart and at most at the Inference Speed (initially 30 minutes and 30 km/h): the user most likely went from one to the other, though nothing recorded the way. Like a Leg, it is approximated by the shortest line between them and skips Imprecise Points. Unlike a Leg, a pair recorded at the same moment forms none: two photos apart in the same instant are a position gone astray, not a move. A pair farther apart in time or faster than that forms nothing either, not even a Transit Zone.
+The stretch between two consecutive Points of the History, at least one of them from no Continuous Source or the two recorded only by the app in different Live Sessions, recorded at most the Inference Window apart and at most at the Inference Speed (initially 30 minutes and 30 km/h): the user most likely went from one to the other, though nothing recorded the way. Like a Leg, it is approximated by the shortest line between them and skips Imprecise Points. Unlike a Leg, a pair recorded at the same moment forms none: two photos apart in the same instant are a position gone astray, not a move. A pair farther apart in time or faster than that forms nothing either, not even a Transit Zone.
 _Avoid_: Sporadic Leg, guessed path, bridge
 
 **Exploration Speed**:
@@ -117,6 +129,10 @@ The values the user can tune about how the History turns into the map: Sight Rad
 _Avoid_: Options, preferences, config
 
 ### Display
+
+**Explorer's Name**:
+The name a Skin may show beside the Current Position (the cartographer writes it on a ribbon). Empty by default, and then shown nowhere. It is not a Setting: it changes nothing of how the History turns into the map.
+_Avoid_: Username, nickname, display name
 
 **Skin**:
 One of the interchangeable looks of the whole map: the base map, the Fog and the appearance of the interface (colours, typefaces, ornaments). Every Skin shares the same interface structure: the same controls in the same places. The first and default one is the antique cartographer.
