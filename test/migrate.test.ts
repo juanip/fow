@@ -155,22 +155,28 @@ describe("Migrations", () => {
     }
   });
 
-  it("keep the Live Session of the Points recorded only by Live Exploration before Live Sessions parted Legs", async () => {
+  it("keep the Live Session of the Points recorded by no Continuous Source but Live Exploration", async () => {
     const files = (await readdir(new URL("../migrations/", import.meta.url))).filter((file) => file.endsWith(".sql"));
     await applyOnly(...files.filter((file) => file < "0022").sort());
+    await pool.query(
+      `INSERT INTO source (connector, alias, address, api_key, kind)
+       VALUES ('immich', 'Photos', 'http://photos.test', 'synthetic-key', 'sporadic')`,
+    );
     const session = "6a1f6c1e-2f43-4d36-9a57-1d2c3b4a5e6f";
-    // A Point Live Exploration recorded alone, and one the phone Timeline brought too.
+    // Points Live Exploration recorded, a minute apart: alone, with the phone Timeline, and with a photo.
     await pool.query(
       `WITH new_point AS (
          INSERT INTO point (geom, recorded_at, accuracy_m, best_accuracy_m, continuous)
          SELECT ST_SetSRID(ST_MakePoint($1, $2), 4326), $3::timestamptz + minutes * interval '1 minute', 10, 10, true
-           FROM unnest(ARRAY[0, 1]) AS minutes
-         RETURNING id, recorded_at
+           FROM generate_series(0, 2) AS minutes
+         RETURNING id, extract(epoch FROM recorded_at - $3::timestamptz)::int / 60 AS minute
        )
        INSERT INTO point_source (point_id, source_id, metadata)
        SELECT new_point.id, source.id, CASE WHEN source.connector = 'live' THEN $4::json ELSE '{}' END
          FROM new_point, source
-        WHERE source.connector = 'live' OR (source.name = 'android-timeline' AND recorded_at > $3)`,
+        WHERE source.connector = 'live'
+           OR (minute = 1 AND source.name = 'android-timeline')
+           OR (minute = 2 AND source.alias = 'Photos')`,
       [spot.lon, spot.lat, spot.time, JSON.stringify({ dataType: "currentPosition", liveSession: session })],
     );
 
@@ -179,7 +185,7 @@ describe("Migrations", () => {
     const { rows } = await pool.query<{ liveSession: string | null }>(
       'SELECT live_session AS "liveSession" FROM point ORDER BY recorded_at',
     );
-    expect(rows).toEqual([{ liveSession: session }, { liveSession: null }]);
+    expect(rows).toEqual([{ liveSession: session }, { liveSession: null }, { liveSession: session }]);
   });
 
   it("start with the phone Timeline as the only Source, a Continuous Source", async () => {

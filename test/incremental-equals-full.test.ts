@@ -209,9 +209,9 @@ describe("Exploration across Imports", () => {
           return day >= first && day <= last;
         });
 
-      // The app recorded every other Point in a Live Session every ten minutes, many of them joined to the next session
-      // by an Inferred Leg. The Timeline's Points of some days arrive before them, those of other days after them, among
-      // the photos, so that its Legs replace the Inferred Legs between sessions on those days in either order. On some
+      // The app recorded every other Point in a new Live Session every ten minutes, many of them joined to the next
+      // session by an Inferred Leg. The Timeline's Points of some days arrive before them, those of other days after
+      // them, among the photos, so that its Legs replace the Inferred Legs between sessions in either order. On some
       // days the Timeline brings only the Points the app recorded too, which then behave as plain continuous Points.
       // The app sends again what it had recorded.
       const recorded = signals.filter((_signal, index) => index % 2 === 0);

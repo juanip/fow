@@ -131,8 +131,9 @@ export async function updateZones(client: pg.ClientBase, settings: Settings): Pr
     return;
   }
   // A precise Point that brings no piece is new, or was imprecise until now; one whose pieces were derived while it
-  // took part in Legs, or didn't, or in another Live Session, has since changed. Its own pieces are derived anew. If it takes part in Legs, or did,
-  // so is the Leg leaving it, which takes the place of the Leg that arrived at the next precise continuous Point.
+  // took part in Legs or not, or in another Live Session, has since changed. Its own pieces are derived anew. If it
+  // takes part in Legs, or did, so is the Leg leaving it, which takes the place of the Leg that arrived at the next
+  // precise continuous Point.
   await client.query(
     `CREATE TEMP TABLE arrived ON COMMIT DROP AS
      SELECT id, recorded_at,
@@ -265,7 +266,7 @@ function inferredLegParameters(settings: Settings): number[] {
 
 /**
  * Whether the Point and the one before it (in a statement with `live_session` and `previous_live_session`) were
- * recorded only by Live Exploration, in different Live Sessions.
+ * recorded by no Continuous Source but Live Exploration, in different Live Sessions.
  */
 const IN_DIFFERENT_LIVE_SESSIONS = "coalesce(live_session <> previous_live_session, false)";
 
@@ -278,12 +279,12 @@ const IN_DIFFERENT_LIVE_SESSIONS = "coalesce(live_session <> previous_live_sessi
  * Only Points of Continuous Sources take part in Legs: a Point of Sporadic Sources alone clears its own Sight Radius,
  * and the Legs between continuous Points skip it. Each continuous Point brings the Leg from the one before it, if any:
  * there is none when both lie in the same place, when they lie at opposite ends of the globe, where no single
- * shortest line joins them, or when both were recorded only by Live Exploration, in different Live Sessions (an
- * Inferred Leg may join those). A Leg is fast when covering its great-circle distance in the time between its ends
- * takes more than the Exploration Speed; with no time between them it has no speed, and is not fast. A slow Leg's
- * buffer is Explored Zone and, rounded at its ends, covers the Sight Radius around both. A fast one's is transited,
- * so a Point no slow Leg arrives at clears its own Sight Radius. Legs are cut into pieces along the great-circle arc
- * (segmentizing as geography).
+ * shortest line joins them, or when both were recorded by no Continuous Source but Live Exploration, in different
+ * Live Sessions (an Inferred Leg may join those). A Leg is fast when covering its great-circle distance in the time
+ * between its ends takes more than the Exploration Speed; with no time between them it has no speed, and is not fast.
+ * A slow Leg's buffer is Explored Zone and, rounded at its ends, covers the Sight Radius around both. A fast one's is
+ * transited, so a Point no slow Leg arrives at clears its own Sight Radius. Legs are cut into pieces along the
+ * great-circle arc (segmentizing as geography).
  */
 function insertLegPieces(consecutive: string): string {
   return `INSERT INTO leg (point_id, point_continuous, point_live_session, kind, cell_x, cell_y, geom)
@@ -334,9 +335,9 @@ function joinable(from: string, to: string): string {
  * minutes, the Inference Speed and the length of a piece.
  *
  * Consecutive precise Points of the History, whatever their Sources, are joined by an Inferred Leg when at least one
- * of them is not continuous or both were recorded only by Live Exploration, in different Live Sessions (any other two
- * continuous ones are joined by their Leg), when the time between them is more than
- * none and at most the Inference Window, and when covering their great-circle distance in that time takes at most the
+ * of them is not continuous or both were recorded by no Continuous Source but Live Exploration, in different Live
+ * Sessions (any other two continuous ones are joined by their Leg), when the time between them is more than none and
+ * at most the Inference Window, and when covering their great-circle distance in that time takes at most the
  * Inference Speed. Like Legs, two Points with no single shortest line between them form none. An Inferred Leg's
  * pieces are cut like a Leg's, and stored with the Point it arrives at.
  */

@@ -90,9 +90,9 @@ async function insertLayer(
   // again never moves a Source to another Point, else the nearest in time, then in place. The others get an id and
   // are added. Every incoming Point records its Source on the Point it ends up as, once per Source. A Point
   // repeated with a better accuracy remembers it, so that whether it is an Imprecise Point doesn't depend on which of
-  // the two came first; one repeated by a Continuous Source becomes continuous. A Point Live Exploration brings anew
-  // remembers its Live Session, which it forgets once another Source repeats it. No two incoming Points repeat the same
-  // Point: they are too far apart in time.
+  // the two came first; one repeated by a Continuous Source becomes continuous. A Point Live Exploration brings with no
+  // other Continuous Source remembers its Live Session, which it forgets once another Continuous Source repeats it. No
+  // two incoming Points repeat the same Point: they are too far apart in time.
   const { rows } = await client.query<{ new: number; duplicates: number }>(
     `WITH source AS (
        SELECT kind = 'continuous' AS continuous, connector = 'live' AS live FROM source WHERE id = $1
@@ -128,12 +128,16 @@ async function insertLayer(
        UPDATE point
           SET best_accuracy_m = least(point.best_accuracy_m, coalesce(matched.accuracy_m, 0)),
               continuous = point.continuous OR source.continuous,
-              live_session = CASE WHEN source.live THEN point.live_session END
+              live_session = CASE WHEN source.live AND NOT point.continuous
+                                    THEN (matched.metadata ->> 'liveSession')::uuid
+                                  WHEN source.continuous AND NOT source.live THEN NULL
+                                  ELSE point.live_session
+                             END
          FROM matched, source
         WHERE point.id = matched.existing_id
           AND (coalesce(matched.accuracy_m, 0) < point.best_accuracy_m
                OR (source.continuous AND NOT point.continuous)
-               OR (point.live_session IS NOT NULL AND NOT source.live))
+               OR (source.continuous AND NOT source.live AND point.live_session IS NOT NULL))
      ), new_source AS (
        INSERT INTO point_source (point_id, source_id, metadata)
        SELECT id, $1, metadata FROM fresh
@@ -162,14 +166,23 @@ async function insertLayer(
 
 /**
  * Makes each Point of a Source, known by its id, take part in Legs if any of its Sources is continuous now, and not
- * otherwise: what a change of that Source's kind takes. The zones and the Journal are then outdated. Run it within the
- * exploration lock, so that no Import adds Points meanwhile.
+ * otherwise, and remember its Live Session if Live Exploration is its only Continuous Source: what a change of that
+ * Source's kind takes. The zones and the Journal are then outdated. Run it within the exploration lock, so that no
+ * Import adds Points meanwhile.
  */
 export async function followSourceKinds(client: pg.ClientBase, sourceId: number): Promise<void> {
   await client.query(
     `UPDATE point
         SET continuous = EXISTS (SELECT FROM point_source JOIN source ON source.id = point_source.source_id
-                                  WHERE point_source.point_id = point.id AND source.kind = 'continuous')
+                                  WHERE point_source.point_id = point.id AND source.kind = 'continuous'),
+            live_session = CASE
+              WHEN NOT EXISTS (SELECT FROM point_source JOIN source ON source.id = point_source.source_id
+                                WHERE point_source.point_id = point.id
+                                  AND source.kind = 'continuous' AND source.connector <> 'live')
+                THEN (SELECT (point_source.metadata ->> 'liveSession')::uuid
+                        FROM point_source JOIN source ON source.id = point_source.source_id
+                       WHERE point_source.point_id = point.id AND source.connector = 'live')
+            END
       WHERE id IN (SELECT point_id FROM point_source WHERE source_id = $1)`,
     [sourceId],
   );

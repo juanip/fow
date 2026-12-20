@@ -77,11 +77,11 @@ The distance around a Point considered seen by the user; it approximates what a 
 _Avoid_: Buffer, clearing radius
 
 **Leg**:
-The stretch between two consecutive Points of Continuous Sources in the History, approximated by the shortest line between them on the globe (a great-circle arc) regardless of how much time passed between them. Points of Sporadic Sources in between are skipped; a Point that came from several Sources counts if any of them is continuous. Two Points recorded only by the app in different Live Sessions form no Leg, however close. It clears Fog along its whole line, not just at its ends.
+The stretch between two consecutive Points of Continuous Sources in the History, approximated by the shortest line between them on the globe (a great-circle arc) regardless of how much time passed between them. Points of Sporadic Sources in between are skipped; a Point that came from several Sources counts if any of them is continuous. Two Points recorded by the app in different Live Sessions, and by no other Continuous Source, form no Leg, however close. It clears Fog along its whole line, not just at its ends.
 _Avoid_: Segment, route, track
 
 **Inferred Leg**:
-The stretch between two consecutive Points of the History, at least one of them from no Continuous Source or the two recorded only by the app in different Live Sessions, recorded at most the Inference Window apart and at most at the Inference Speed (initially 30 minutes and 30 km/h): the user most likely went from one to the other, though nothing recorded the way. Like a Leg, it is approximated by the shortest line between them and skips Imprecise Points. Unlike a Leg, a pair recorded at the same moment forms none: two photos apart in the same instant are a position gone astray, not a move. A pair farther apart in time or faster than that forms nothing either, not even a Transit Zone.
+The stretch between two consecutive Points of the History, at least one of them from no Continuous Source or the two recorded by the app in different Live Sessions and by no other Continuous Source, recorded at most the Inference Window apart and at most at the Inference Speed (initially 30 minutes and 30 km/h): the user most likely went from one to the other, though nothing recorded the way. Like a Leg, it is approximated by the shortest line between them and skips Imprecise Points. Unlike a Leg, a pair recorded at the same moment forms none: two photos apart in the same instant are a position gone astray, not a move. A pair farther apart in time or faster than that forms nothing either, not even a Transit Zone.
 _Avoid_: Sporadic Leg, guessed path, bridge
 
 **Exploration Speed**:
