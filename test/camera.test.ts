@@ -157,8 +157,8 @@ describe("following the explorer", () => {
     });
   });
 
-  test("stops with a drag of the map, which then stays where the user left it", () => {
-    expect(followingAfter({ position: here }, "markerTapped", "dragged", { position: later })).toEqual({
+  test("stops once the user moves the map away, which then stays where they left it", () => {
+    expect(followingAfter({ position: here }, "markerTapped", "movedAway", { position: later })).toEqual({
       following: false,
       centres: [null, here, null, null],
     });
@@ -178,8 +178,8 @@ describe("following the explorer", () => {
     });
   });
 
-  test("starts again with another tap on the marker, after a drag", () => {
-    expect(followingAfter({ position: here }, "markerTapped", "dragged", "markerTapped")).toEqual({
+  test("starts again with another tap on the marker, after the user moved the map away", () => {
+    expect(followingAfter({ position: here }, "markerTapped", "movedAway", "markerTapped")).toEqual({
       following: true,
       centres: [null, here, null, here],
     });

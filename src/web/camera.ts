@@ -88,7 +88,7 @@ export function nextOpening(state: Opening, event: OpeningEvent): { state: Openi
 /**
  * Whether the map follows the explorer, keeping the Current Position at its centre as it moves, and the Current
  * Position it follows, as last known. The map never starts following on its own: only a tap on the explorer's marker
- * starts it, and a drag of the map stops it.
+ * starts it, and the user moving the map away from them stops it.
  */
 export interface Following {
   on: boolean;
@@ -97,9 +97,10 @@ export interface Following {
 
 /**
  * What happens to the following: the Current Position is known, or has changed, or is lost; the user taps the
- * explorer's marker, drags the map, or zooms or turns it with a gesture (once the gesture ends).
+ * explorer's marker, moves the map away from them (a drag, a tap on a Journal Entry), or zooms or turns it with a
+ * gesture (once the gesture ends).
  */
-export type FollowingEvent = { position: LatLon } | "lost" | "markerTapped" | "dragged" | "zoomed" | "rotated";
+export type FollowingEvent = { position: LatLon } | "lost" | "markerTapped" | "movedAway" | "zoomed" | "rotated";
 
 /** The map as it opens: not following, which neither the opening nor the compass change. */
 export function notFollowing(): Following {
@@ -112,7 +113,7 @@ export function notFollowing(): Following {
  */
 export function nextFollowing(state: Following, event: FollowingEvent): { state: Following; centre: LatLon | null } {
   if (event === "lost") return { state: notFollowing(), centre: null };
-  if (event === "dragged") return { state: { ...state, on: false }, centre: null };
+  if (event === "movedAway") return { state: { ...state, on: false }, centre: null };
   if (typeof event === "object") {
     return { state: { ...state, position: event.position }, centre: state.on ? event.position : null };
   }

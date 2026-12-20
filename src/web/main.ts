@@ -36,7 +36,7 @@ import { setUpLanguageSelector } from "./language-selector.ts";
 import { setUpMapControls } from "./map-controls.ts";
 import {
   ageFootprints,
-  explorerTapped,
+  markerAt,
   provideImages,
   showCurrentPosition,
   showFootprints,
@@ -94,17 +94,10 @@ function mapOptionsFor(camera: Camera): Pick<maplibregl.CameraOptions, "center" 
   return { center: [camera.center.lon, camera.center.lat], zoom: camera.zoom, bearing: camera.bearing };
 }
 
-/** What the map's own flights are told apart by, in the events of their moves. */
-const FLIGHT = { flight: true };
-/** Whether the map flies on its own now: to the Current Position as it opens, or where the compass asked. */
-let flying = false;
-
 /** Moves the map's camera as asked. */
 function moveMap({ to, animate }: CameraMove): void {
-  if (animate) {
-    flying = true;
-    map.flyTo(mapOptionsFor(to), FLIGHT);
-  } else map.jumpTo(mapOptionsFor(to));
+  if (animate) map.flyTo(mapOptionsFor(to));
+  else map.jumpTo(mapOptionsFor(to));
 }
 
 // The map opens on the world, then on the last Point of the History, and on the Current Position once it is known,
@@ -125,25 +118,34 @@ map.on("movestart", (event) => {
 
 // Tapping the explorer's marker makes the map follow them, keeping the Current Position at its centre as it moves,
 // which the Skin shows. A drag stops it; a zoom or a turn keeps it, around the explorer, who is centred again once the
-// gesture ends. The opening and the compass never start it, and it never interrupts a move: neither the user's nor
-// a flight of the map, after which it centres the map on the explorer again.
+// gesture ends. The opening and the compass never start it, and it never interrupts a move, neither the user's nor
+// a flight of the map: it centres the map on the explorer once the map is still.
 let following = notFollowing();
-/** The user's own gesture moving the map now, if any, and whether it zoomed or turned it. */
-let gesture: { zoomed: boolean; turned: boolean } | null = null;
-/** Where the following asked the map to be centred during a move, which it waits for the end of. */
-let centreAfterMove: LatLon | null = null;
+/**
+ * The user's own gesture moving the map now, if any: whether it dragged the map, whether two fingers or more were on
+ * the screen, and whether it zoomed or turned the map. It may go on, gliding, after the fingers leave the screen.
+ */
+let gesture: { dragged: boolean; pinched: boolean; zoomed: boolean; rotated: boolean } | null = null;
+/** Where the following asked the map to be centred while it moved, which waits until it is still. */
+let centreWhenStill: LatLon | null = null;
 
 /** Tells the following what happened, centres the map as it asks, and shows when it starts or stops. */
 function duringFollowing(event: FollowingEvent): void {
   const wasOn = following.on;
   const next = nextFollowing(following, event);
   following = next.state;
-  if (next.centre && (gesture || flying)) centreAfterMove = next.centre;
-  else if (next.centre) map.easeTo({ center: [next.centre.lon, next.centre.lat] });
+  if (next.centre) centreOn(next.centre);
   if (following.on !== wasOn) {
+    if (!following.on) centreWhenStill = null;
     zoomAroundCentre(following.on);
     drawCurrentPosition();
   }
+}
+
+/** Centres the map on the explorer, keeping its zoom and bearing: now if the map is still, else once it is. */
+function centreOn(position: LatLon): void {
+  if (gesture || map.isMoving()) centreWhenStill = position;
+  else map.easeTo({ center: [position.lon, position.lat] });
 }
 
 /** Has the wheel and the pinch zoom the map around its centre, where the explorer is, or around the pointer. */
@@ -155,34 +157,47 @@ function zoomAroundCentre(aroundCentre: boolean): void {
   map.touchZoomRotate.enable(options);
 }
 
-// A gesture's own move may go on, gliding, after the fingers leave the screen: it ends with the glide.
+/**
+ * What the user's gesture did to the following, once it ended. A drag with one finger, or the mouse, moved the map away
+ * from the explorer. Two fingers pan the map as they pinch or turn it, and may land one after the other: a gesture
+ * with two of them on the screen at any moment is a pinch, which keeps it, as do the wheel and the zoom buttons.
+ */
+function followingEventOf(ended: NonNullable<typeof gesture>): FollowingEvent {
+  if (ended.dragged && !ended.pinched) return "movedAway";
+  return ended.rotated && !ended.zoomed ? "rotated" : "zoomed";
+}
+
 map.on("movestart", (event) => {
-  if (event.originalEvent) gesture ??= { zoomed: false, turned: false };
+  if (event.originalEvent) gesture ??= { dragged: false, pinched: false, zoomed: false, rotated: false };
+});
+map.on("move", (event) => {
+  const original = event.originalEvent;
+  if (gesture && original && "touches" in original && original.touches.length > 1) gesture.pinched = true;
+});
+map.on("dragstart", (event) => {
+  if (event.originalEvent && gesture) gesture.dragged = true;
 });
 map.on("zoomstart", (event) => {
   if (event.originalEvent && gesture) gesture.zoomed = true;
 });
 map.on("rotatestart", (event) => {
-  if (event.originalEvent && gesture) gesture.turned = true;
+  if (event.originalEvent && gesture) gesture.rotated = true;
 });
-// Two fingers on the screen pan the map as they pinch or turn it: that's no drag.
-map.on("dragstart", (event) => {
-  const original = event.originalEvent;
-  if (original && !("touches" in original && original.touches.length > 1)) duringFollowing("dragged");
-});
-map.on("moveend", (event) => {
-  if ("flight" in event) flying = false;
+map.on("moveend", () => {
   const ended = gesture;
   gesture = null;
-  if (flying) return;
-  const centre = centreAfterMove;
-  centreAfterMove = null;
-  if (ended?.zoomed) duringFollowing("zoomed");
-  else if (ended?.turned) duringFollowing("rotated");
-  else if (centre && following.on) map.easeTo({ center: [centre.lon, centre.lat] });
+  if (ended) duringFollowing(followingEventOf(ended));
+  // The map is still only once the move's listeners are done: the end of a turn may snap it north, and the user's
+  // gesture may have interrupted a flight.
+  queueMicrotask(() => {
+    if (!centreWhenStill || gesture || map.isMoving()) return;
+    const centre = centreWhenStill;
+    centreWhenStill = null;
+    if (following.on) map.easeTo({ center: [centre.lon, centre.lat] });
+  });
 });
 map.on("click", (event) => {
-  if (explorerTapped(map, event.point)) duringFollowing("markerTapped");
+  if (markerAt(map, event.point)) duringFollowing("markerTapped");
 });
 
 // The Current Position, drawn where it is known for as long as the app is open, turned to where the explorer faces:
@@ -385,8 +400,10 @@ const journalList = setUpJournalList(
   () => texts,
   (entry) => {
     panels.dispatch("close");
-    // The user asked for this place: the Current Position, if it arrives later, mustn't take the map away from it.
+    // The user asked for this place: the Current Position, if it arrives later, mustn't take the map away from it,
+    // nor the following, which this stops.
     duringOpening("userMoved");
+    duringFollowing("movedAway");
     map.fitBounds(entry.bounds, { padding: 40, maxZoom: 12 });
   },
 );

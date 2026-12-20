@@ -213,7 +213,7 @@ export function styleFor(skin: Skin, language: Language): StyleSpecification {
 }
 
 /** Whether the map follows the explorer, as the Current Position's feature tells it. */
-const following: ExpressionSpecification = ["get", "following"];
+const followingProperty: ExpressionSpecification = ["get", "following"];
 
 /**
  * The Explorer's Name beside the Current Position, on the Skin's ribbon, upright on the screen, in the Skin's look for
@@ -227,7 +227,7 @@ function explorerNameLayer(look: ExplorerNameLook): LayerSpecification {
     filter: ["!=", ["get", "name"], ""],
     layout: {
       "text-field": ["get", "name"],
-      "text-font": ["case", following, ["literal", look.font.following], ["literal", look.font.free]],
+      "text-font": ["case", followingProperty, ["literal", look.font.following], ["literal", look.font.free]],
       "text-size": look.size,
       "text-anchor": "left",
       "text-offset": look.offset,
@@ -236,7 +236,7 @@ function explorerNameLayer(look: ExplorerNameLook): LayerSpecification {
       "text-rotation-alignment": "viewport",
       "text-pitch-alignment": "viewport",
       "text-allow-overlap": true,
-      "icon-image": ["case", following, EXPLORER_NAME_RIBBON_FOLLOWING, EXPLORER_NAME_RIBBON],
+      "icon-image": ["case", followingProperty, EXPLORER_NAME_RIBBON_FOLLOWING, EXPLORER_NAME_RIBBON],
       "icon-size": look.ribbonSize,
       "icon-text-fit": "both",
       "icon-rotation-alignment": "viewport",
@@ -302,10 +302,10 @@ export function showCurrentPosition(map: maplibregl.Map, explorer: ExplorerOnMap
 const TAP_TOLERANCE = 12;
 
 /**
- * Whether a tap at this point of the screen falls on the explorer as the map draws them: on their feet, or on the
+ * Whether the explorer's marker is drawn at this point of the screen, or a fingertip from it: their feet, or the
  * ribbon with their name, where the Skin shows it.
  */
-export function explorerTapped(map: maplibregl.Map, point: { x: number; y: number }): boolean {
+export function markerAt(map: maplibregl.Map, point: { x: number; y: number }): boolean {
   const layers = [CURRENT_POSITION, EXPLORER_NAME].filter((id) => map.getLayer(id));
   const box: [maplibregl.PointLike, maplibregl.PointLike] = [
     [point.x - TAP_TOLERANCE, point.y - TAP_TOLERANCE],

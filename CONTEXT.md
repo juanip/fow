@@ -138,6 +138,10 @@ _Avoid_: Options, preferences, config
 The name a Skin may show beside the Current Position (the cartographer writes it on a ribbon). Empty by default, and then shown nowhere. It is not a Setting: it changes nothing of how the History turns into the map.
 _Avoid_: Username, nickname, display name
 
+**Following**:
+The map keeping the Current Position at its centre as it moves. Only the user starts it, by tapping their marker on the map (never the opening, nor the compass); moving the map away from the Current Position (a drag, a Journal Entry) stops it, while zooming or turning the map keeps it. The Skin shows it (the cartographer's ribbon turns bold).
+_Avoid_: Tracking, follow mode, locked view
+
 **Skin**:
 One of the interchangeable looks of the whole map: the base map, the Fog and the appearance of the interface (colours, typefaces, ornaments). Every Skin shares the same interface structure: the same controls in the same places. The first and default one is the antique cartographer.
 _Avoid_: Map Style, theme, map theme

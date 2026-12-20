@@ -5,7 +5,7 @@ import type { FogQueryResult } from "../src/web/fog.ts";
 import type { Print } from "../src/web/footprints.ts";
 import {
   ageFootprints,
-  explorerTapped,
+  markerAt,
   showCurrentPosition,
   showFootprints,
   showZones,
@@ -238,7 +238,7 @@ function tapAt(found: unknown[], skin: Skin = DEFAULT_SKIN): { box: unknown; lay
       return found;
     },
   } as unknown as maplibregl.Map;
-  const tapped = explorerTapped(map, { x: 100, y: 200 });
+  const tapped = markerAt(map, { x: 100, y: 200 });
   return { ...asked, tapped };
 }
 
