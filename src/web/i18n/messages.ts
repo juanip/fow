@@ -110,6 +110,17 @@ export interface Messages {
   connectionOutcome: (outcome: ConnectionOutcome) => string;
   linkFailure: (failure: LinkFailure) => string;
 
+  /** The heading of what the panel tells about the explorer, apart from the Settings. */
+  explorerHeading: string;
+  /** Over the Explorer's Name's field. */
+  explorerName: string;
+  /** What the Explorer's Name does, in a line under its field. */
+  explorerNameHint: string;
+  /** The Explorer's Name was saved: `name` as kept, maybe empty. */
+  explorerNameSaved: (name: string) => string;
+  /** The server failed with an HTTP status, or couldn't be reached (null): the name stays as it was. */
+  explorerNameFailure: (status: number | null) => string;
+
   /** The heading of the Settings that shape the map. */
   explorationHeading: string;
   settingNames: Record<SettingName, string>;

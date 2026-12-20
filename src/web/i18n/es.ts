@@ -151,6 +151,15 @@ export const es: Catalogue = {
         }
       },
 
+      explorerHeading: "Explorador",
+      explorerName: "Nombre del explorador",
+      explorerNameHint: "Se muestra junto a tu posición en el mapa, en todos tus dispositivos. Vacío, no se muestra.",
+      explorerNameSaved: (name) => (name ? `Ahora te llamás ${name}.` : "Sin nombre: no se muestra ninguno."),
+      explorerNameFailure: (status) =>
+        status === null
+          ? "El servidor no responde: el nombre no se guardó."
+          : `Algo falló en el servidor (error ${String(status)}): el nombre no se guardó.`,
+
       explorationHeading: "Exploración",
       settingNames: {
         sightRadiusMeters: "Radio de visión",

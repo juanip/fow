@@ -15,6 +15,7 @@ import {
 import { watchCompass } from "./compass.ts";
 import { setUpConnectorsSection } from "./connectors.ts";
 import { watchCurrentPosition } from "./current-position.ts";
+import { setUpExplorerSection } from "./explorer.ts";
 import { emptyTrail, heard, nextTrail, settled, stanceOf, type Stance } from "./footprints.ts";
 import { MAX_LATITUDE, type FogQueryResult } from "./fog.ts";
 import { setUpGazetteerSection } from "./gazetteer.ts";
@@ -115,6 +116,8 @@ map.on("movestart", (event) => {
 // loads.
 let currentPosition: LatLon | null = null;
 let heading = unknownHeading();
+/** The Explorer's Name, which the Skin may show beside the Current Position: empty until the server tells it. */
+let explorerName = "";
 /** The heading the marker was last drawn with. */
 let drawnHeading: number | null = null;
 let markerDrawPending = false;
@@ -128,8 +131,8 @@ let drawnStance: Stance = "standing";
 let trailAnimating = false;
 
 /**
- * Draws the Skin's marker as the Current Position, the heading and the feet's stance now are, at the next frame: once,
- * however often asked.
+ * Draws the Skin's marker as the Current Position, the heading, the feet's stance and the Explorer's Name now are, at
+ * the next frame: once, however often asked.
  */
 function drawCurrentPosition(): void {
   if (markerDrawPending) return;
@@ -140,7 +143,7 @@ function drawCurrentPosition(): void {
     drawnStance = stanceOf(trail, now);
     showCurrentPosition(
       map,
-      currentPosition && { position: currentPosition, heading: heading.degrees, stance: drawnStance },
+      currentPosition && { position: currentPosition, heading: heading.degrees, stance: drawnStance, name: explorerName },
     );
   });
 }
@@ -360,6 +363,12 @@ fetchSettings()
   })
   .catch(console.error);
 
+// The Explorer's Name is no Setting: a change of it redraws the Current Position alone.
+const explorerSection = setUpExplorerSection(required("#settings .explorer"), () => texts, (name) => {
+  explorerName = name;
+  drawCurrentPosition();
+});
+
 // A Gazetteer just loaded may know places the map and the Journal named none of.
 const gazetteerSection = setUpGazetteerSection(
   required("#settings .gazetteer"),
@@ -391,6 +400,7 @@ function switchLanguage(chosen: Language): void {
   importAction.retell();
   journalList.retell();
   settingSliders.retell();
+  explorerSection.retell();
   gazetteerSection.retell();
   connectorsSection.retell();
   mapControls.localize(texts);

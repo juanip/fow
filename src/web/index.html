@@ -98,6 +98,16 @@
           <button type="button" class="close" data-label="close">×</button>
         </header>
 
+        <section class="explorer" aria-labelledby="explorer-heading">
+          <h3 id="explorer-heading" data-text="explorerHeading"></h3>
+          <label>
+            <span data-text="explorerName"></span>
+            <input name="explorer-name" maxlength="40" autocomplete="nickname" disabled />
+            <small data-text="explorerNameHint"></small>
+          </label>
+          <output class="status" aria-live="polite"></output>
+        </section>
+
         <section class="exploration" aria-labelledby="exploration-heading">
           <h3 id="exploration-heading" data-text="explorationHeading"></h3>
           <div class="sliders"></div>

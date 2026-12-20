@@ -11,7 +11,7 @@ import { exploredFrom, fogFrom, inferredFogFrom, transitFogFrom, type FogQueryRe
 import type { Language } from "./i18n/locale.ts";
 import type { KnownPlaces } from "./known-places.ts";
 import type { LatLon } from "./lat-lon.ts";
-import type { LinePaint, Skin } from "./skins/skin.ts";
+import type { ExplorerNameLook, LinePaint, Skin } from "./skins/skin.ts";
 
 /** Vector tiles in the OpenMapTiles schema (ADR 0005). Any source in that schema can replace it. */
 const BASE_MAP = "openmaptiles";
@@ -28,6 +28,9 @@ const KNOWN_PLACES = "known-places";
 const CURRENT_POSITION = "current-position";
 /** The Skin's images of the Current Position, one for each stance of the feet, by the names the map knows them. */
 const CURRENT_POSITION_IMAGE_PREFIX = "current-position-";
+const EXPLORER_NAME = "explorer-name";
+/** The Skin's ribbon the Explorer's Name is written on, by the name the map knows it. */
+const EXPLORER_NAME_RIBBON = "explorer-name-ribbon";
 const FOOTPRINTS = "footprints";
 /** The Skin's images of a footprint, one for each foot, by the names the map knows them. */
 const FOOTPRINT_IMAGE_PREFIX = "footprint-";
@@ -51,8 +54,9 @@ const nowhere: FeatureCollection<Point> = { type: "FeatureCollection", features:
  * The map's layers in the Skin's looks, their names in `language` where the base map has them. From the bottom up: the
  * base map, the wash on the Explored Zone, the Inferred Zone, the Transit Zone, the Fog and its frontier, the land's
  * silhouette through the Fog, the names: the streets' where `showZones` finds them explored, and the Known Places'
- * (`showKnownPlaces`), whole; the footprints the explorer leaves as they move (`showFootprints`); and the Skin's marker
- * of the Current Position above everything (`showCurrentPosition`).
+ * (`showKnownPlaces`), whole; the footprints the explorer leaves as they move (`showFootprints`); the Skin's marker
+ * of the Current Position above everything (`showCurrentPosition`); and beside it, where the Skin shows it, the
+ * Explorer's Name.
  * The base map's own place names aren't shown.
  */
 export function styleFor(skin: Skin, language: Language): StyleSpecification {
@@ -181,6 +185,7 @@ export function styleFor(skin: Skin, language: Language): StyleSpecification {
         "icon-ignore-placement": true,
       },
     },
+    ...(skin.explorerName ? [explorerNameLayer(skin.explorerName)] : []),
   ];
 
   return {
@@ -206,6 +211,38 @@ export function styleFor(skin: Skin, language: Language): StyleSpecification {
   };
 }
 
+/**
+ * The Explorer's Name beside the Current Position, on the Skin's ribbon, upright on the screen; nowhere while it is
+ * empty. Always drawn, and hiding the names it would cover.
+ */
+function explorerNameLayer(look: ExplorerNameLook): LayerSpecification {
+  return {
+    id: EXPLORER_NAME,
+    type: "symbol",
+    source: CURRENT_POSITION,
+    filter: ["!=", ["get", "name"], ""],
+    layout: {
+      "text-field": ["get", "name"],
+      "text-font": look.font,
+      "text-size": look.size,
+      "text-anchor": "left",
+      "text-offset": look.offset,
+      // On one line, however long.
+      "text-max-width": 1000,
+      "text-rotation-alignment": "viewport",
+      "text-pitch-alignment": "viewport",
+      "text-allow-overlap": true,
+      "icon-image": EXPLORER_NAME_RIBBON,
+      "icon-size": look.ribbonSize,
+      "icon-text-fit": "both",
+      "icon-rotation-alignment": "viewport",
+      "icon-pitch-alignment": "viewport",
+      "icon-allow-overlap": true,
+    },
+    paint: look.paint,
+  };
+}
+
 /** A feature's name in `language`, or in the local one where the base map has none in it. */
 const nameIn = (language: Language): ExpressionSpecification => [
   "coalesce",
@@ -224,25 +261,26 @@ export function showKnownPlaces(map: maplibregl.Map, places: KnownPlaces): void 
 }
 
 /**
- * The Current Position, which way the explorer faces there, in degrees clockwise from north, if known, and how their
- * feet stand.
+ * The Current Position, which way the explorer faces there, in degrees clockwise from north, if known, how their
+ * feet stand, and the Explorer's Name (empty when they have given none).
  */
 export interface PositionAndHeading {
   position: LatLon;
   heading: number | null;
   stance: Stance;
+  name: string;
 }
 
 /**
  * Draws the Current Position where it is, turned to the explorer's heading (north while it is unknown), its feet in
- * their stance, or nowhere once it is lost. The map draws it itself, as one of its layers: a marker of the page over
+ * their stance, with the Explorer's Name beside it where the Skin shows it, or nowhere once it is lost. The map draws it itself, as one of its layers: a marker of the page over
  * the map makes the map stutter while it moves, on a phone.
  */
 export function showCurrentPosition(map: maplibregl.Map, explorer: PositionAndHeading | null): void {
   const data: Feature<Point> | FeatureCollection<Point> = explorer
     ? {
         type: "Feature",
-        properties: { heading: explorer.heading ?? 0, stance: explorer.stance },
+        properties: { heading: explorer.heading ?? 0, stance: explorer.stance, name: explorer.name },
         geometry: { type: "Point", coordinates: [explorer.position.lon, explorer.position.lat] },
       }
     : nowhere;
@@ -295,8 +333,8 @@ function road(id: string, classes: string[], paint: LinePaint, minzoom = 0): Lay
 const STANCES: readonly Stance[] = ["standing", "leftAhead", "rightAhead"];
 
 /**
- * Builds the Skin's images, its patterns', its Current Position's and its footprints', when the map first asks for
- * them.
+ * Builds the Skin's images, its patterns', its Current Position's, its footprints' and its Explorer's Name's ribbon,
+ * when the map first asks for them.
  */
 export function provideImages(map: maplibregl.Map, skin: Skin): void {
   map.setMissingStyleImageResolver((id) => {
@@ -311,6 +349,11 @@ export function provideImages(map: maplibregl.Map, skin: Skin): void {
     if (side) {
       const look = skin.footprints;
       map.addImage(id, look.image(side), { pixelRatio: look.pixelRatio, sdf: true });
+      return;
+    }
+    if (id === EXPLORER_NAME_RIBBON && skin.explorerName) {
+      const { image, pixelRatio, stretchX, stretchY, content } = skin.explorerName.ribbon;
+      map.addImage(id, image(), { pixelRatio, stretchX, stretchY, content });
       return;
     }
     const build = skin.images[id];

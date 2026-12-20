@@ -1,6 +1,7 @@
 import type { ExpressionSpecification } from "maplibre-gl";
 import { PRINT_LIFE } from "../footprints.ts";
 import { blurredFootprint, engravedFeet } from "./feet.ts";
+import { engravedRibbon } from "./ribbon.ts";
 import { byZoom, printAge, type Skin } from "./skin.ts";
 import { mix, rgb, seededRandom, tileableNoise } from "./textures.ts";
 
@@ -106,14 +107,22 @@ const FOOT_ON_SCREEN: readonly (readonly [zoom: number, pixels: number])[] = [
   [20, 110],
 ];
 
-/** An image's scale by zoom, for its feet to be as long on the screen as `FOOT_ON_SCREEN` says, times `scale`. */
-const feetSize = (footLength: number, pixelRatio: number, scale = 1): ExpressionSpecification =>
+/** A value by zoom on the marker's curve: `scale` times a foot's length on the screen, as `FOOT_ON_SCREEN` says. */
+const onFeetCurve = (scale: number): ExpressionSpecification =>
   [
     "interpolate",
     ["exponential", 2],
     ["zoom"],
-    ...FOOT_ON_SCREEN.flatMap(([zoom, pixels]) => [zoom, (scale * pixels) / (footLength / pixelRatio)]),
+    ...FOOT_ON_SCREEN.flatMap(([zoom, pixels]) => [zoom, scale * pixels]),
   ] as ExpressionSpecification;
+
+/** An image's scale by zoom, for its feet to be as long on the screen as `FOOT_ON_SCREEN` says, times `scale`. */
+const feetSize = (footLength: number, pixelRatio: number, scale = 1): ExpressionSpecification =>
+  onFeetCurve(scale / (footLength / pixelRatio));
+
+/** The Explorer's Name's size, in units of a foot's length on the screen, and the size its ribbon is drawn for. */
+const NAME_TO_FOOT = 0.5;
+const RIBBON_TEXT_SIZE = 12;
 
 /** A footprint's image: its side, in pixels, at twice the screen's density, and the foot's length in it. */
 const PRINT_IMAGE = 96;
@@ -198,6 +207,15 @@ export const cartographer: Skin = {
       "icon-halo-width": byPrintAge(0, 5, 800, 0),
       "icon-halo-blur": byPrintAge(0, 4, 800, 0),
     },
+  },
+  // Written in sepia italics on a paper ribbon beside the feet, the size of the feet's toes.
+  explorerName: {
+    ribbon: engravedRibbon({ ink: INK, paper: PAPER, shade: PARCHMENT_DARK }),
+    font: ["Noto Sans Italic"],
+    size: onFeetCurve(NAME_TO_FOOT),
+    ribbonSize: onFeetCurve(NAME_TO_FOOT / RIBBON_TEXT_SIZE),
+    offset: [2.1, 0],
+    paint: { "text-color": SEPIA },
   },
   interface: {
     "--map-background": AGED_PAPER,

@@ -150,6 +150,15 @@ export const en: Catalogue = {
         }
       },
 
+      explorerHeading: "Explorer",
+      explorerName: "Explorer's name",
+      explorerNameHint: "Shown beside your position on the map, on all your devices. Left empty, none is shown.",
+      explorerNameSaved: (name) => (name ? `You are now ${name}.` : "No name: none is shown."),
+      explorerNameFailure: (status) =>
+        status === null
+          ? "The server doesn't answer: the name wasn't saved."
+          : `Something failed on the server (error ${String(status)}): the name wasn't saved.`,
+
       explorationHeading: "Exploration",
       settingNames: {
         sightRadiusMeters: "Sight radius",

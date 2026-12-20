@@ -83,6 +83,41 @@ export interface FootprintsLook {
  */
 export const printAge: ExpressionSpecification = ["number", ["feature-state", "age"], 0];
 
+/**
+ * An image that a Skin stretches to fit a text, as MapLibre takes it: its stretchable parts, and the box the text is
+ * fitted into, in the image's own pixels. The rest of it keeps its shape, at the image's scale.
+ */
+export interface StretchableImage {
+  /** Built when the map first needs it. */
+  image: () => ImageData;
+  /** How many of the image's pixels make one pixel of the screen, at size 1. */
+  pixelRatio: number;
+  /** The spans, left to right, that stretch to fit the text's width. */
+  stretchX: [number, number][];
+  /** The spans, top to bottom, that stretch to fit the text's height. */
+  stretchY: [number, number][];
+  /** The box the text fits into: left, top, right, bottom. */
+  content: [number, number, number, number];
+}
+
+/**
+ * How a Skin shows the Explorer's Name beside the Current Position: written on an image stretched to fit it, upright on
+ * the screen whichever way the map turns, growing with the zoom as the marker does.
+ */
+export interface ExplorerNameLook {
+  /** What the name is written on. */
+  ribbon: StretchableImage;
+  /** A font stack, named as the base map's glyph server names it. */
+  font: string[];
+  /** The text's size by zoom, on the marker's curve. */
+  size: ExpressionSpecification;
+  /** The ribbon's scale by zoom: the parts of it that don't stretch grow with it, as the text does. */
+  ribbonSize: ExpressionSpecification;
+  /** Where the text starts, in ems from the Current Position: beside the feet, clear of them whichever way they face. */
+  offset: [number, number];
+  paint: TextPaint;
+}
+
 /** The CSS custom properties the interface's stylesheet is written with: every Skin gives them all. */
 export interface InterfaceProperties {
   "--map-background": string;
@@ -128,6 +163,8 @@ export interface Skin {
   currentPosition: CurrentPositionLook;
   /** The trail of prints the explorer leaves as they move, under the Current Position. */
   footprints: FootprintsLook;
+  /** How the Explorer's Name shows beside the Current Position; null where this Skin doesn't show it. */
+  explorerName: ExplorerNameLook | null;
   interface: InterfaceProperties;
   /** The colour of the browser's own interface around the app (`theme-color`). */
   themeColor: string;

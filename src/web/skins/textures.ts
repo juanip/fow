@@ -48,3 +48,15 @@ export const rgb = (color: string): Rgb => [1, 3, 5].map((i) => parseInt(color.s
 
 /** The colour `t` of the way from `a` to `b`. */
 export const mix = (a: Rgb, b: Rgb, t: number): Rgb => a.map((value, i) => value + ((b[i] ?? 0) - value) * t) as Rgb;
+
+/**
+ * A canvas off the page, `width` × `height` pixels (square unless told); a page's own where the browser has no other
+ * (Safari before 16.4).
+ */
+export function canvas(width: number, height = width): OffscreenCanvas | HTMLCanvasElement {
+  if (typeof OffscreenCanvas !== "undefined") return new OffscreenCanvas(width, height);
+  const element = document.createElement("canvas");
+  element.width = width;
+  element.height = height;
+  return element;
+}

@@ -579,6 +579,50 @@ button.import-action:focus-visible {
   color: var(--error-ink);
 }
 
+.explorer label {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.explorer input {
+  min-height: var(--touch);
+  padding: 0 10px;
+  border: var(--panel-border);
+  border-radius: var(--panel-radius);
+  background: var(--panel-background);
+  color: var(--panel-ink);
+  font: inherit;
+  font-style: italic;
+}
+
+.explorer input:disabled {
+  opacity: 0.55;
+}
+
+.explorer small {
+  color: var(--panel-muted);
+  font-size: 13px;
+}
+
+.explorer output.status {
+  display: block;
+  margin-top: 8px;
+  font-style: italic;
+}
+
+.explorer output.status:empty {
+  display: none;
+}
+
+.explorer output.status[data-state="busy"] {
+  cursor: progress;
+}
+
+.explorer output.status[data-state="error"] {
+  color: var(--error-ink);
+}
+
 .language select {
   width: 100%;
   min-height: var(--touch);

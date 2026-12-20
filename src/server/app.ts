@@ -11,6 +11,7 @@ import { listImports, recordImport, type ImportRange } from "./imports.ts";
 import { ImmichError, readImmichLibrary, testImmichConnection } from "./connectors/immich.ts";
 import { readJournal, recomputeJournal, recomputeOutdatedJournal } from "./journal.ts";
 import { knownPlacesIn } from "./known-places.ts";
+import { explorerSchema, readExplorer, storeExplorer, type Explorer } from "./explorer.ts";
 import { migrate } from "./migrate.ts";
 import {
   DEFAULT_SETTINGS,
@@ -514,6 +515,13 @@ export async function buildApp(options: AppOptions): Promise<App> {
     });
     return settings;
   });
+
+  // The Explorer's Name is no Setting: changing it recomputes nothing.
+  app.get("/api/explorer", async () => readExplorer(pool));
+
+  app.put<{ Body: Explorer }>("/api/explorer", { schema: { body: explorerSchema } }, async (request) =>
+    storeExplorer(pool, { name: request.body.name }),
+  );
 
   app.get("/api/gazetteer", async () => gazetteerReport(await gazetteer.status()));
 

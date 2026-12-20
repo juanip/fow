@@ -5,6 +5,7 @@ import type { FogQueryResult } from "../src/web/fog.ts";
 import type { Print } from "../src/web/footprints.ts";
 import { ageFootprints, showCurrentPosition, showFootprints, showZones, styleFor } from "../src/web/map-layers.ts";
 import { DEFAULT_SKIN } from "../src/web/skins/index.ts";
+import type { Skin } from "../src/web/skins/skin.ts";
 
 /** A Fog Query's answer with an Explored Zone, so that some street names show. */
 const zones: FogQueryResult = {
@@ -68,27 +69,34 @@ function recordingMap(): { map: maplibregl.Map; data: Map<string, unknown> } {
   return { map: map as unknown as maplibregl.Map, data };
 }
 
-/** The layer drawn above all others, and the source it draws. */
-function topLayer(): { layer: LayerSpecification | undefined; source: string | undefined } {
-  const layer = styleFor(DEFAULT_SKIN, "es").layers.at(-1);
+/** A layer of the style, by its id, and the source it draws. */
+function layerOf(id: string, skin: Skin = DEFAULT_SKIN): { layer: LayerSpecification | undefined; source: string | undefined } {
+  const layer = styleFor(skin, "es").layers.find((each) => each.id === id);
   return { layer, source: layer && "source" in layer ? layer.source : undefined };
 }
+
+/** The ids of the style's layers, from the bottom up. */
+const layerIds = (skin: Skin = DEFAULT_SKIN) => styleFor(skin, "es").layers.map((layer) => layer.id);
+
+/** The Current Position's layer, and the source it draws. */
+const topLayer = () => layerOf("current-position");
 
 const here = { lat: -34.6037, lon: -58.3816 };
 
 describe("the Current Position", () => {
   // A marker of the page, over the map, makes the map stutter while it moves on a phone: the map draws it itself.
-  test("is drawn by the map, above everything else, facing the explorer's heading", () => {
+  test("is drawn by the map, above everything but the Explorer's Name, facing the explorer's heading", () => {
     const { sources } = styleFor(DEFAULT_SKIN, "es");
     const { source } = topLayer();
     const { map, data } = recordingMap();
 
-    showCurrentPosition(map, { position: here, heading: 135, stance: "standing" });
+    showCurrentPosition(map, { position: here, heading: 135, stance: "standing", name: "" });
 
+    expect(layerIds().slice(-2)).toEqual(["current-position", "explorer-name"]);
     expect(source && sources[source]?.type).toBe("geojson");
     expect(source && data.get(source)).toEqual({
       type: "Feature",
-      properties: { heading: 135, stance: "standing" },
+      properties: { heading: 135, stance: "standing", name: "" },
       geometry: { type: "Point", coordinates: [-58.3816, -34.6037] },
     });
   });
@@ -97,7 +105,7 @@ describe("the Current Position", () => {
     const { source } = topLayer();
     const { map, data } = recordingMap();
 
-    showCurrentPosition(map, { position: here, heading: null, stance: "standing" });
+    showCurrentPosition(map, { position: here, heading: null, stance: "standing", name: "" });
 
     expect(source && data.get(source)).toMatchObject({ properties: { heading: 0 } });
   });
@@ -118,7 +126,7 @@ describe("the Current Position", () => {
     const { source } = topLayer();
     const { map, data } = recordingMap();
 
-    showCurrentPosition(map, { position: here, heading: 135, stance: "standing" });
+    showCurrentPosition(map, { position: here, heading: 135, stance: "standing", name: "" });
     showCurrentPosition(map, null);
 
     expect(source && data.get(source)).toEqual({ type: "FeatureCollection", features: [] });
@@ -130,7 +138,7 @@ describe("the marker's feet", () => {
     const { layer, source } = topLayer();
     const { map, data } = recordingMap();
 
-    showCurrentPosition(map, { position: here, heading: 0, stance: "leftAhead" });
+    showCurrentPosition(map, { position: here, heading: 0, stance: "leftAhead", name: "" });
 
     expect(source && data.get(source)).toMatchObject({ properties: { stance: "leftAhead" } });
     expect(layer?.type === "symbol" && layer.layout?.["icon-image"]).toEqual([
@@ -141,20 +149,53 @@ describe("the marker's feet", () => {
   });
 });
 
+describe("the Explorer's Name", () => {
+  test("is written beside the Current Position, above it, upright on the screen and on the Skin's ribbon", () => {
+    const { layer, source } = layerOf("explorer-name");
+    const { map, data } = recordingMap();
+
+    showCurrentPosition(map, { position: here, heading: 135, stance: "standing", name: "Ana" });
+
+    expect(source).toBe(topLayer().source);
+    expect(source && data.get(source)).toMatchObject({ properties: { name: "Ana" } });
+    expect(layer?.type).toBe("symbol");
+    expect(layer?.type === "symbol" && layer.layout).toMatchObject({
+      "text-field": ["get", "name"],
+      "text-anchor": "left",
+      "text-rotation-alignment": "viewport",
+      "icon-image": "explorer-name-ribbon",
+      "icon-text-fit": "both",
+      "icon-rotation-alignment": "viewport",
+    });
+  });
+
+  test("shows no ribbon while it is empty", () => {
+    const { layer } = layerOf("explorer-name");
+
+    expect(layer?.type === "symbol" && layer.filter).toEqual(["!=", ["get", "name"], ""]);
+  });
+
+  test("is shown nowhere by a Skin that doesn't show it", () => {
+    const skin: Skin = { ...DEFAULT_SKIN, explorerName: null };
+
+    expect(layerIds(skin)).not.toContain("explorer-name");
+    expect(layerIds(skin).at(-1)).toBe("current-position");
+  });
+});
+
 const prints: Print[] = [
   { id: 7, position: here, heading: 90, side: "left", bornAt: 1000 },
   { id: 8, position: { lat: -34.6036, lon: -58.3815 }, heading: 95, side: "right", bornAt: 2000 },
 ];
 
 /** The layer just under the Current Position's, and the source it draws. */
-function footprintsLayer(): { layer: LayerSpecification | undefined; source: string | undefined } {
-  const layer = styleFor(DEFAULT_SKIN, "es").layers.at(-2);
-  return { layer, source: layer && "source" in layer ? layer.source : undefined };
-}
+const footprintsLayer = () => layerOf("footprints");
 
 describe("the footprints", () => {
   test("are drawn by the map, just under the Current Position, each where it was left", () => {
     const { sources } = styleFor(DEFAULT_SKIN, "es");
+    const ids = layerIds();
+    expect(ids.indexOf("footprints")).toBe(ids.indexOf("current-position") - 1);
     const { source } = footprintsLayer();
     const { map, data } = recordingMap();
 

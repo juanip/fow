@@ -1,6 +1,7 @@
 /** Bare feet drawn in ink, for the Skins that show the explorer walking. */
 
 import type { Side, Stance } from "../footprints.ts";
+import { canvas } from "./textures.ts";
 
 /** The toes, as x, y and radii in units of the foot's length, on a right foot pointing up: the big toe inner, left. */
 const TOES: readonly (readonly [number, number, number, number])[] = [
@@ -37,15 +38,6 @@ export interface EngravedInk {
   ink: string;
   /** The paper's colour: the fine hatching over the ink, and the rim that sets the feet apart from the map below. */
   paper: string;
-}
-
-/** A square canvas off the page, `size` pixels a side; a page's own where the browser has no other (Safari before 16.4). */
-function canvas(size: number): OffscreenCanvas | HTMLCanvasElement {
-  if (typeof OffscreenCanvas !== "undefined") return new OffscreenCanvas(size, size);
-  const element = document.createElement("canvas");
-  element.width = size;
-  element.height = size;
-  return element;
 }
 
 /** How far from the middle each foot of a pair stands, in units of the foot's length. */
