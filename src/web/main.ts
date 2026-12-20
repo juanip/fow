@@ -1,6 +1,7 @@
 import * as maplibregl from "maplibre-gl";
 import workerUrl from "maplibre-gl/dist/maplibre-gl-worker.mjs?url";
 import {
+  compassMove,
   nextHeading,
   nextOpening,
   opening,
@@ -176,6 +177,33 @@ function learnHeading(reading: HeadingReading): void {
   if (currentPosition && turnedVisibly(drawnHeading, heading.degrees)) drawCurrentPosition();
 }
 
+/** The last Point of the History, as the server last told it: null while it is empty or untold. */
+let lastPoint: LatLon | null = null;
+
+// The compass shows where north is, as the Skin draws it, and tapping it finds the explorer: it flies the map to the
+// Current Position, facing north, or north over where the map opens while the Current Position is unknown, which
+// the Skin's drawing dims.
+const compass = required("#compass");
+const compassDrawing = required("#compass svg");
+/** Whether the compass was last drawn dimmed; null until it is drawn. */
+let compassDimmed: boolean | null = null;
+
+/** Draws the compass as the Skin does, dimmed while the Current Position is unknown: only when that changes. */
+function drawCompass(): void {
+  const dimmed = currentPosition === null;
+  if (dimmed === compassDimmed) return;
+  compassDimmed = dimmed;
+  compassDrawing.innerHTML = skin.compass.drawing(dimmed);
+}
+
+drawCompass();
+map.on("rotate", () => {
+  compass.style.setProperty("--bearing", `${String(-map.getBearing())}deg`);
+});
+compass.addEventListener("click", () => {
+  moveMap(compassMove({ position: currentPosition, lastPoint }));
+});
+
 let compassWatched = false;
 watchCurrentPosition({
   known(position, movement) {
@@ -183,6 +211,7 @@ watchCurrentPosition({
     heading = nextHeading(heading, movement);
     learnMovement(movement !== "still");
     drawCurrentPosition();
+    drawCompass();
     duringOpening({ position });
     // The compass only matters where the explorer is: on iOS, it is asked for once the Current Position is known.
     if (!compassWatched) {
@@ -196,6 +225,7 @@ watchCurrentPosition({
     currentPosition = null;
     learnMovement(false);
     drawCurrentPosition();
+    drawCompass();
   },
 });
 map.on("load", drawCurrentPosition);
@@ -259,13 +289,6 @@ function required(selector: string): HTMLElement {
   return element;
 }
 
-// The compass shows where north is, and tapping it turns the map back to north.
-const compass = required("#compass");
-map.on("rotate", () => {
-  compass.style.setProperty("--bearing", `${String(-map.getBearing())}deg`);
-});
-compass.addEventListener("click", () => map.resetNorth());
-
 const panels = setUpPanels(required("#drawer"));
 // Tapping the map closes the open panel.
 map.on("click", () => {
@@ -326,11 +349,12 @@ async function refreshImports(): Promise<void> {
 
 /**
  * Learns from the server whether the History is empty, showing the guide to the first Import while it is, and where
- * it ends.
+ * it ends, where the compass takes the map while the Current Position is unknown.
  */
 async function learnHistory(): Promise<HistorySummary> {
   const history = await fetchHistory();
   historyEmpty = history.empty;
+  lastPoint = history.lastPoint;
   showJournalOrGuide();
   return history;
 }

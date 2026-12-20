@@ -1,5 +1,6 @@
 import { describe, expect, test } from "vitest";
 import {
+  compassMove,
   COUNTRY_ZOOM,
   NEIGHBOURHOOD_ZOOM,
   nextHeading,
@@ -7,6 +8,7 @@ import {
   opening,
   turnedVisibly,
   unknownHeading,
+  WORLD,
   type CameraMove,
   type HeadingReading,
   type Opening,
@@ -96,6 +98,26 @@ describe("after the map is on the Current Position", () => {
       null,
       null,
     ]);
+  });
+});
+
+describe("tapping the compass", () => {
+  test("with a Current Position, flies the map there at neighbourhood zoom, facing north", () => {
+    expect(compassMove({ position: here, lastPoint: elsewhere })).toEqual({
+      to: { center: here, zoom: NEIGHBOURHOOD_ZOOM, bearing: 0 },
+      animate: true,
+    });
+  });
+
+  test("without a Current Position, flies the map to the last Point of the History at country zoom, facing north", () => {
+    expect(compassMove({ position: null, lastPoint: elsewhere })).toEqual({
+      to: { center: elsewhere, zoom: COUNTRY_ZOOM, bearing: 0 },
+      animate: true,
+    });
+  });
+
+  test("without a Current Position nor a History, flies the map to the whole world, facing north", () => {
+    expect(compassMove({ position: null, lastPoint: null })).toEqual({ to: WORLD, animate: true });
   });
 });
 

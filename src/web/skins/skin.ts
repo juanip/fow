@@ -119,6 +119,15 @@ export interface ExplorerNameLook {
   paint: TextPaint;
 }
 
+/**
+ * How a Skin draws the compass, which stays bottom left in every Skin: a drawing with north up, which the interface turns
+ * as the map turns. Tapping it finds the explorer, so it looks dimmed while the Current Position is unknown.
+ */
+export interface CompassLook {
+  /** The drawing as SVG markup, in a 100 × 100 box centred on the compass, bright or dimmed. */
+  drawing: (dimmed: boolean) => string;
+}
+
 /** The CSS custom properties the interface's stylesheet is written with: every Skin gives them all. */
 export interface InterfaceProperties {
   "--map-background": string;
@@ -130,12 +139,11 @@ export interface InterfaceProperties {
   "--panel-shadow": string;
   "--button-background": string;
   "--button-ink": string;
-  /** The flaps, the Import action and the compass's north point. */
+  /** The flaps and the Import action. */
   "--accent": string;
   "--accent-ink": string;
-  /** The lines of the ornaments: the cartouche's frame, the compass rose. */
+  /** The lines of the ornaments: the cartouche's frame. */
   "--ornament": string;
-  "--ornament-muted": string;
   "--error-ink": string;
   "--font": string;
 }
@@ -166,6 +174,8 @@ export interface Skin {
   footprints: FootprintsLook;
   /** How the Explorer's Name shows beside the Current Position; null where this Skin doesn't show it. */
   explorerName: ExplorerNameLook | null;
+  /** The compass, bottom left. */
+  compass: CompassLook;
   interface: InterfaceProperties;
   /** The colour of the browser's own interface around the app (`theme-color`). */
   themeColor: string;

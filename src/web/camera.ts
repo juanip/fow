@@ -39,6 +39,20 @@ export function cameraWithoutPosition(lastPoint: LatLon | null): Camera {
   return lastPoint ? { center: lastPoint, zoom: COUNTRY_ZOOM, bearing: 0 } : WORLD;
 }
 
+/** What the map knows of where the explorer is: the Current Position, and the last Point of the History. */
+export interface Whereabouts {
+  position: LatLon | null;
+  lastPoint: LatLon | null;
+}
+
+/**
+ * The flight a tap on the compass asks for: to the Current Position, facing north; while it is unknown, north over the
+ * place the map opens on. It never starts following the explorer.
+ */
+export function compassMove({ position, lastPoint }: Whereabouts): CameraMove {
+  return { to: position ? cameraOnPosition(position) : cameraWithoutPosition(lastPoint), animate: true };
+}
+
 /**
  * How far the map's opening has gone: it shows the world until the History tells where it ends (`waiting`), then the
  * camera without a Current Position (`fallback`), until it reaches the Current Position (`onPosition`), where the map

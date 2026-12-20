@@ -1,5 +1,6 @@
 import type { ExpressionSpecification } from "maplibre-gl";
 import { PRINT_LIFE } from "../footprints.ts";
+import { compassRose } from "./compass-rose.ts";
 import { blurredFootprint, engravedFeet } from "./feet.ts";
 import { engravedRibbon, RIBBON_TEXT_SIZE } from "./ribbon.ts";
 import { byZoom, printAge, type Skin } from "./skin.ts";
@@ -20,6 +21,9 @@ const OXBLOOD = "#8b3a2b";
 const OCHRE = "#d08a2e";
 const DEEP_OCHRE = "#c27a20";
 const BURNT_EDGE = "#9b7a48";
+const TARNISHED_INK = "#8a6a44";
+const FADED_OXBLOOD = "#b98a72";
+const SERIF = 'Georgia, "Iowan Old Style", "Palatino Linotype", serif';
 
 const PARCHMENT_SIZE = 256;
 
@@ -216,6 +220,13 @@ export const cartographer: Skin = {
     offset: [2.1, 0],
     paint: { "text-color": SEPIA },
   },
+  // A rose engraved in ink, its north point in oxblood; in faded ink while it can't find the explorer.
+  compass: {
+    drawing: (dimmed) =>
+      dimmed
+        ? compassRose({ ink: FADED_INK, muted: FADED_INK, north: FADED_OXBLOOD, font: SERIF, opacity: 0.6 })
+        : compassRose({ ink: INK, muted: TARNISHED_INK, north: OXBLOOD, font: SERIF, opacity: 1 }),
+  },
   interface: {
     "--map-background": AGED_PAPER,
     "--panel-background": PAPER,
@@ -229,9 +240,8 @@ export const cartographer: Skin = {
     "--accent": OXBLOOD,
     "--accent-ink": PAPER,
     "--ornament": INK,
-    "--ornament-muted": "#8a6a44",
     "--error-ink": OXBLOOD,
-    "--font": 'Georgia, "Iowan Old Style", "Palatino Linotype", serif',
+    "--font": SERIF,
   },
   themeColor: AGED_PAPER,
   thematicNames: {

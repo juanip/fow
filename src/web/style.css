@@ -104,29 +104,6 @@ button {
   transform: rotate(var(--bearing, 0deg));
 }
 
-#compass .rings {
-  fill: none;
-  stroke: var(--ornament);
-  stroke-width: 1.5;
-}
-
-#compass .needle {
-  fill: var(--ornament);
-}
-
-#compass .cross {
-  fill: var(--ornament-muted);
-}
-
-#compass .north {
-  fill: var(--accent);
-}
-
-#compass text {
-  fill: var(--ornament);
-  font: 11px var(--font);
-}
-
 /* ---------- Zoom controls and attribution ---------- */
 
 .maplibregl-ctrl-top-right {

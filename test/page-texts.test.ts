@@ -15,7 +15,7 @@ const writtenIn = () => {
 
 describe("the page", () => {
   test("has no interface text of its own beyond the app's name and symbols", () => {
-    expect(new Set(writtenIn())).toEqual(new Set(["Terra Cognita", "N", "×"]));
+    expect(new Set(writtenIn())).toEqual(new Set(["Terra Cognita", "×"]));
   });
 
   test("asks only for texts that every language has", () => {

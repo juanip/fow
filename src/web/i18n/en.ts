@@ -31,8 +31,8 @@ export const en: Catalogue = {
     };
     return {
       subtitle: "Chronicles of the explorer",
-      compassLabel: "Turn the map to north",
-      compassTitle: "North",
+      compassLabel: "Centre the map on where you are, north up",
+      compassTitle: "Where am I?",
       panels: "Panels",
       close: "Close",
 
