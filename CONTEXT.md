@@ -62,6 +62,10 @@ _Avoid_: Recording session, tracking session, trip
 Where the user's device says the user is right now, while the app is open. It is not a Point: it is never part of the History unless something records it.
 _Avoid_: Current location, my location, GPS position
 
+**Heading**:
+Which way the user faces at the Current Position: the device's compass where it has one, else the direction the device is moving in, else the last one known. Like the Current Position, it is never part of the History.
+_Avoid_: Bearing (the map's own rotation), orientation, direction
+
 ### Exploration
 
 **Fog**:

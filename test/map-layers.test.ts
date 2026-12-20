@@ -66,31 +66,59 @@ function recordingMap(): { map: maplibregl.Map; data: Map<string, unknown> } {
   return { map: map as unknown as maplibregl.Map, data };
 }
 
+/** The layer drawn above all others, and the source it draws. */
+function topLayer(): { layer: LayerSpecification | undefined; source: string | undefined } {
+  const layer = styleFor(DEFAULT_SKIN, "es").layers.at(-1);
+  return { layer, source: layer && "source" in layer ? layer.source : undefined };
+}
+
+const here = { lat: -34.6037, lon: -58.3816 };
+
 describe("the Current Position", () => {
   // A marker of the page, over the map, makes the map stutter while it moves on a phone: the map draws it itself.
-  test("is drawn by the map, above everything else", () => {
-    const { layers, sources } = styleFor(DEFAULT_SKIN, "es");
-    const top = layers.at(-1);
+  test("is drawn by the map, above everything else, facing the explorer's heading", () => {
+    const { sources } = styleFor(DEFAULT_SKIN, "es");
+    const { source } = topLayer();
     const { map, data } = recordingMap();
 
-    showCurrentPosition(map, { lat: -34.6037, lon: -58.3816 });
+    showCurrentPosition(map, { position: here, heading: 135 });
 
-    expect(top && "source" in top && sources[top.source]?.type).toBe("geojson");
-    expect(top && "source" in top && data.get(top.source)).toEqual({
+    expect(source && sources[source]?.type).toBe("geojson");
+    expect(source && data.get(source)).toEqual({
       type: "Feature",
-      properties: {},
+      properties: { heading: 135 },
       geometry: { type: "Point", coordinates: [-58.3816, -34.6037] },
     });
   });
 
-  test("is drawn nowhere once it is lost", () => {
-    const { layers } = styleFor(DEFAULT_SKIN, "es");
-    const top = layers.at(-1);
+  test("faces north while the heading is unknown", () => {
+    const { source } = topLayer();
     const { map, data } = recordingMap();
 
-    showCurrentPosition(map, { lat: -34.6037, lon: -58.3816 });
+    showCurrentPosition(map, { position: here, heading: null });
+
+    expect(source && data.get(source)).toMatchObject({ properties: { heading: 0 } });
+  });
+
+  // The heading is a direction on the ground: the marker turns and tilts with the map, like everything drawn on it.
+  test("is turned to its heading on the map, not on the screen", () => {
+    const { layer } = topLayer();
+
+    expect(layer?.type).toBe("symbol");
+    expect(layer?.type === "symbol" && layer.layout).toMatchObject({
+      "icon-rotate": ["get", "heading"],
+      "icon-rotation-alignment": "map",
+      "icon-pitch-alignment": "map",
+    });
+  });
+
+  test("is drawn nowhere once it is lost", () => {
+    const { source } = topLayer();
+    const { map, data } = recordingMap();
+
+    showCurrentPosition(map, { position: here, heading: 135 });
     showCurrentPosition(map, null);
 
-    expect(top && "source" in top && data.get(top.source)).toEqual({ type: "FeatureCollection", features: [] });
+    expect(source && data.get(source)).toEqual({ type: "FeatureCollection", features: [] });
   });
 });

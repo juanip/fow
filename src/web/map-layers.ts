@@ -25,6 +25,8 @@ const TRANSIT_FOG = "transit-fog";
 const EXPLORED = "explored";
 const KNOWN_PLACES = "known-places";
 const CURRENT_POSITION = "current-position";
+/** The Skin's image of the Current Position, by the name the map knows it. */
+const CURRENT_POSITION_IMAGE = "current-position";
 
 const STREET_NAMES = "street-names";
 /**
@@ -45,8 +47,8 @@ const nowhere: FeatureCollection<Point> = { type: "FeatureCollection", features:
  * The map's layers in the Skin's looks, their names in `language` where the base map has them. From the bottom up: the
  * base map, the wash on the Explored Zone, the Inferred Zone, the Transit Zone, the Fog and its frontier, the land's
  * silhouette through the Fog, the names: the streets' where `showZones` finds them explored, and the Known Places'
- * (`showKnownPlaces`), whole; and the Current Position above everything (`showCurrentPosition`). The base map's own
- * place names aren't shown.
+ * (`showKnownPlaces`), whole; and the Skin's marker of the Current Position above everything (`showCurrentPosition`).
+ * The base map's own place names aren't shown.
  */
 export function styleFor(skin: Skin, language: Language): StyleSpecification {
   const look = skin.baseMap;
@@ -136,16 +138,19 @@ export function styleFor(skin: Skin, language: Language): StyleSpecification {
       },
       paint: look.names.paint,
     },
-    // A plain dot for now: the Skin's own marker comes later.
     {
       id: CURRENT_POSITION,
-      type: "circle",
+      type: "symbol",
       source: CURRENT_POSITION,
-      paint: {
-        "circle-radius": 6,
-        "circle-color": skin.interface["--accent"],
-        "circle-stroke-width": 2,
-        "circle-stroke-color": skin.interface["--panel-background"],
+      layout: {
+        "icon-image": CURRENT_POSITION_IMAGE,
+        "icon-size": skin.currentPosition.size,
+        "icon-rotate": ["get", "heading"],
+        "icon-rotation-alignment": "map",
+        "icon-pitch-alignment": "map",
+        // Always drawn, whatever names lie under it.
+        "icon-allow-overlap": true,
+        "icon-ignore-placement": true,
       },
     },
   ];
@@ -189,13 +194,24 @@ export function showKnownPlaces(map: maplibregl.Map, places: KnownPlaces): void 
   void map.getSource<maplibregl.GeoJSONSource>(KNOWN_PLACES)?.setData(places);
 }
 
+/** The Current Position, and which way the explorer faces there, in degrees clockwise from north, if known. */
+export interface PositionAndHeading {
+  position: LatLon;
+  heading: number | null;
+}
+
 /**
- * Draws the Current Position where it is, or nowhere once it is lost. The map draws it itself, as one of its layers: a
- * marker of the page over the map makes the map stutter while it moves, on a phone.
+ * Draws the Current Position where it is, turned to the explorer's heading (north while it is unknown), or nowhere once
+ * it is lost. The map draws it itself, as one of its layers: a marker of the page over the map makes the map stutter
+ * while it moves, on a phone.
  */
-export function showCurrentPosition(map: maplibregl.Map, position: LatLon | null): void {
-  const data: Feature<Point> | FeatureCollection<Point> = position
-    ? { type: "Feature", properties: {}, geometry: { type: "Point", coordinates: [position.lon, position.lat] } }
+export function showCurrentPosition(map: maplibregl.Map, explorer: PositionAndHeading | null): void {
+  const data: Feature<Point> | FeatureCollection<Point> = explorer
+    ? {
+        type: "Feature",
+        properties: { heading: explorer.heading ?? 0 },
+        geometry: { type: "Point", coordinates: [explorer.position.lon, explorer.position.lat] },
+      }
     : nowhere;
   void map.getSource<maplibregl.GeoJSONSource>(CURRENT_POSITION)?.setData(data);
 }
@@ -213,11 +229,17 @@ function road(id: string, classes: string[], paint: LinePaint, minzoom = 0): Lay
   };
 }
 
-/** Builds the Skin's pattern images when the map first asks for them. */
+/** Builds the Skin's images, its patterns' and its Current Position's, when the map first asks for them. */
 export function provideImages(map: maplibregl.Map, skin: Skin): void {
   map.setMissingStyleImageResolver((id) => {
+    if (map.hasImage(id)) return;
+    if (id === CURRENT_POSITION_IMAGE) {
+      const look = skin.currentPosition;
+      map.addImage(id, look.image(), { pixelRatio: look.pixelRatio });
+      return;
+    }
     const build = skin.images[id];
-    if (build && !map.hasImage(id)) map.addImage(id, build());
+    if (build) map.addImage(id, build());
   });
 }
 

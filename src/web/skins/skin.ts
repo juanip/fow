@@ -38,6 +38,19 @@ export interface BaseMapLook {
   };
 }
 
+/**
+ * How a Skin draws the Current Position: an image facing north, which the map turns to the explorer's heading and
+ * tilts with itself, at a size that changes with the zoom.
+ */
+export interface CurrentPositionLook {
+  /** Built when the map first needs it, centred on the Current Position. */
+  image: () => ImageData;
+  /** How many of the image's pixels make one pixel of the screen, at size 1. */
+  pixelRatio: number;
+  /** The image's scale, by zoom: small far out, so it hides little of the map; larger close up. */
+  size: ExpressionSpecification;
+}
+
 /** The CSS custom properties the interface's stylesheet is written with: every Skin gives them all. */
 export interface InterfaceProperties {
   "--map-background": string;
@@ -79,6 +92,8 @@ export interface Skin {
   silhouette: { water: FillPaint; borders: LinePaint };
   /** The images the paints use as patterns, by name, built when the map first needs them. */
   images: Record<string, () => ImageData>;
+  /** Where the explorer stands, and which way they face. */
+  currentPosition: CurrentPositionLook;
   interface: InterfaceProperties;
   /** The colour of the browser's own interface around the app (`theme-color`). */
   themeColor: string;

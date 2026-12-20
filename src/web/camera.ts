@@ -1,6 +1,6 @@
 /**
- * Where the map looks, and when it moves on its own: pure logic over an abstract view, which `main.ts` applies to the
- * map. It knows nothing of MapLibre.
+ * Where the map looks, and when it moves on its own; and which way the explorer faces, which the map shows. Pure logic
+ * over an abstract view, which `main.ts` applies to the map: it knows nothing of MapLibre nor of the device.
  */
 
 import type { LatLon } from "./lat-lon.ts";
@@ -70,3 +70,46 @@ export function nextOpening(state: Opening, event: OpeningEvent): { state: Openi
   const move = event.lastPoint ? { to: cameraWithoutPosition(event.lastPoint), animate: false } : null;
   return { state: { ...state, phase: "fallback" }, move };
 }
+
+/**
+ * Which way the explorer faces, in degrees clockwise from north (`null` until something tells it), and whether the
+ * device's compass told it.
+ */
+export interface Heading {
+  degrees: number | null;
+  fromCompass: boolean;
+}
+
+/**
+ * What tells which way the explorer faces: the device's compass, the direction the device is moving in as its GPS
+ * reports it, or the device standing still (or not telling which way it moves), which tells nothing new.
+ */
+export type HeadingReading = { compass: number } | { movement: number } | "still";
+
+/** Which way the explorer faces before anything told it. */
+export function unknownHeading(): Heading {
+  return { degrees: null, fromCompass: false };
+}
+
+/**
+ * Which way the explorer faces after the reading: the compass, once the device has shown it has one, for as long as
+ * the app is open; else the direction of movement; standing still, the last one known.
+ */
+export function nextHeading(heading: Heading, reading: HeadingReading): Heading {
+  if (reading === "still") return heading;
+  if ("compass" in reading) return { degrees: reading.compass, fromCompass: true };
+  return heading.fromCompass ? heading : { degrees: reading.movement, fromCompass: false };
+}
+
+/** The smallest turn of the explorer, in degrees, that the marker shows. */
+const VISIBLE_TURN = 2;
+
+/** Whether the explorer turned enough, from the heading the marker shows, for the marker to show the turn. */
+export function turnedVisibly(shown: number | null, now: number | null): boolean {
+  if (shown === null || now === null) return shown !== now;
+  const turn = normalized(now - shown);
+  return Math.min(turn, 360 - turn) >= VISIBLE_TURN;
+}
+
+/** A direction in degrees, from 0 up to 360. */
+export const normalized = (degrees: number): number => ((degrees % 360) + 360) % 360;

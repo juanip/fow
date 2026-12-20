@@ -2,9 +2,13 @@ import { describe, expect, test } from "vitest";
 import {
   COUNTRY_ZOOM,
   NEIGHBOURHOOD_ZOOM,
+  nextHeading,
   nextOpening,
   opening,
+  turnedVisibly,
+  unknownHeading,
   type CameraMove,
+  type HeadingReading,
   type Opening,
   type OpeningEvent,
 } from "../src/web/camera.ts";
@@ -92,5 +96,65 @@ describe("after the map is on the Current Position", () => {
       null,
       null,
     ]);
+  });
+});
+
+/** Which way the explorer faces after the readings arrive, from a Heading never known. */
+function headingAfter(...readings: HeadingReading[]): number | null {
+  return readings.reduce(nextHeading, unknownHeading()).degrees;
+}
+
+describe("which way the explorer faces", () => {
+  test("is unknown until something tells it", () => {
+    expect(headingAfter()).toBeNull();
+  });
+
+  test("is the device's compass, when it has one", () => {
+    expect(headingAfter({ compass: 80 })).toBe(80);
+  });
+
+  test("follows the compass as the explorer turns", () => {
+    expect(headingAfter({ compass: 80 }, { compass: 95 })).toBe(95);
+  });
+
+  test("is the compass, not the direction of movement, while the device has a compass", () => {
+    expect(headingAfter({ compass: 80 }, { movement: 200 })).toBe(80);
+    expect(headingAfter({ movement: 200 }, { compass: 80 }, { movement: 210 })).toBe(80);
+  });
+
+  test("without a compass, is the direction the explorer is moving in", () => {
+    expect(headingAfter({ movement: 200 }, { movement: 210 })).toBe(210);
+  });
+
+  test("standing still, is the last one known", () => {
+    expect(headingAfter({ movement: 200 }, "still")).toBe(200);
+    expect(headingAfter({ compass: 80 }, "still")).toBe(80);
+  });
+
+  test("standing still before ever moving, stays unknown", () => {
+    expect(headingAfter("still")).toBeNull();
+  });
+});
+
+// The compass tells many times a second, a little each time: the marker turns only when the turn would show.
+describe("whether the explorer turned enough to turn the marker", () => {
+  test("a turn of a degree or so doesn't show", () => {
+    expect(turnedVisibly(80, 81)).toBe(false);
+  });
+
+  test("a turn of a few degrees shows", () => {
+    expect(turnedVisibly(80, 84)).toBe(true);
+    expect(turnedVisibly(84, 80)).toBe(true);
+  });
+
+  test("a small turn across north doesn't show either", () => {
+    expect(turnedVisibly(359, 0.5)).toBe(false);
+    expect(turnedVisibly(0.5, 359)).toBe(false);
+  });
+
+  test("a heading first known, or lost, shows", () => {
+    expect(turnedVisibly(null, 0)).toBe(true);
+    expect(turnedVisibly(0, null)).toBe(true);
+    expect(turnedVisibly(null, null)).toBe(false);
   });
 });

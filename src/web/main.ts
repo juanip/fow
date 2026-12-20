@@ -1,6 +1,18 @@
 import * as maplibregl from "maplibre-gl";
 import workerUrl from "maplibre-gl/dist/maplibre-gl-worker.mjs?url";
-import { nextOpening, opening, WORLD, type Camera, type CameraMove, type OpeningEvent } from "./camera.ts";
+import {
+  nextHeading,
+  nextOpening,
+  opening,
+  turnedVisibly,
+  unknownHeading,
+  WORLD,
+  type Camera,
+  type CameraMove,
+  type HeadingReading,
+  type OpeningEvent,
+} from "./camera.ts";
+import { watchCompass } from "./compass.ts";
 import { setUpConnectorsSection } from "./connectors.ts";
 import { watchCurrentPosition } from "./current-position.ts";
 import { MAX_LATITUDE, type FogQueryResult } from "./fog.ts";
@@ -95,23 +107,53 @@ map.on("movestart", (event) => {
   if (event.originalEvent) duringOpening("userMoved");
 });
 
-// The Current Position, drawn where it is known for as long as the app is open: it moves the drawing, never the map,
-// once the map opened on it. One known before the map is loaded is drawn as it loads.
+// The Current Position, drawn where it is known for as long as the app is open, turned to where the explorer faces:
+// it moves the drawing, never the map, once the map opened on it. One known before the map is loaded is drawn as it
+// loads.
 let currentPosition: LatLon | null = null;
+let heading = unknownHeading();
+/** The heading the marker was last drawn with. */
+let drawnHeading: number | null = null;
+let markerDrawPending = false;
+
+/** Draws the Skin's marker as the Current Position and the heading now are, at the next frame: once, however often asked. */
+function drawCurrentPosition(): void {
+  if (markerDrawPending) return;
+  markerDrawPending = true;
+  requestAnimationFrame(() => {
+    markerDrawPending = false;
+    drawnHeading = heading.degrees;
+    showCurrentPosition(map, currentPosition && { position: currentPosition, heading: heading.degrees });
+  });
+}
+
+/** Learns which way the explorer faces, and turns the marker when it has turned enough to be seen. */
+function learnHeading(reading: HeadingReading): void {
+  heading = nextHeading(heading, reading);
+  if (currentPosition && turnedVisibly(drawnHeading, heading.degrees)) drawCurrentPosition();
+}
+
+let compassWatched = false;
 watchCurrentPosition({
-  known(position) {
+  known(position, movement) {
     currentPosition = position;
-    showCurrentPosition(map, position);
+    heading = nextHeading(heading, movement);
+    drawCurrentPosition();
     duringOpening({ position });
+    // The compass only matters where the explorer is: on iOS, it is asked for once the Current Position is known.
+    if (!compassWatched) {
+      compassWatched = true;
+      watchCompass((degrees) => {
+        learnHeading({ compass: degrees });
+      });
+    }
   },
   lost() {
     currentPosition = null;
-    showCurrentPosition(map, null);
+    drawCurrentPosition();
   },
 });
-map.on("load", () => {
-  showCurrentPosition(map, currentPosition);
-});
+map.on("load", drawCurrentPosition);
 
 /** What the map shows now, within the one world it shows: a rectangle and a zoom level. */
 function currentView(): View {

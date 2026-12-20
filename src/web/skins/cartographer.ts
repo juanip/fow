@@ -1,4 +1,5 @@
 import type { ExpressionSpecification } from "maplibre-gl";
+import { engravedFeet } from "./feet.ts";
 import { byZoom, type Skin } from "./skin.ts";
 import { mix, rgb, seededRandom, tileableNoise } from "./textures.ts";
 
@@ -88,6 +89,23 @@ const frontierWidth = (z8: number, z13: number, z17: number): ExpressionSpecific
 const roadWidth = (...stops: number[]): ExpressionSpecification =>
   ["interpolate", ["exponential", 1.6], ["zoom"], ...stops] as ExpressionSpecification;
 
+/** The feet's image: its side, in pixels, at twice the screen's density, and each foot's length in it. */
+const FEET_IMAGE = 128;
+const FEET_PIXEL_RATIO = 2;
+const FOOT_LENGTH = 0.7 * FEET_IMAGE;
+
+/**
+ * Each foot's length on the screen, in pixels, by zoom: never under 9 far out, growing ever faster close up, as in the
+ * footprints prototype (variant D).
+ */
+const FOOT_ON_SCREEN: readonly (readonly [zoom: number, pixels: number])[] = [
+  [10, 9],
+  [13.3, 9],
+  [14, 11.6],
+  [17, 29],
+  [20, 93],
+];
+
 /** The antique cartographer: a parchment world where the explored land is inked and washed in ochre watercolour. */
 export const cartographer: Skin = {
   baseMap: {
@@ -138,6 +156,17 @@ export const cartographer: Skin = {
     borders: { "line-color": "#6b4a2a", "line-opacity": 0.45, "line-width": 1, "line-dasharray": [4, 3] },
   },
   images: { parchment, hatch, "light-hatch": lightHatch },
+  // A pair of bare feet engraved in ink, where the explorer stands.
+  currentPosition: {
+    image: () => engravedFeet(FEET_IMAGE, FOOT_LENGTH, { ink: INK, paper: PAPER }),
+    pixelRatio: FEET_PIXEL_RATIO,
+    size: [
+      "interpolate",
+      ["exponential", 2],
+      ["zoom"],
+      ...FOOT_ON_SCREEN.flatMap(([zoom, pixels]) => [zoom, pixels / (FOOT_LENGTH / FEET_PIXEL_RATIO)]),
+    ] as ExpressionSpecification,
+  },
   interface: {
     "--map-background": AGED_PAPER,
     "--panel-background": PAPER,
