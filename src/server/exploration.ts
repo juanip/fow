@@ -3,7 +3,7 @@ import type { Settings } from "./settings.ts";
 import { CELL_DEGREES, refreshZoneOverview } from "./zone-overview.ts";
 
 /** Raise it whenever the same History gives different zones, so that the stored ones are recomputed. */
-const EXPLORATION_VERSION = 5;
+const EXPLORATION_VERSION = 6;
 // Arbitrary key so that concurrent recomputations run one after the other, each seeing the previous one's Points.
 const RECOMPUTE_LOCK = 4_242_002;
 
@@ -88,9 +88,10 @@ export async function recomputeZones(client: pg.ClientBase, settings: Settings):
   await client.query("DELETE FROM leg");
   await client.query(
     insertLegPieces(
-      `SELECT id, geom, recorded_at, continuous,
+      `SELECT id, geom, recorded_at, continuous, live_session,
               CASE WHEN continuous THEN lag(geom) OVER history END AS previous,
-              CASE WHEN continuous THEN lag(recorded_at) OVER history END AS previous_at
+              CASE WHEN continuous THEN lag(recorded_at) OVER history END AS previous_at,
+              CASE WHEN continuous THEN lag(live_session) OVER history END AS previous_live_session
          FROM point
         WHERE best_accuracy_m <= $1
        WINDOW history AS (PARTITION BY continuous ORDER BY recorded_at, id)`,
@@ -99,10 +100,11 @@ export async function recomputeZones(client: pg.ClientBase, settings: Settings):
   );
   await client.query(
     insertInferredLegPieces(
-      `SELECT id, geom, recorded_at, continuous,
+      `SELECT id, geom, recorded_at, continuous, live_session,
               lag(geom) OVER history AS previous,
               lag(recorded_at) OVER history AS previous_at,
-              lag(continuous) OVER history AS previous_continuous
+              lag(continuous) OVER history AS previous_continuous,
+              lag(live_session) OVER history AS previous_live_session
          FROM point
         WHERE best_accuracy_m <= $1
        WINDOW history AS (ORDER BY recorded_at, id)`,
@@ -129,7 +131,7 @@ export async function updateZones(client: pg.ClientBase, settings: Settings): Pr
     return;
   }
   // A precise Point that brings no piece is new, or was imprecise until now; one whose pieces were derived while it
-  // took part in Legs, or didn't, has since changed. Its own pieces are derived anew. If it takes part in Legs, or did,
+  // took part in Legs, or didn't, or in another Live Session, has since changed. Its own pieces are derived anew. If it takes part in Legs, or did,
   // so is the Leg leaving it, which takes the place of the Leg that arrived at the next precise continuous Point.
   await client.query(
     `CREATE TEMP TABLE arrived ON COMMIT DROP AS
@@ -138,7 +140,10 @@ export async function updateZones(client: pg.ClientBase, settings: Settings): Pr
               AS in_legs_now_or_before
        FROM point
       WHERE best_accuracy_m <= $1
-        AND NOT EXISTS (SELECT FROM leg WHERE leg.point_id = point.id AND leg.point_continuous = point.continuous)`,
+        AND NOT EXISTS (SELECT FROM leg
+                         WHERE leg.point_id = point.id
+                           AND leg.point_continuous = point.continuous
+                           AND leg.point_live_session IS NOT DISTINCT FROM point.live_session)`,
     [settings.accuracyThresholdMeters],
   );
   await client.query(
@@ -191,11 +196,12 @@ export async function updateZones(client: pg.ClientBase, settings: Settings): Pr
   await client.query(
     `WITH added AS (
        ${insertLegPieces(
-         `SELECT point.id, point.geom, point.recorded_at, point.continuous,
-                 before.geom AS previous, before.recorded_at AS previous_at
+         `SELECT point.id, point.geom, point.recorded_at, point.continuous, point.live_session,
+                 before.geom AS previous, before.recorded_at AS previous_at,
+                 before.live_session AS previous_live_session
             FROM relegged
             JOIN point USING (id)
-            LEFT JOIN LATERAL (SELECT geom, recorded_at FROM point AS earlier
+            LEFT JOIN LATERAL (SELECT geom, recorded_at, live_session FROM point AS earlier
                                 WHERE earlier.best_accuracy_m <= $1
                                   AND earlier.continuous
                                   AND (earlier.recorded_at, earlier.id) < (point.recorded_at, point.id)
@@ -210,11 +216,12 @@ export async function updateZones(client: pg.ClientBase, settings: Settings): Pr
   await client.query(
     `WITH added AS (
        ${insertInferredLegPieces(
-         `SELECT point.id, point.geom, point.recorded_at, point.continuous,
-                 before.geom AS previous, before.recorded_at AS previous_at, before.continuous AS previous_continuous
+         `SELECT point.id, point.geom, point.recorded_at, point.continuous, point.live_session,
+                 before.geom AS previous, before.recorded_at AS previous_at, before.continuous AS previous_continuous,
+                 before.live_session AS previous_live_session
             FROM reinferred
             JOIN point USING (id)
-            LEFT JOIN LATERAL (SELECT geom, recorded_at, continuous FROM point AS earlier
+            LEFT JOIN LATERAL (SELECT geom, recorded_at, continuous, live_session FROM point AS earlier
                                 WHERE earlier.best_accuracy_m <= $1
                                   AND (earlier.recorded_at, earlier.id) < (point.recorded_at, point.id)
                                 ORDER BY earlier.recorded_at DESC, earlier.id DESC
@@ -257,25 +264,34 @@ function inferredLegParameters(settings: Settings): number[] {
 }
 
 /**
+ * Whether the Point and the one before it (in a statement with `live_session` and `previous_live_session`) were
+ * recorded only by Live Exploration, in different Live Sessions.
+ */
+const IN_DIFFERENT_LIVE_SESSIONS = "coalesce(live_session <> previous_live_session, false)";
+
+/**
  * The statement that stores the pieces of the Legs arriving at the Points `consecutive` gives (each with whether it is
- * continuous and, if it is, the precise continuous Point before it in the History, if any), in the order they were
- * recorded. Its parameters are the accuracy threshold, the Exploration Speed and the length of a piece.
+ * continuous, its Live Session and, if it is continuous, the precise continuous Point before it in the History, if
+ * any, with its Live Session), in the order they were recorded. Its parameters are the accuracy threshold, the
+ * Exploration Speed and the length of a piece.
  *
  * Only Points of Continuous Sources take part in Legs: a Point of Sporadic Sources alone clears its own Sight Radius,
  * and the Legs between continuous Points skip it. Each continuous Point brings the Leg from the one before it, if any:
- * there is none when both lie in the same place, or when they lie at opposite ends of the globe, where no single
- * shortest line joins them. A Leg is fast when covering its
- * great-circle distance in the time between its ends takes more than the Exploration Speed; with no time between
- * them it has no speed, and is not fast. A slow Leg's buffer is Explored Zone and, rounded at its ends, covers the
- * Sight Radius around both. A fast one's is transited, so a Point no slow Leg arrives at clears its own Sight Radius.
- * Legs are cut into pieces along the great-circle arc (segmentizing as geography).
+ * there is none when both lie in the same place, when they lie at opposite ends of the globe, where no single
+ * shortest line joins them, or when both were recorded only by Live Exploration, in different Live Sessions (an
+ * Inferred Leg may join those). A Leg is fast when covering its great-circle distance in the time between its ends
+ * takes more than the Exploration Speed; with no time between them it has no speed, and is not fast. A slow Leg's
+ * buffer is Explored Zone and, rounded at its ends, covers the Sight Radius around both. A fast one's is transited,
+ * so a Point no slow Leg arrives at clears its own Sight Radius. Legs are cut into pieces along the great-circle arc
+ * (segmentizing as geography).
  */
 function insertLegPieces(consecutive: string): string {
-  return `INSERT INTO leg (point_id, point_continuous, kind, cell_x, cell_y, geom)
+  return `INSERT INTO leg (point_id, point_continuous, point_live_session, kind, cell_x, cell_y, geom)
      WITH consecutive AS (
        ${consecutive}
      ), joined AS (
-       SELECT *, previous IS NOT NULL AND ${joinable("previous", "geom")} AS has_leg
+       SELECT *,
+              previous IS NOT NULL AND ${joinable("previous", "geom")} AND NOT ${IN_DIFFERENT_LIVE_SESSIONS} AS has_leg
          FROM consecutive
      ), leg AS (
        SELECT *,
@@ -285,18 +301,18 @@ function insertLegPieces(consecutive: string): string {
                   > $2::float8 / 3.6 * extract(epoch FROM recorded_at - previous_at) AS fast
          FROM joined
      ), piece AS (
-       SELECT id, continuous, recorded_at, 0 AS piece_index, 'explored' AS kind, geom, geom AS start
+       SELECT id, continuous, live_session, recorded_at, 0 AS piece_index, 'explored' AS kind, geom, geom AS start
          FROM leg
         WHERE NOT has_leg OR fast
        UNION ALL
-       SELECT leg.id, leg.continuous, leg.recorded_at, leg_piece.path[1],
+       SELECT leg.id, leg.continuous, leg.live_session, leg.recorded_at, leg_piece.path[1],
               CASE WHEN leg.fast THEN 'transit' ELSE 'explored' END, leg_piece.geom, ST_StartPoint(leg_piece.geom)
          FROM leg,
               ST_DumpSegments(ST_Segmentize(ST_MakeLine(leg.previous, leg.geom)::geography, $3)::geometry)
                 AS leg_piece
         WHERE leg.has_leg
      )
-     SELECT id, continuous, kind, ${cellX("ST_X(start)")}, ${cellY("ST_Y(start)")}, geom
+     SELECT id, continuous, live_session, kind, ${cellX("ST_X(start)")}, ${cellY("ST_Y(start)")}, geom
        FROM piece
       ORDER BY recorded_at, id, piece_index`;
 }
@@ -313,32 +329,33 @@ function joinable(from: string, to: string): string {
 
 /**
  * The statement that stores the pieces of the Inferred Legs arriving at the precise Points `consecutive` gives (each
- * with the precise Point of any kind before it in the History, if any, and whether each is continuous), in the order
- * they were recorded. Its parameters are the accuracy threshold, the Inference Window in minutes, the Inference Speed
- * and the length of a piece.
+ * with the precise Point of any kind before it in the History, if any, and whether each is continuous, and its Live
+ * Session), in the order they were recorded. Its parameters are the accuracy threshold, the Inference Window in
+ * minutes, the Inference Speed and the length of a piece.
  *
  * Consecutive precise Points of the History, whatever their Sources, are joined by an Inferred Leg when at least one
- * of them is not continuous (two continuous ones are joined by their Leg), when the time between them is more than
+ * of them is not continuous or both were recorded only by Live Exploration, in different Live Sessions (any other two
+ * continuous ones are joined by their Leg), when the time between them is more than
  * none and at most the Inference Window, and when covering their great-circle distance in that time takes at most the
  * Inference Speed. Like Legs, two Points with no single shortest line between them form none. An Inferred Leg's
  * pieces are cut like a Leg's, and stored with the Point it arrives at.
  */
 function insertInferredLegPieces(consecutive: string): string {
-  return `INSERT INTO leg (point_id, point_continuous, kind, cell_x, cell_y, geom)
+  return `INSERT INTO leg (point_id, point_continuous, point_live_session, kind, cell_x, cell_y, geom)
      WITH consecutive AS (
        ${consecutive}
      ), inferred AS (
        SELECT *
          FROM consecutive
         WHERE previous IS NOT NULL
-          AND NOT (continuous AND previous_continuous)
+          AND (NOT (continuous AND previous_continuous) OR ${IN_DIFFERENT_LIVE_SESSIONS})
           AND recorded_at > previous_at
           AND extract(epoch FROM recorded_at - previous_at) <= $2::float8 * 60
           AND ${joinable("previous", "geom")}
           AND ST_Distance(previous::geography, geom::geography)
               <= $3::float8 / 3.6 * extract(epoch FROM recorded_at - previous_at)
      )
-     SELECT inferred.id, inferred.continuous, 'inferred',
+     SELECT inferred.id, inferred.continuous, inferred.live_session, 'inferred',
             ${cellX("ST_X(ST_StartPoint(piece.geom))")}, ${cellY("ST_Y(ST_StartPoint(piece.geom))")}, piece.geom
        FROM inferred,
             ST_DumpSegments(ST_Segmentize(ST_MakeLine(inferred.previous, inferred.geom)::geography, $4)::geometry)

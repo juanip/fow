@@ -90,11 +90,12 @@ async function insertLayer(
   // again never moves a Source to another Point, else the nearest in time, then in place. The others get an id and
   // are added. Every incoming Point records its Source on the Point it ends up as, once per Source. A Point
   // repeated with a better accuracy remembers it, so that whether it is an Imprecise Point doesn't depend on which of
-  // the two came first; one repeated by a Continuous Source becomes continuous. No two incoming Points repeat the same
+  // the two came first; one repeated by a Continuous Source becomes continuous. A Point Live Exploration brings anew
+  // remembers its Live Session, which it forgets once another Source repeats it. No two incoming Points repeat the same
   // Point: they are too far apart in time.
   const { rows } = await client.query<{ new: number; duplicates: number }>(
     `WITH source AS (
-       SELECT kind = 'continuous' AS continuous FROM source WHERE id = $1
+       SELECT kind = 'continuous' AS continuous, connector = 'live' AS live FROM source WHERE id = $1
      ), incoming AS (
        SELECT ST_SetSRID(ST_MakePoint(lon, lat), 4326) AS geom, recorded_at, accuracy_m, metadata
          FROM unnest($2::float8[], $3::float8[], $4::timestamptz[], $5::float8[], $6::json[])
@@ -118,15 +119,21 @@ async function insertLayer(
          FROM matched
         WHERE existing_id IS NULL
      ), new_point AS (
-       INSERT INTO point (id, geom, recorded_at, accuracy_m, best_accuracy_m, continuous) OVERRIDING SYSTEM VALUE
-       SELECT id, geom, recorded_at, accuracy_m, coalesce(accuracy_m, 0), source.continuous FROM fresh, source
+       INSERT INTO point (id, geom, recorded_at, accuracy_m, best_accuracy_m, continuous, live_session)
+       OVERRIDING SYSTEM VALUE
+       SELECT id, geom, recorded_at, accuracy_m, coalesce(accuracy_m, 0), source.continuous,
+              CASE WHEN source.live THEN (metadata ->> 'liveSession')::uuid END
+         FROM fresh, source
      ), improved AS (
        UPDATE point
           SET best_accuracy_m = least(point.best_accuracy_m, coalesce(matched.accuracy_m, 0)),
-              continuous = point.continuous OR source.continuous
+              continuous = point.continuous OR source.continuous,
+              live_session = CASE WHEN source.live THEN point.live_session END
          FROM matched, source
         WHERE point.id = matched.existing_id
-          AND (coalesce(matched.accuracy_m, 0) < point.best_accuracy_m OR (source.continuous AND NOT point.continuous))
+          AND (coalesce(matched.accuracy_m, 0) < point.best_accuracy_m
+               OR (source.continuous AND NOT point.continuous)
+               OR (point.live_session IS NOT NULL AND NOT source.live))
      ), new_source AS (
        INSERT INTO point_source (point_id, source_id, metadata)
        SELECT id, $1, metadata FROM fresh

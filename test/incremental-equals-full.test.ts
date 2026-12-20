@@ -94,14 +94,15 @@ function photosAlong(signals: unknown[]): FakeAsset[] {
 }
 
 /**
- * The app's recording of where and when the phone recorded these position signals, in a Live Session a day, sent a
- * batch at a time as a device does.
+ * The app's recording of where and when the phone recorded these position signals, in a Live Session a day, or
+ * every ten minutes, sent a batch at a time as a device does.
  */
-async function recordLive(signals: unknown[]): Promise<void> {
+async function recordLive(signals: unknown[], sessionLasts: "day" | "ten minutes" = "day"): Promise<void> {
   const points = signals.map((signal): LivePoint => {
     const { lat, lon, time } = positionOf(signal);
-    const day = new Date(time).toISOString().slice(0, 10).replaceAll("-", "");
-    return { lat, lon, accuracyMeters: 10, recordedAt: time, liveSession: `00000000-0000-4000-8000-0000${day}` };
+    const span = new Date(time).toISOString().slice(0, sessionLasts === "day" ? 10 : 15).replaceAll(/\D/g, "");
+    const liveSession = `00000000-0000-4000-8000-${span.padStart(12, "0")}`;
+    return { lat, lon, accuracyMeters: 10, recordedAt: time, liveSession };
   });
   for (let start = 0; start < points.length; start += MAX_LIVE_POINTS_IN_A_BATCH) {
     await recordLivePoints(app, points.slice(start, start + MAX_LIVE_POINTS_IN_A_BATCH));
@@ -191,6 +192,34 @@ describe("Exploration across Imports", () => {
       await importAssets(app, photos);
       await importTimeline(app, timeline({ rawSignals: signals }));
       await recordLive(recorded);
+
+      await expectSameAsComputedAgain(await queryFog(app, neighbourhood, 22), WITH_PHOTOS);
+    },
+    90_000,
+  );
+
+  it(
+    "clears the same as computing everything again with Live Sessions, Timeline Points and photos mixed",
+    async () => {
+      const signals = await aWeekOfSignals();
+      const photos = photosAlong(signals);
+      const onDays = (first: number, last: number, among = signals) =>
+        among.filter((signal) => {
+          const day = new Date(positionOf(signal).time).getUTCDate();
+          return day >= first && day <= last;
+        });
+
+      // The app recorded every other Point in a Live Session every ten minutes, many of them joined to the next session
+      // by an Inferred Leg. The Timeline's Points of some days arrive before them, those of other days after them, among
+      // the photos, so that its Legs replace the Inferred Legs between sessions on those days in either order. On some
+      // days the Timeline brings only the Points the app recorded too, which then behave as plain continuous Points.
+      // The app sends again what it had recorded.
+      const recorded = signals.filter((_signal, index) => index % 2 === 0);
+      await importTimeline(app, timeline({ rawSignals: [...onDays(2, 2), ...onDays(3, 3, recorded)] }));
+      await recordLive(recorded, "ten minutes");
+      await importAssets(app, photos);
+      await importTimeline(app, timeline({ rawSignals: [...onDays(5, 5), ...onDays(6, 6, recorded)] }));
+      await recordLive(recorded, "ten minutes");
 
       await expectSameAsComputedAgain(await queryFog(app, neighbourhood, 22), WITH_PHOTOS);
     },

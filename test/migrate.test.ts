@@ -1,4 +1,4 @@
-import { readFile } from "node:fs/promises";
+import { readdir, readFile } from "node:fs/promises";
 import pg from "pg";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { readHistory } from "../src/server/history.ts";
@@ -153,6 +153,33 @@ describe("Migrations", () => {
     } finally {
       client.release();
     }
+  });
+
+  it("keep the Live Session of the Points recorded only by Live Exploration before Live Sessions parted Legs", async () => {
+    const files = (await readdir(new URL("../migrations/", import.meta.url))).filter((file) => file.endsWith(".sql"));
+    await applyOnly(...files.filter((file) => file < "0022").sort());
+    const session = "6a1f6c1e-2f43-4d36-9a57-1d2c3b4a5e6f";
+    // A Point Live Exploration recorded alone, and one the phone Timeline brought too.
+    await pool.query(
+      `WITH new_point AS (
+         INSERT INTO point (geom, recorded_at, accuracy_m, best_accuracy_m, continuous)
+         SELECT ST_SetSRID(ST_MakePoint($1, $2), 4326), $3::timestamptz + minutes * interval '1 minute', 10, 10, true
+           FROM unnest(ARRAY[0, 1]) AS minutes
+         RETURNING id, recorded_at
+       )
+       INSERT INTO point_source (point_id, source_id, metadata)
+       SELECT new_point.id, source.id, CASE WHEN source.connector = 'live' THEN $4::json ELSE '{}' END
+         FROM new_point, source
+        WHERE source.connector = 'live' OR (source.name = 'android-timeline' AND recorded_at > $3)`,
+      [spot.lon, spot.lat, spot.time, JSON.stringify({ dataType: "currentPosition", liveSession: session })],
+    );
+
+    await migrate(pool);
+
+    const { rows } = await pool.query<{ liveSession: string | null }>(
+      'SELECT live_session AS "liveSession" FROM point ORDER BY recorded_at',
+    );
+    expect(rows).toEqual([{ liveSession: session }, { liveSession: null }]);
   });
 
   it("start with the phone Timeline as the only Source, a Continuous Source", async () => {
