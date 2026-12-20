@@ -24,6 +24,14 @@ const EXPLORED = "explored";
 const KNOWN_PLACES = "known-places";
 
 const STREET_NAMES = "street-names";
+/**
+ * The base map's tiles once more, for the street names alone. Their filter changes with the zones after every move of
+ * the map, and MapLibre parses again every tile of a source when a filter of one of its layers changes: on their own
+ * source, only the names are parsed again, not the base map's other layers, the heaviest the map has.
+ */
+const STREET_NAMES_SOURCE = "street-name-tiles";
+/** The street names show from this zoom level on: their source fetches no tiles below it. */
+const STREET_NAMES_MINZOOM = 14;
 const PLACE_NAMES = "place-names";
 
 const empty = { type: "FeatureCollection", features: [] } satisfies FogQueryResult;
@@ -98,9 +106,9 @@ export function styleFor(skin: Skin, language: Language): StyleSpecification {
     {
       id: STREET_NAMES,
       type: "symbol",
-      source: BASE_MAP,
+      source: STREET_NAMES_SOURCE,
       "source-layer": "transportation_name",
-      minzoom: 14,
+      minzoom: STREET_NAMES_MINZOOM,
       filter: false,
       layout: {
         "symbol-placement": "line",
@@ -130,6 +138,12 @@ export function styleFor(skin: Skin, language: Language): StyleSpecification {
     glyphs: GLYPHS,
     sources: {
       [BASE_MAP]: { type: "vector", url: BASE_MAP_TILES, attribution: ATTRIBUTION },
+      [STREET_NAMES_SOURCE]: {
+        type: "vector",
+        url: BASE_MAP_TILES,
+        attribution: ATTRIBUTION,
+        minzoom: STREET_NAMES_MINZOOM,
+      },
       [FOG]: { type: "geojson", data: fogFrom(empty) },
       [INFERRED_FOG]: { type: "geojson", data: inferredFogFrom(empty) },
       [TRANSIT_FOG]: { type: "geojson", data: transitFogFrom(empty) },
