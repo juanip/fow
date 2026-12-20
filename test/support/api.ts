@@ -1,6 +1,7 @@
 import { expect } from "vitest";
 import type { App } from "../../src/server/app.ts";
 import type { FogQueryResult, Rectangle, ZoneKind } from "../../src/server/fog-query.ts";
+import type { LatLon } from "../../src/server/history.ts";
 import type { Import } from "../../src/server/imports.ts";
 
 /** Imports a `Timeline.json` exported from Android. */
@@ -50,11 +51,21 @@ export async function isExplored(app: App, lat: number, lon: number, zoom = 18):
 /** An Import as the API reports it: as the server keeps it, with its date as JSON writes it. */
 export type ImportReport = Omit<Import, "importedAt"> & { importedAt: string };
 
-/** Whether the History has no Points, as the API tells. */
-export async function historyIsEmpty(app: App): Promise<boolean> {
+/** What the API tells of the History: whether it has no Points, and where its latest Point lies. */
+async function historySummary(app: App): Promise<{ empty: boolean; lastPoint: LatLon | null }> {
   const response = await app.inject({ method: "GET", url: "/api/history" });
   expect(response.statusCode).toBe(200);
-  return response.json<{ empty: boolean }>().empty;
+  return response.json();
+}
+
+/** Whether the History has no Points, as the API tells. */
+export async function historyIsEmpty(app: App): Promise<boolean> {
+  return (await historySummary(app)).empty;
+}
+
+/** Where the latest Point of the History lies, as the API tells: none in an empty History. */
+export async function lastPoint(app: App): Promise<LatLon | null> {
+  return (await historySummary(app)).lastPoint;
 }
 
 /** The Imports done, as the API lists them. */

@@ -1,13 +1,15 @@
 import * as maplibregl from "maplibre-gl";
 import workerUrl from "maplibre-gl/dist/maplibre-gl-worker.mjs?url";
+import { nextOpening, opening, WORLD, type Camera, type CameraMove, type OpeningEvent } from "./camera.ts";
 import { setUpConnectorsSection } from "./connectors.ts";
+import { watchCurrentPosition } from "./current-position.ts";
 import { MAX_LATITUDE, type FogQueryResult } from "./fog.ts";
 import { setUpGazetteerSection } from "./gazetteer.ts";
 import { chosenLanguage, localeFor, type Language } from "./i18n/locale.ts";
 import { textsFor, type Texts } from "./i18n/texts.ts";
 import { setUpImportAction } from "./import-action.ts";
 import { fetchKnownPlaces } from "./known-places.ts";
-import { fetchHistoryIsEmpty } from "./history.ts";
+import { fetchHistory, type HistorySummary } from "./history.ts";
 import type { Import } from "./imports.ts";
 import { fetchImports, showImports } from "./imports-list.ts";
 import { fetchJournal, setUpJournalList } from "./journal.ts";
@@ -50,14 +52,62 @@ const map = new maplibregl.Map({
   container: "map",
   // A single world, so that one Fog polygon covers everything that can be shown.
   renderWorldCopies: false,
-  center: [0, 20],
-  zoom: 1.5,
+  ...mapOptionsFor(WORLD),
   style: styleFor(skin, language),
   locale: texts.mapControls,
   attributionControl: false,
 });
 provideImages(map, skin);
 const mapControls = setUpMapControls(map);
+
+/** The camera as MapLibre's camera options take it. */
+function mapOptionsFor(camera: Camera): Pick<maplibregl.CameraOptions, "center" | "zoom" | "bearing"> {
+  return { center: [camera.center.lon, camera.center.lat], zoom: camera.zoom, bearing: camera.bearing };
+}
+
+/** Moves the map's camera as asked. */
+function moveMap({ to, animate }: CameraMove): void {
+  if (animate) map.flyTo(mapOptionsFor(to));
+  else map.jumpTo(mapOptionsFor(to));
+}
+
+// The map opens on the world, then on the last Point of the History, and on the Current Position once it is known,
+// unless the user moved it meanwhile.
+let openingState = opening();
+
+/** Tells the opening what happened, and moves the map as it asks. */
+function duringOpening(event: OpeningEvent): void {
+  const next = nextOpening(openingState, event);
+  openingState = next.state;
+  if (next.move) moveMap(next.move);
+}
+
+// Only the user's own moves come with the event that caused them (a drag, a pinch, a wheel, a zoom button).
+map.on("movestart", (event) => {
+  if (event.originalEvent) duringOpening("userMoved");
+});
+
+// The Current Position, drawn where it is known for as long as the app is open (a plain dot for now): it moves the
+// marker, never the map, once the map opened on it.
+let currentPositionMarker: maplibregl.Marker | undefined;
+watchCurrentPosition({
+  known(position) {
+    currentPositionMarker ??= new maplibregl.Marker({ element: currentPositionElement() }).addTo(map);
+    currentPositionMarker.setLngLat([position.lon, position.lat]);
+    duringOpening({ position });
+  },
+  lost() {
+    currentPositionMarker?.remove();
+    currentPositionMarker = undefined;
+  },
+});
+
+/** The element the Current Position is drawn with. */
+function currentPositionElement(): HTMLElement {
+  const element = document.createElement("div");
+  element.className = "current-position";
+  return element;
+}
 
 /** What the map shows now, within the one world it shows: a rectangle and a zoom level. */
 function currentView(): View {
@@ -141,6 +191,8 @@ const journalList = setUpJournalList(
   () => texts,
   (entry) => {
     panels.dispatch("close");
+    // The user asked for this place: the Current Position, if it arrives later, mustn't take the map away from it.
+    duringOpening("userMoved");
     map.fitBounds(entry.bounds, { padding: 40, maxZoom: 12 });
   },
 );
@@ -181,11 +233,15 @@ async function refreshImports(): Promise<void> {
   importAction.know(imports);
 }
 
-/** Shows the guide to the first Import while the History is empty. Returns whether it is. */
-async function refreshGuide(): Promise<boolean> {
-  historyEmpty = await fetchHistoryIsEmpty();
+/**
+ * Learns from the server whether the History is empty, showing the guide to the first Import while it is, and where
+ * it ends.
+ */
+async function learnHistory(): Promise<HistorySummary> {
+  const history = await fetchHistory();
+  historyEmpty = history.empty;
   showJournalOrGuide();
-  return historyEmpty;
+  return history;
 }
 
 /** Shows the map and the Journal anew, as the History and the Settings now make them. */
@@ -200,7 +256,7 @@ const importAction = setUpImportAction(
   () => {
     redrawFromHistory();
     refreshImports().catch(console.error);
-    refreshGuide().catch(console.error);
+    learnHistory().catch(console.error);
   },
 );
 
@@ -265,12 +321,18 @@ void refreshJournal();
 
 refreshImports().catch(console.error);
 
-// With an empty History, the Journal greets the user with how to make the first Import.
-refreshGuide()
-  .then((empty) => {
-    if (empty && !panels.open) panels.dispatch({ flap: "journal" });
+// With an empty History, the Journal greets the user with how to make the first Import. Until the Current Position is
+// known, the map shows the last Point of the History.
+learnHistory()
+  .then((history) => {
+    if (history.empty && !panels.open) panels.dispatch({ flap: "journal" });
+    duringOpening({ lastPoint: history.lastPoint });
   })
-  .catch(console.error);
+  .catch((error: unknown) => {
+    console.error(error);
+    // Without knowing where the History ends, the map stays on the world, and flies to the Current Position from it.
+    duringOpening({ lastPoint: null });
+  });
 
 // Installable as an app, where the browser allows it: only in a secure context (HTTPS, or localhost) is there a
 // service worker to register. The development server builds none.

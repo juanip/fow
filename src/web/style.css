@@ -127,6 +127,19 @@ button {
   font: 11px var(--font);
 }
 
+/* ---------- Current Position ---------- */
+
+/* A plain dot for now: the Skin's own marker comes later. */
+.current-position {
+  width: 14px;
+  height: 14px;
+  box-sizing: border-box;
+  border: 2px solid var(--panel-background);
+  border-radius: 50%;
+  background: var(--accent);
+  box-shadow: var(--panel-shadow);
+}
+
 /* ---------- Zoom controls and attribution ---------- */
 
 .maplibregl-ctrl-top-right {

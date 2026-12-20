@@ -196,3 +196,17 @@ export async function historyIsEmpty(client: pg.ClientBase | pg.Pool): Promise<b
   const { rows } = await client.query<{ empty: boolean }>("SELECT NOT EXISTS (SELECT FROM point) AS empty");
   return rows[0]?.empty ?? true;
 }
+
+/** Where something lies on the Earth, in WGS 84 degrees. */
+export interface LatLon {
+  lat: number;
+  lon: number;
+}
+
+/** Where the latest Point of the History lies, by the moment it was recorded: none in an empty History. */
+export async function lastPoint(client: pg.ClientBase | pg.Pool): Promise<LatLon | null> {
+  const { rows } = await client.query<LatLon>(
+    "SELECT ST_Y(geom) AS lat, ST_X(geom) AS lon FROM point ORDER BY recorded_at DESC, id DESC LIMIT 1",
+  );
+  return rows[0] ?? null;
+}

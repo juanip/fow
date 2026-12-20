@@ -6,7 +6,7 @@ import { lockExploration, recomputeOutdatedZones, updateZones } from "./explorat
 import { queryFog, type Rectangle } from "./fog-query.ts";
 import { openGazetteer, type GazetteerStatus } from "./gazetteer.ts";
 import { NAME_LANGUAGES, type NameLanguage } from "./geonames/dump.ts";
-import { addToHistory, followSourceKinds, historyIsEmpty } from "./history.ts";
+import { addToHistory, followSourceKinds, historyIsEmpty, lastPoint } from "./history.ts";
 import { listImports, recordImport, type ImportRange } from "./imports.ts";
 import { ImmichError, readImmichLibrary, testImmichConnection } from "./connectors/immich.ts";
 import { readJournal, recomputeJournal, recomputeOutdatedJournal } from "./journal.ts";
@@ -491,7 +491,11 @@ export async function buildApp(options: AppOptions): Promise<App> {
     },
   );
 
-  app.get("/api/history", async () => ({ empty: await historyIsEmpty(pool) }));
+  // Whether the History is empty, and where its latest Point lies.
+  app.get("/api/history", async () => {
+    const [empty, latest] = await Promise.all([historyIsEmpty(pool), lastPoint(pool)]);
+    return { empty, lastPoint: latest };
+  });
 
   app.get<{ Querystring: { lang: NameLanguage } }>("/api/journal", { schema: journalSchema }, async (request) =>
     readJournal(pool, request.query.lang),
