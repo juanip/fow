@@ -90,20 +90,19 @@ const roadWidth = (...stops: number[]): ExpressionSpecification =>
   ["interpolate", ["exponential", 1.6], ["zoom"], ...stops] as ExpressionSpecification;
 
 /** The feet's image: its side, in pixels, at twice the screen's density, and each foot's length in it. */
-const FEET_IMAGE = 128;
+const FEET_IMAGE = 192;
 const FEET_PIXEL_RATIO = 2;
 const FOOT_LENGTH = 0.7 * FEET_IMAGE;
 
 /**
- * Each foot's length on the screen, in pixels, by zoom: never under 9 far out, growing ever faster close up, as in the
- * footprints prototype (variant D).
+ * Each foot's length on the screen, in pixels, by zoom: never under 16 far out, so that it is easy to see and to tap,
+ * growing ever faster close up.
  */
 const FOOT_ON_SCREEN: readonly (readonly [zoom: number, pixels: number])[] = [
-  [10, 9],
-  [13.3, 9],
-  [14, 11.6],
-  [17, 29],
-  [20, 93],
+  [10, 16],
+  [14, 24],
+  [17, 44],
+  [20, 110],
 ];
 
 /** The antique cartographer: a parchment world where the explored land is inked and washed in ochre watercolour. */
