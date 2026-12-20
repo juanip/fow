@@ -10,12 +10,20 @@ import { textsFor, type Texts } from "./i18n/texts.ts";
 import { setUpImportAction } from "./import-action.ts";
 import { fetchKnownPlaces } from "./known-places.ts";
 import { fetchHistory, type HistorySummary } from "./history.ts";
+import type { LatLon } from "./lat-lon.ts";
 import type { Import } from "./imports.ts";
 import { fetchImports, showImports } from "./imports-list.ts";
 import { fetchJournal, setUpJournalList } from "./journal.ts";
 import { setUpLanguageSelector } from "./language-selector.ts";
 import { setUpMapControls } from "./map-controls.ts";
-import { provideImages, showKnownPlaces, showNamesIn, showZones, styleFor } from "./map-layers.ts";
+import {
+  provideImages,
+  showCurrentPosition,
+  showKnownPlaces,
+  showNamesIn,
+  showZones,
+  styleFor,
+} from "./map-layers.ts";
 import { showTexts } from "./page-texts.ts";
 import { setUpPanels } from "./panels.ts";
 import { setUpSettingSliders } from "./setting-sliders.ts";
@@ -87,27 +95,23 @@ map.on("movestart", (event) => {
   if (event.originalEvent) duringOpening("userMoved");
 });
 
-// The Current Position, drawn where it is known for as long as the app is open (a plain dot for now): it moves the
-// marker, never the map, once the map opened on it.
-let currentPositionMarker: maplibregl.Marker | undefined;
+// The Current Position, drawn where it is known for as long as the app is open: it moves the drawing, never the map,
+// once the map opened on it. One known before the map is loaded is drawn as it loads.
+let currentPosition: LatLon | null = null;
 watchCurrentPosition({
   known(position) {
-    currentPositionMarker ??= new maplibregl.Marker({ element: currentPositionElement() }).addTo(map);
-    currentPositionMarker.setLngLat([position.lon, position.lat]);
+    currentPosition = position;
+    showCurrentPosition(map, position);
     duringOpening({ position });
   },
   lost() {
-    currentPositionMarker?.remove();
-    currentPositionMarker = undefined;
+    currentPosition = null;
+    showCurrentPosition(map, null);
   },
 });
-
-/** The element the Current Position is drawn with. */
-function currentPositionElement(): HTMLElement {
-  const element = document.createElement("div");
-  element.className = "current-position";
-  return element;
-}
+map.on("load", () => {
+  showCurrentPosition(map, currentPosition);
+});
 
 /** What the map shows now, within the one world it shows: a rectangle and a zoom level. */
 function currentView(): View {

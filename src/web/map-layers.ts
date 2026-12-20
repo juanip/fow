@@ -1,3 +1,4 @@
+import type { Feature, FeatureCollection, Point } from "geojson";
 import type * as maplibregl from "maplibre-gl";
 import type {
   ExpressionSpecification,
@@ -8,6 +9,7 @@ import type {
 import { exploredFrom, fogFrom, inferredFogFrom, transitFogFrom, type FogQueryResult } from "./fog.ts";
 import type { Language } from "./i18n/locale.ts";
 import type { KnownPlaces } from "./known-places.ts";
+import type { LatLon } from "./lat-lon.ts";
 import type { LinePaint, Skin } from "./skins/skin.ts";
 
 /** Vector tiles in the OpenMapTiles schema (ADR 0005). Any source in that schema can replace it. */
@@ -22,6 +24,7 @@ const INFERRED_FOG = "inferred-fog";
 const TRANSIT_FOG = "transit-fog";
 const EXPLORED = "explored";
 const KNOWN_PLACES = "known-places";
+const CURRENT_POSITION = "current-position";
 
 const STREET_NAMES = "street-names";
 /**
@@ -36,12 +39,14 @@ const PLACE_NAMES = "place-names";
 
 const empty = { type: "FeatureCollection", features: [] } satisfies FogQueryResult;
 const noPlaces = { type: "FeatureCollection", features: [] } satisfies KnownPlaces;
+const nowhere: FeatureCollection<Point> = { type: "FeatureCollection", features: [] };
 
 /**
  * The map's layers in the Skin's looks, their names in `language` where the base map has them. From the bottom up: the
  * base map, the wash on the Explored Zone, the Inferred Zone, the Transit Zone, the Fog and its frontier, the land's
- * silhouette through the Fog, and the names above everything: the streets' where `showZones` finds them explored, and the Known Places'
- * (`showKnownPlaces`), whole. The base map's own place names aren't shown.
+ * silhouette through the Fog, the names: the streets' where `showZones` finds them explored, and the Known Places'
+ * (`showKnownPlaces`), whole; and the Current Position above everything (`showCurrentPosition`). The base map's own
+ * place names aren't shown.
  */
 export function styleFor(skin: Skin, language: Language): StyleSpecification {
   const look = skin.baseMap;
@@ -131,6 +136,18 @@ export function styleFor(skin: Skin, language: Language): StyleSpecification {
       },
       paint: look.names.paint,
     },
+    // A plain dot for now: the Skin's own marker comes later.
+    {
+      id: CURRENT_POSITION,
+      type: "circle",
+      source: CURRENT_POSITION,
+      paint: {
+        "circle-radius": 6,
+        "circle-color": skin.interface["--accent"],
+        "circle-stroke-width": 2,
+        "circle-stroke-color": skin.interface["--panel-background"],
+      },
+    },
   ];
 
   return {
@@ -149,6 +166,7 @@ export function styleFor(skin: Skin, language: Language): StyleSpecification {
       [TRANSIT_FOG]: { type: "geojson", data: transitFogFrom(empty) },
       [EXPLORED]: { type: "geojson", data: exploredFrom(empty) },
       [KNOWN_PLACES]: { type: "geojson", data: noPlaces },
+      [CURRENT_POSITION]: { type: "geojson", data: nowhere },
     },
     layers,
   };
@@ -169,6 +187,17 @@ export function showNamesIn(map: maplibregl.Map, language: Language): void {
 /** Shows the names of these Known Places, as the API gave them, in place of those shown before. */
 export function showKnownPlaces(map: maplibregl.Map, places: KnownPlaces): void {
   void map.getSource<maplibregl.GeoJSONSource>(KNOWN_PLACES)?.setData(places);
+}
+
+/**
+ * Draws the Current Position where it is, or nowhere once it is lost. The map draws it itself, as one of its layers: a
+ * marker of the page over the map makes the map stutter while it moves, on a phone.
+ */
+export function showCurrentPosition(map: maplibregl.Map, position: LatLon | null): void {
+  const data: Feature<Point> | FeatureCollection<Point> = position
+    ? { type: "Feature", properties: {}, geometry: { type: "Point", coordinates: [position.lon, position.lat] } }
+    : nowhere;
+  void map.getSource<maplibregl.GeoJSONSource>(CURRENT_POSITION)?.setData(data);
 }
 
 function road(id: string, classes: string[], paint: LinePaint, minzoom = 0): LayerSpecification {

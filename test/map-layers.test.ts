@@ -2,7 +2,7 @@ import type * as maplibregl from "maplibre-gl";
 import type { LayerSpecification } from "maplibre-gl";
 import { describe, expect, test } from "vitest";
 import type { FogQueryResult } from "../src/web/fog.ts";
-import { showZones, styleFor } from "../src/web/map-layers.ts";
+import { showCurrentPosition, showZones, styleFor } from "../src/web/map-layers.ts";
 import { DEFAULT_SKIN } from "../src/web/skins/index.ts";
 
 /** A Fog Query's answer with an Explored Zone, so that some street names show. */
@@ -49,5 +49,48 @@ describe("showing the zones a Fog Query found", () => {
       const sharing = layers.filter((layer) => layer.id !== id && sourceOf(layer) === sourceOfLayer(id));
       expect(sharing.map((layer) => layer.id)).toEqual([]);
     }
+  });
+});
+
+/** What the map's sources were given, by source, as a map that only records what it is asked. */
+function recordingMap(): { map: maplibregl.Map; data: Map<string, unknown> } {
+  const data = new Map<string, unknown>();
+  const map = {
+    getSource: (id: string) => ({
+      setData: (value: unknown) => {
+        data.set(id, value);
+        return Promise.resolve();
+      },
+    }),
+  };
+  return { map: map as unknown as maplibregl.Map, data };
+}
+
+describe("the Current Position", () => {
+  // A marker of the page, over the map, makes the map stutter while it moves on a phone: the map draws it itself.
+  test("is drawn by the map, above everything else", () => {
+    const { layers, sources } = styleFor(DEFAULT_SKIN, "es");
+    const top = layers.at(-1);
+    const { map, data } = recordingMap();
+
+    showCurrentPosition(map, { lat: -34.6037, lon: -58.3816 });
+
+    expect(top && "source" in top && sources[top.source]?.type).toBe("geojson");
+    expect(top && "source" in top && data.get(top.source)).toEqual({
+      type: "Feature",
+      properties: {},
+      geometry: { type: "Point", coordinates: [-58.3816, -34.6037] },
+    });
+  });
+
+  test("is drawn nowhere once it is lost", () => {
+    const { layers } = styleFor(DEFAULT_SKIN, "es");
+    const top = layers.at(-1);
+    const { map, data } = recordingMap();
+
+    showCurrentPosition(map, { lat: -34.6037, lon: -58.3816 });
+    showCurrentPosition(map, null);
+
+    expect(top && "source" in top && data.get(top.source)).toEqual({ type: "FeatureCollection", features: [] });
   });
 });
