@@ -105,14 +105,21 @@ export const turnLiveExplorationRequest = (on: boolean): ConnectorRequest => ({
 });
 
 /**
+ * How long, in milliseconds, sending a batch of Live Exploration Points may take before it is taken as failed: on a
+ * flaky connection a request may otherwise never end, and hold back every Point after it.
+ */
+const SEND_LIVE_POINTS_WITHIN = 30_000;
+
+/**
  * Sends a batch of Points that Live Exploration recorded on this device to the History: whether the server accepted it
- * or refused it (as invalid). It rejects when the server couldn't be reached, or failed otherwise.
+ * or refused it (as invalid). It rejects when the server couldn't be reached in time, or failed otherwise.
  */
 export async function sendLivePoints(points: readonly RecordedPoint[]): Promise<"accepted" | "refused"> {
   const response = await fetch("/api/live-exploration/points", {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify({ points }),
+    signal: AbortSignal.timeout(SEND_LIVE_POINTS_WITHIN),
   });
   if (response.status === 400) return "refused";
   if (!response.ok) throw new Error(`Sending Live Exploration Points failed (${String(response.status)})`);

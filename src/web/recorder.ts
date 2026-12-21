@@ -54,17 +54,20 @@ export interface RecorderDevice {
   send(points: readonly RecordedPoint[]): Promise<"accepted" | "refused">;
   /** The server accepted a batch: the map may redraw. */
   accepted(): void;
-  /**
-   * The device's durable storage, which outlives the app: the Points recorded and not yet accepted by the server, the
-   * oldest first.
-   */
-  pending: {
-    read(): readonly RecordedPoint[];
-    keep(points: readonly RecordedPoint[]): void;
-  };
+  /** The device's durable storage, which outlives the app and is shared by every opening of it on the device. */
+  kept: KeptPoints;
   /** Calls `listener` each time the device's connection comes back. */
   onReconnect(listener: () => void): void;
 }
+
+/** The Points recorded on a device and not yet accepted by the server, the oldest first, as its storage keeps them. */
+export interface KeptPoints {
+  read(): readonly RecordedPoint[];
+  keep(points: readonly RecordedPoint[]): void;
+}
+
+/** What tells a Point apart from every other one recorded: a Live Session records one Point per moment. */
+const identityOf = (point: RecordedPoint): string => `${point.liveSession} ${point.recordedAt}`;
 
 /** The recorder, started. */
 export interface Recorder {
@@ -77,7 +80,8 @@ export interface Recorder {
  * view. A Live Session starts each time both hold, with a Point at once, and ends as soon as either stops holding: the
  * app going out of view, closing, or Live Exploration turned off.
  *
- * Every Point recorded stays pending, in the device's durable storage, until the server accepts it: one that couldn't
+ * Every Point recorded stays pending, in the device's durable storage, until the server accepts it. The storage, not
+ * the recorder, holds them, so that the app open twice on a device loses neither opening's Points. One that couldn't
  * reach the server is sent again with the next one recorded, as soon as the connection or the app comes back, and
  * every so often meanwhile; those kept when the app closed are sent as soon as it opens again. Pending Points are sent
  * whether or not Live Exploration is still on: off stops recording, it doesn't discard what was recorded. They go in
@@ -90,16 +94,9 @@ export function startRecorder(device: RecorderDevice): Recorder {
    * its last tick; null while not recording.
    */
   let session: { id: string; stop: () => void; locating: boolean } | null = null;
-  /** Recorded, and not yet accepted by the server, the oldest first: as kept in durable storage. */
-  const pending: RecordedPoint[] = [...device.pending.read()];
   let sending = false;
   /** How to stop sending again what couldn't reach the server: null while not waiting to. */
   let stopRetrying: (() => void) | null = null;
-
-  /** Keeps what is pending in durable storage, as it is now. */
-  const keep = (): void => {
-    device.pending.keep(pending);
-  };
 
   /** The Live Session going on now, if any: read anew after waiting for the device. */
   const sessionNow = (): string | null => session?.id ?? null;
@@ -117,28 +114,32 @@ export function startRecorder(device: RecorderDevice): Recorder {
     }
     // What the device found once the session ended wasn't seen within it.
     if (!fix || sessionNow() !== id) return;
-    pending.push({
-      lat: fix.position.lat,
-      lon: fix.position.lon,
-      accuracyMeters: fix.accuracyMeters,
-      recordedAt: new Date(device.clock.now()).toISOString(),
-      liveSession: id,
-    });
-    keep();
+    device.kept.keep([
+      ...device.kept.read(),
+      {
+        lat: fix.position.lat,
+        lon: fix.position.lon,
+        accuracyMeters: fix.accuracyMeters,
+        recordedAt: new Date(device.clock.now()).toISOString(),
+        liveSession: id,
+      },
+    ]);
     send();
   };
 
   const send = (): void => {
-    if (sending || pending.length === 0) return;
+    if (sending) return;
+    const batch = device.kept.read().slice(0, MAX_POINTS_IN_A_BATCH);
+    if (batch.length === 0) return;
     sending = true;
-    const batch = pending.slice(0, MAX_POINTS_IN_A_BATCH);
     device
       .send(batch)
       .then(
         (answer) => {
-          // Refused, it would be refused again: sending it with every later Point would never end.
-          pending.splice(0, batch.length);
-          keep();
+          // Refused, it would be refused again: sending it with every later Point would never end. Meanwhile more
+          // may have been kept, here or by another opening of the app.
+          const sent = new Set(batch.map(identityOf));
+          device.kept.keep(device.kept.read().filter((point) => !sent.has(identityOf(point))));
           sending = false;
           if (answer === "accepted") device.accepted();
           else console.error(`The server refused ${String(batch.length)} Live Exploration Points`);
@@ -156,7 +157,7 @@ export function startRecorder(device: RecorderDevice): Recorder {
   /** Sends what is pending again every so often, until nothing is. */
   const retryLater = (): void => {
     stopRetrying ??= device.clock.every(RETRY_EVERY, () => {
-      if (pending.length > 0) {
+      if (device.kept.read().length > 0) {
         send();
       } else {
         stopRetrying?.();

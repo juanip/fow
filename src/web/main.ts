@@ -26,6 +26,7 @@ import { setUpGazetteerSection } from "./gazetteer.ts";
 import { chosenLanguage, localeFor, type Language } from "./i18n/locale.ts";
 import { textsFor, type Texts } from "./i18n/texts.ts";
 import { setUpImportAction } from "./import-action.ts";
+import { keptPointsIn } from "./kept-points.ts";
 import { fetchKnownPlaces } from "./known-places.ts";
 import { fetchHistory, type HistorySummary } from "./history.ts";
 import type { LatLon } from "./lat-lon.ts";
@@ -47,7 +48,6 @@ import {
 } from "./map-layers.ts";
 import { showTexts } from "./page-texts.ts";
 import { setUpPanels } from "./panels.ts";
-import { PENDING_POINTS_KEY, pendingPointsFrom, textOfPendingPoints } from "./pending-points.ts";
 import { RECORD_EVERY, startRecorder } from "./recorder.ts";
 import { setUpSettingSliders } from "./setting-sliders.ts";
 import { fetchSettings } from "./settings.ts";
@@ -534,18 +534,7 @@ const recorder = positionAvailable()
       newSession: () => crypto.randomUUID(),
       send: sendLivePoints,
       accepted: refreshMap,
-      pending: {
-        read: () => pendingPointsFrom(storage()?.getItem(PENDING_POINTS_KEY) ?? null),
-        keep(points) {
-          try {
-            if (points.length === 0) storage()?.removeItem(PENDING_POINTS_KEY);
-            else storage()?.setItem(PENDING_POINTS_KEY, textOfPendingPoints(points));
-          } catch (error) {
-            // Storage full: the Points not kept are still sent while the app stays open.
-            console.error("Keeping the pending Live Exploration Points failed", error);
-          }
-        },
-      },
+      kept: keptPointsIn(storage()),
       onReconnect(listener) {
         window.addEventListener("online", listener);
       },

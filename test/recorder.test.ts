@@ -69,6 +69,10 @@ class FakeDevice {
   slow = false;
   /** The device's pending searches for where it is, while slow. */
   private searches: ((fix: Fix | null) => void)[] = [];
+  /** Whether the server takes its time to answer: until the test answers for it. */
+  slowSends = false;
+  /** The server's pending answers, while slow. */
+  private answers: ((answer: "accepted" | "refused") => void)[] = [];
   /** Every batch sent, accepted or not. */
   readonly sent: RecordedPoint[][] = [];
   /** How many times the map was asked to redraw. */
@@ -97,13 +101,17 @@ class FakeDevice {
     newSession: () => `session-${String(++this.sessions)}`,
     send: (points: readonly RecordedPoint[]) => {
       this.sent.push([...points]);
+      if (this.slowSends)
+        return new Promise<"accepted" | "refused">((resolve) => {
+          this.answers.push(resolve);
+        });
       if (!this.online) return Promise.reject(new Error("No connection"));
       return Promise.resolve(this.refusing ? ("refused" as const) : ("accepted" as const));
     },
     accepted: () => {
       this.redraws += 1;
     },
-    pending: {
+    kept: {
       read: () => [...this.kept],
       keep: (points: readonly RecordedPoint[]) => {
         this.kept = [...points];
@@ -113,6 +121,12 @@ class FakeDevice {
       this.reconnectListeners.push(listener);
     },
   };
+
+  /** The server answers, at last, every batch still waiting. */
+  async answerSends(answer: "accepted" | "refused"): Promise<void> {
+    for (const resolve of this.answers.splice(0)) resolve(answer);
+    await settle();
+  }
 
   /** The connection comes back, and the device tells. */
   async reconnect(): Promise<void> {
@@ -398,6 +412,41 @@ describe("without a connection", () => {
     await device.reconnect();
 
     expect(device.kept).toEqual([]);
+  });
+});
+
+describe("the app open twice on one device", () => {
+  test("neither opening loses the Points the other keeps", async () => {
+    device.online = false;
+    await turnOn();
+    const other = startRecorder(device.device);
+    other.turn(true);
+    await settle();
+    await device.clock.advance(RECORD_EVERY);
+
+    expect(device.kept.map((point) => [point.recordedAt, point.liveSession])).toEqual([
+      [at(0), "session-1"],
+      [at(0), "session-2"],
+      [at(RECORD_EVERY), "session-1"],
+      [at(RECORD_EVERY), "session-2"],
+    ]);
+  });
+
+  test("one opening's accepted batch takes from storage only the Points it sent", async () => {
+    device.online = false;
+    await turnOn();
+    const other = startRecorder(device.device);
+    await settle();
+    device.online = true;
+    device.slowSends = true;
+    other.turn(false);
+    await device.reconnect();
+    device.online = false;
+    device.slowSends = false;
+    await device.clock.advance(RECORD_EVERY);
+    await device.answerSends("accepted");
+
+    expect(device.kept.map((point) => point.recordedAt)).toEqual([at(RECORD_EVERY)]);
   });
 });
 
