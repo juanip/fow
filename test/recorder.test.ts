@@ -1,7 +1,8 @@
 import { beforeEach, describe, expect, test } from "vitest";
 import { MAX_LIVE_POINTS_IN_A_BATCH } from "../src/server/live-exploration.ts";
 import type { LatLon } from "../src/web/lat-lon.ts";
-import { RECORD_EVERY, startRecorder, type Fix, type Recorder, type RecordedPoint } from "../src/web/recorder.ts";
+import type { Fix } from "../src/web/current-position.ts";
+import { RECORD_EVERY, startRecorder, type Recorder, type RecordedPoint } from "../src/web/recorder.ts";
 import { spot } from "./support/spot.ts";
 
 /** A moment of a synthetic day, in milliseconds. */
@@ -49,12 +50,14 @@ class FakeDevice {
   readonly clock = new FakeClock();
   fix: Fix | null = { position: here, accuracyMeters: 8 };
   shown = true;
-  /** Whether the server takes what is sent now. */
+  /** Whether the server can be reached now. */
   online = true;
+  /** Whether the server, reached, refuses what is sent. */
+  refusing = false;
   /** Whether the device takes its time to tell where it is: until the test answers for it. */
   slow = false;
-  /** Answers the device's pending search for where it is, while slow. */
-  answer: (fix: Fix | null) => void = () => undefined;
+  /** The device's pending searches for where it is, while slow. */
+  private searches: ((fix: Fix | null) => void)[] = [];
   /** Every batch sent, accepted or not. */
   readonly sent: RecordedPoint[][] = [];
   /** How many times the map was asked to redraw. */
@@ -68,7 +71,7 @@ class FakeDevice {
     locate: () =>
       this.slow
         ? new Promise<Fix | null>((resolve) => {
-            this.answer = resolve;
+            this.searches.push(resolve);
           })
         : Promise.resolve(this.fix),
     visibility: {
@@ -80,12 +83,19 @@ class FakeDevice {
     newSession: () => `session-${String(++this.sessions)}`,
     send: (points: readonly RecordedPoint[]) => {
       this.sent.push([...points]);
-      return this.online ? Promise.resolve() : Promise.reject(new Error("No connection"));
+      if (!this.online) return Promise.reject(new Error("No connection"));
+      return Promise.resolve(this.refusing ? ("refused" as const) : ("accepted" as const));
     },
     accepted: () => {
       this.redraws += 1;
     },
   };
+
+  /** The device tells, at last, where the user is, to every search still pending. */
+  async answer(fix: Fix | null): Promise<void> {
+    for (const search of this.searches.splice(0)) search(fix);
+    await settle();
+  }
 
   /** The app goes out of view, or comes back into it. */
   async show(shown: boolean): Promise<void> {
@@ -180,6 +190,16 @@ describe("while the app is in view and Live Exploration is on", () => {
     ]);
   });
 
+  test("a batch the server refuses is dropped, not sent again, and redraws nothing", async () => {
+    device.refusing = true;
+    await turnOn();
+    device.refusing = false;
+    await device.clock.advance(RECORD_EVERY);
+
+    expect(device.sent.map((batch) => batch.map((point) => point.recordedAt))).toEqual([[at(0)], [at(RECORD_EVERY)]]);
+    expect(device.redraws).toBe(1);
+  });
+
   test("it never sends more Points at once than the server takes", async () => {
     await turnOn();
     device.online = false;
@@ -218,10 +238,19 @@ describe("Live Sessions", () => {
     device.slow = true;
     recorder.turn(true);
     await device.show(false);
-    device.answer({ position: here, accuracyMeters: 8 });
-    await settle();
+    await device.answer({ position: here, accuracyMeters: 8 });
 
     expect(device.sent).toEqual([]);
+  });
+
+  test("coming back into view while the device still looks for the last session's Point records the new one at once", async () => {
+    device.slow = true;
+    recorder.turn(true);
+    await device.show(false);
+    await device.show(true);
+    await device.answer({ position: here, accuracyMeters: 8 });
+
+    expect(sessionsSent()).toEqual(["session-2"]);
   });
 
   test("the app opening out of view starts no Live Session until it comes into view", async () => {

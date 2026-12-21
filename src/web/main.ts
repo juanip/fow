@@ -46,8 +46,8 @@ import {
   styleFor,
 } from "./map-layers.ts";
 import { showTexts } from "./page-texts.ts";
-import { startRecorder } from "./recorder.ts";
 import { setUpPanels } from "./panels.ts";
+import { RECORD_EVERY, startRecorder } from "./recorder.ts";
 import { setUpSettingSliders } from "./setting-sliders.ts";
 import { fetchSettings } from "./settings.ts";
 import { applyToInterface, DEFAULT_SKIN } from "./skins/index.ts";
@@ -521,7 +521,8 @@ const recorder = positionAvailable()
           };
         },
       },
-      locate: locateCurrentPosition,
+      // A fix measured within half the interval, so that no two Points recorded share one.
+      locate: () => locateCurrentPosition(RECORD_EVERY / 2),
       visibility: {
         visible: inView,
         onChange(listener) {
@@ -551,7 +552,8 @@ const connectorsSection = setUpConnectorsSection(
 );
 
 // Back in view, the Connectors are listed anew: Live Exploration may have been turned off or on on another device,
-// and has recorded more.
+// and has recorded more. Meanwhile, and without a connection to ask, the recorder goes on as it was last told: at
+// worst, a Point or two recorded after Live Exploration was turned off elsewhere.
 document.addEventListener("visibilitychange", () => {
   if (inView()) connectorsSection.relist();
 });

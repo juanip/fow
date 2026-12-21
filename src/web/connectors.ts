@@ -105,16 +105,18 @@ export const turnLiveExplorationRequest = (on: boolean): ConnectorRequest => ({
 });
 
 /**
- * Sends a batch of Points that Live Exploration recorded on this device to the History: resolves once the server
- * accepted it, and rejects if it couldn't be reached or refused it.
+ * Sends a batch of Points that Live Exploration recorded on this device to the History: whether the server accepted it
+ * or refused it (as invalid). It rejects when the server couldn't be reached, or failed otherwise.
  */
-export async function sendLivePoints(points: readonly RecordedPoint[]): Promise<void> {
+export async function sendLivePoints(points: readonly RecordedPoint[]): Promise<"accepted" | "refused"> {
   const response = await fetch("/api/live-exploration/points", {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify({ points }),
   });
+  if (response.status === 400) return "refused";
   if (!response.ok) throw new Error(`Sending Live Exploration Points failed (${String(response.status)})`);
+  return "accepted";
 }
 
 /** Unlinking a link. */

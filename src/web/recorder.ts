@@ -4,19 +4,13 @@
  * device whose clock, position, visibility and connection `main.ts` gives it: it knows nothing of the browser.
  */
 
-import type { LatLon } from "./lat-lon.ts";
+import type { Fix } from "./current-position.ts";
 
 /** How often the Current Position is recorded, in milliseconds: fixed, not a Setting. */
 export const RECORD_EVERY = 10_000;
 
 /** The most Points the server takes in one batch: more pending are sent in several. */
 const MAX_POINTS_IN_A_BATCH = 1_000;
-
-/** Where the device says the user is, and how far off it may be, in meters. */
-export interface Fix {
-  position: LatLon;
-  accuracyMeters: number;
-}
 
 /** A Point recorded on this device, as the server takes it. */
 export interface RecordedPoint {
@@ -47,8 +41,11 @@ export interface RecorderDevice {
   };
   /** A new Live Session's identity, unique to it. */
   newSession(): string;
-  /** Sends a batch to the History: resolves once the server accepted it, rejects if it didn't. */
-  send(points: readonly RecordedPoint[]): Promise<void>;
+  /**
+   * Sends a batch to the History: resolves with whether the server accepted or refused it, and rejects when it couldn't
+   * tell (no connection, the server failing).
+   */
+  send(points: readonly RecordedPoint[]): Promise<"accepted" | "refused">;
   /** The server accepted a batch: the map may redraw. */
   accepted(): void;
 }
@@ -62,15 +59,16 @@ export interface Recorder {
 /**
  * Starts recording on this device as soon as Live Exploration is on (it is taken as off until told) and the app is in
  * view. A Live Session starts each time both hold, with a Point at once, and ends as soon as either stops holding: the
- * app going out of view, closing, or Live Exploration turned off. A Point the server didn't accept stays pending, and
- * is sent again with the next one recorded, in batches the server takes.
+ * app going out of view, closing, or Live Exploration turned off. A Point that couldn't reach the server stays pending,
+ * and is sent again with the next one recorded, in batches the server takes; one the server refused is dropped.
  */
 export function startRecorder(device: RecorderDevice): Recorder {
   let on = false;
-  /** The Live Session going on, and how to stop its ticks; null while not recording. */
-  let session: { id: string; stop: () => void } | null = null;
-  /** Whether the device is still looking for where the user is, for the last tick. */
-  let locating = false;
+  /**
+   * The Live Session going on, how to stop its ticks, and whether the device is still looking for where the user is for
+   * its last tick; null while not recording.
+   */
+  let session: { id: string; stop: () => void; locating: boolean } | null = null;
   /** Recorded, and not yet accepted by the server: the oldest first. */
   const pending: RecordedPoint[] = [];
   let sending = false;
@@ -79,14 +77,15 @@ export function startRecorder(device: RecorderDevice): Recorder {
   const sessionNow = (): string | null => session?.id ?? null;
 
   const record = async (): Promise<void> => {
-    if (!session || locating) return;
-    const id = session.id;
-    locating = true;
+    if (!session || session.locating) return;
+    const looking = session;
+    looking.locating = true;
+    const id = looking.id;
     let fix: Fix | null;
     try {
       fix = await device.locate();
     } finally {
-      locating = false;
+      looking.locating = false;
     }
     // What the device found once the session ended wasn't seen within it.
     if (!fix || sessionNow() !== id) return;
@@ -107,10 +106,12 @@ export function startRecorder(device: RecorderDevice): Recorder {
     device
       .send(batch)
       .then(
-        () => {
+        (answer) => {
+          // Refused, it would be refused again: sending it with every later Point would never end.
           pending.splice(0, batch.length);
           sending = false;
-          device.accepted();
+          if (answer === "accepted") device.accepted();
+          else console.error(`The server refused ${String(batch.length)} Live Exploration Points`);
           send();
         },
         () => {
@@ -125,7 +126,11 @@ export function startRecorder(device: RecorderDevice): Recorder {
   const update = (): void => {
     const recording = on && device.visibility.visible();
     if (recording && !session) {
-      session = { id: device.newSession(), stop: device.clock.every(RECORD_EVERY, () => void record()) };
+      session = {
+        id: device.newSession(),
+        stop: device.clock.every(RECORD_EVERY, () => void record()),
+        locating: false,
+      };
       void record();
     } else if (!recording && session) {
       session.stop();
