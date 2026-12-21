@@ -47,6 +47,7 @@ import {
 } from "./map-layers.ts";
 import { showTexts } from "./page-texts.ts";
 import { setUpPanels } from "./panels.ts";
+import { PENDING_POINTS_KEY, pendingPointsFrom, textOfPendingPoints } from "./pending-points.ts";
 import { RECORD_EVERY, startRecorder } from "./recorder.ts";
 import { setUpSettingSliders } from "./setting-sliders.ts";
 import { fetchSettings } from "./settings.ts";
@@ -509,7 +510,8 @@ const inView = (): boolean => document.visibilityState === "visible";
 // Live Exploration, where the browser gives this device's position: while the app is in view and Live Exploration is
 // on, the Current Position is recorded every 10 seconds, in Live Sessions, and the Fog and the Known Places are redrawn
 // after each batch the server accepts, so the explorer watches the map clear as they go. The Journal follows when it
-// is next shown.
+// is next shown. What couldn't be sent yet is kept in browser storage, to be sent when the connection comes back, or
+// when the app next opens.
 const recorder = positionAvailable()
   ? startRecorder({
       clock: {
@@ -532,6 +534,21 @@ const recorder = positionAvailable()
       newSession: () => crypto.randomUUID(),
       send: sendLivePoints,
       accepted: refreshMap,
+      pending: {
+        read: () => pendingPointsFrom(storage()?.getItem(PENDING_POINTS_KEY) ?? null),
+        keep(points) {
+          try {
+            if (points.length === 0) storage()?.removeItem(PENDING_POINTS_KEY);
+            else storage()?.setItem(PENDING_POINTS_KEY, textOfPendingPoints(points));
+          } catch (error) {
+            // Storage full: the Points not kept are still sent while the app stays open.
+            console.error("Keeping the pending Live Exploration Points failed", error);
+          }
+        },
+      },
+      onReconnect(listener) {
+        window.addEventListener("online", listener);
+      },
     })
   : null;
 

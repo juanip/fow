@@ -2,7 +2,13 @@ import { beforeEach, describe, expect, test } from "vitest";
 import { MAX_LIVE_POINTS_IN_A_BATCH } from "../src/server/live-exploration.ts";
 import type { LatLon } from "../src/web/lat-lon.ts";
 import type { Fix } from "../src/web/current-position.ts";
-import { RECORD_EVERY, startRecorder, type Recorder, type RecordedPoint } from "../src/web/recorder.ts";
+import {
+  RECORD_EVERY,
+  RETRY_EVERY,
+  startRecorder,
+  type Recorder,
+  type RecordedPoint,
+} from "../src/web/recorder.ts";
 import { spot } from "./support/spot.ts";
 
 /** A moment of a synthetic day, in milliseconds. */
@@ -28,6 +34,11 @@ class FakeClock {
       this.timers = this.timers.filter((each) => each !== timer);
     };
   };
+
+  /** Stops every timer: the app closed. */
+  stopAll(): void {
+    this.timers = [];
+  }
 
   /** Moves time on by this many milliseconds, ticking every timer due on the way, and lets what they started settle. */
   async advance(ms: number): Promise<void> {
@@ -62,8 +73,11 @@ class FakeDevice {
   readonly sent: RecordedPoint[][] = [];
   /** How many times the map was asked to redraw. */
   redraws = 0;
+  /** What the device's durable storage holds of the Points not yet accepted: it outlives the app. */
+  kept: RecordedPoint[] = [];
   private sessions = 0;
   private visibilityListeners: (() => void)[] = [];
+  private reconnectListeners: (() => void)[] = [];
 
   /** What the recorder is given of the device. */
   readonly device = {
@@ -89,7 +103,35 @@ class FakeDevice {
     accepted: () => {
       this.redraws += 1;
     },
+    pending: {
+      read: () => [...this.kept],
+      keep: (points: readonly RecordedPoint[]) => {
+        this.kept = [...points];
+      },
+    },
+    onReconnect: (listener: () => void) => {
+      this.reconnectListeners.push(listener);
+    },
   };
+
+  /** The connection comes back, and the device tells. */
+  async reconnect(): Promise<void> {
+    this.online = true;
+    for (const listener of this.reconnectListeners) listener();
+    await settle();
+  }
+
+  /**
+   * The app is closed and opened again on this device: what was in memory is gone, what is in durable storage and the
+   * clock stay. The new recorder is told nothing yet of Live Exploration.
+   */
+  reopen(): Recorder {
+    this.sent.length = 0;
+    this.visibilityListeners = [];
+    this.reconnectListeners = [];
+    this.clock.stopAll();
+    return startRecorder(this.device);
+  }
 
   /** The device tells, at last, where the user is, to every search still pending. */
   async answer(fix: Fix | null): Promise<void> {
@@ -287,5 +329,117 @@ describe("Live Exploration off", () => {
 
     expect(momentsSent()).toEqual([at(0), at(RECORD_EVERY)]);
     expect(sessionsSent()).toEqual(["session-1", "session-1"]);
+  });
+});
+
+describe("without a connection", () => {
+  /** Records two Points with no connection, the first while on and the second 10 seconds later. */
+  async function recordOffline(): Promise<void> {
+    device.online = false;
+    await turnOn();
+    await device.clock.advance(RECORD_EVERY);
+  }
+
+  test("the Points recorded are kept in the device's durable storage", async () => {
+    await recordOffline();
+
+    expect(device.kept.map((point) => [point.recordedAt, point.liveSession])).toEqual([
+      [at(0), "session-1"],
+      [at(RECORD_EVERY), "session-1"],
+    ]);
+  });
+
+  test("they are sent as soon as the connection comes back, and leave the storage once accepted", async () => {
+    await recordOffline();
+    recorder.turn(false);
+    device.sent.length = 0;
+    await device.reconnect();
+
+    expect(momentsSent()).toEqual([at(0), at(RECORD_EVERY)]);
+    expect(device.kept).toEqual([]);
+    expect(device.redraws).toBe(1);
+  });
+
+  test("a failed send is tried again every so often until it is accepted, even with Live Exploration off", async () => {
+    await recordOffline();
+    recorder.turn(false);
+    device.sent.length = 0;
+
+    await device.clock.advance(RETRY_EVERY);
+    expect(device.sent).toHaveLength(1);
+    await device.clock.advance(RETRY_EVERY);
+    expect(device.sent).toHaveLength(2);
+
+    device.online = true;
+    await device.clock.advance(RETRY_EVERY);
+    expect(device.sent).toHaveLength(3);
+    expect(device.kept).toEqual([]);
+
+    await device.clock.advance(3 * RETRY_EVERY);
+    expect(device.sent).toHaveLength(3);
+  });
+
+  test("coming back into view tries again at once", async () => {
+    await recordOffline();
+    recorder.turn(false);
+    await device.show(false);
+    device.online = true;
+    device.sent.length = 0;
+    await device.show(true);
+
+    expect(momentsSent()).toEqual([at(0), at(RECORD_EVERY)]);
+  });
+
+  test("a batch the server refuses leaves the storage", async () => {
+    await recordOffline();
+    device.online = true;
+    device.refusing = true;
+    recorder.turn(false);
+    await device.reconnect();
+
+    expect(device.kept).toEqual([]);
+  });
+});
+
+describe("opening the app again", () => {
+  test("the Points kept from before are sent at once, with their moments and Live Session", async () => {
+    device.online = false;
+    await turnOn();
+    await device.clock.advance(RECORD_EVERY);
+    device.online = true;
+    device.reopen();
+    await settle();
+
+    expect(device.sent.flat().map((point) => [point.recordedAt, point.liveSession])).toEqual([
+      [at(0), "session-1"],
+      [at(RECORD_EVERY), "session-1"],
+    ]);
+    expect(device.kept).toEqual([]);
+  });
+
+  test("they are sent even when Live Exploration is now off", async () => {
+    device.online = false;
+    await turnOn();
+    device.online = true;
+    recorder = device.reopen();
+    recorder.turn(false);
+    await settle();
+
+    expect(momentsSent()).toEqual([at(0)]);
+  });
+
+  test("Points recorded in the new opening go after the kept ones, in a new Live Session", async () => {
+    device.online = false;
+    await turnOn();
+    recorder = device.reopen();
+    await device.clock.advance(RECORD_EVERY / 2);
+    recorder.turn(true);
+    await settle();
+    await device.reconnect();
+
+    expect(device.sent.at(-1)?.map((point) => [point.recordedAt, point.liveSession])).toEqual([
+      [at(0), "session-1"],
+      [at(RECORD_EVERY / 2), "session-2"],
+    ]);
   });
 });
