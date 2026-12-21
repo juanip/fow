@@ -19,11 +19,11 @@ import {
 import { knownPlacesIn } from "./known-places.ts";
 import {
   addLivePoints,
-  liveExplorationSwitchSchema,
+  liveExplorationTurnSchema,
   livePointBatchSchema,
   readLiveExploration,
-  switchLiveExploration,
-  type LiveExplorationSwitch,
+  turnLiveExploration,
+  type LiveExplorationTurn,
   type LivePointBatch,
 } from "./live-exploration.ts";
 import { explorerSchema, keptName, MAX_EXPLORER_NAME_LENGTH, readExplorer, storeExplorer, type Explorer } from "./explorer.ts";
@@ -462,11 +462,11 @@ export async function buildApp(options: AppOptions): Promise<App> {
   );
 
   // Off for every device at once: they stop recording. The Points already recorded stay.
-  app.put<{ Body: LiveExplorationSwitch }>(
+  app.put<{ Body: LiveExplorationTurn }>(
     "/api/live-exploration",
-    { schema: { body: liveExplorationSwitchSchema } },
+    { schema: { body: liveExplorationTurnSchema } },
     async (request) => {
-      await switchLiveExploration(pool, request.body);
+      await turnLiveExploration(pool, request.body);
       return readLiveExploration(pool);
     },
   );

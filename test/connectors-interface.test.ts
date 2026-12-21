@@ -2,7 +2,7 @@ import { describe, expect, test } from "vitest";
 import {
   linkFailureFor,
   saveLinkRequest,
-  switchLiveExplorationRequest,
+  turnLiveExplorationRequest,
   testConnectionRequest,
   unlinkRequest,
   type ConnectionOutcome,
@@ -83,8 +83,8 @@ test("unlinking asks the server to unlink that link", () => {
 });
 
 test("turning Live Exploration off or on asks the server to, for every device", () => {
-  expect(switchLiveExplorationRequest(false)).toEqual({ method: "PUT", url: "/api/live-exploration", body: { on: false } });
-  expect(switchLiveExplorationRequest(true).body).toEqual({ on: true });
+  expect(turnLiveExplorationRequest(false)).toEqual({ method: "PUT", url: "/api/live-exploration", body: { on: false } });
+  expect(turnLiveExplorationRequest(true).body).toEqual({ on: true });
 });
 
 test("a refused request tells a taken alias and refused values apart from other failures", () => {

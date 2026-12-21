@@ -54,7 +54,7 @@ export type ConnectionOutcome =
   | { outcome: "failed"; status: number };
 
 /**
- * Why a request about links failed: the server couldn't be reached, another link has the alias, the values were
+ * Why a request about the Connectors failed: the server couldn't be reached, another link has the alias, the values were
  * refused (an empty alias, an address that isn't a web address), or the server failed otherwise (with the HTTP status).
  */
 export type LinkFailure =
@@ -97,7 +97,7 @@ export function testConnectionRequest(values: LinkFormValues, editing: Link | nu
 }
 
 /** Turning Live Exploration off or on, for every device. */
-export const switchLiveExplorationRequest = (on: boolean): ConnectorRequest => ({
+export const turnLiveExplorationRequest = (on: boolean): ConnectorRequest => ({
   method: "PUT",
   url: "/api/live-exploration",
   body: { on },
@@ -106,17 +106,17 @@ export const switchLiveExplorationRequest = (on: boolean): ConnectorRequest => (
 /** Unlinking a link. */
 export const unlinkRequest = (link: Link): ConnectorRequest => ({ method: "DELETE", url: `/api/links/${String(link.id)}` });
 
-/** Why the server refused a request about links, from its HTTP status. */
+/** Why the server refused a request about the Connectors, from its HTTP status. */
 export function linkFailureFor(status: number): LinkFailure {
   if (status === 409) return { reason: "aliasTaken" };
   if (status === 400) return { reason: "invalid" };
   return { reason: "failed", status };
 }
 
-class LinkRequestFailed extends Error {
+class ConnectorRequestFailed extends Error {
   readonly failure: LinkFailure;
   constructor(failure: LinkFailure) {
-    super(`A request about links failed (${failure.reason})`);
+    super(`A request about the Connectors failed (${failure.reason})`);
     this.failure = failure;
   }
 }
@@ -130,9 +130,9 @@ async function send<T>(request: ConnectorRequest): Promise<T> {
       ...(request.body && { headers: { "content-type": "application/json" }, body: JSON.stringify(request.body) }),
     });
   } catch {
-    throw new LinkRequestFailed({ reason: "unreachable" });
+    throw new ConnectorRequestFailed({ reason: "unreachable" });
   }
-  if (!response.ok) throw new LinkRequestFailed(linkFailureFor(response.status));
+  if (!response.ok) throw new ConnectorRequestFailed(linkFailureFor(response.status));
   return (response.status === 204 ? undefined : await response.json()) as T;
 }
 
@@ -200,7 +200,7 @@ export function setUpConnectorsSection(
   };
 
   const tellFailure = (error: unknown) => {
-    if (error instanceof LinkRequestFailed) {
+    if (error instanceof ConnectorRequestFailed) {
       const { failure } = error;
       tell((t) => t.linkFailure(failure), "error");
     } else {
@@ -285,27 +285,27 @@ export function setUpConnectorsSection(
     unavailable.hidden = canRecord;
     const actions = document.createElement("span");
     actions.className = "actions";
-    const toggle = document.createElement("input");
-    toggle.type = "checkbox";
-    toggle.setAttribute("role", "switch");
-    toggle.setAttribute("aria-label", current.liveExploration);
-    toggle.checked = listed.live.on;
-    toggle.addEventListener("change", () => {
-      const on = toggle.checked;
-      toggle.disabled = true;
-      send<LiveExploration>(switchLiveExplorationRequest(on))
+    const turn = document.createElement("input");
+    turn.type = "checkbox";
+    turn.setAttribute("role", "switch");
+    turn.setAttribute("aria-label", current.liveExploration);
+    turn.checked = listed.live.on;
+    turn.addEventListener("change", () => {
+      const on = turn.checked;
+      turn.disabled = true;
+      send<LiveExploration>(turnLiveExplorationRequest(on))
         .then((live) => {
           listed.live = live;
           tell((t) => t.liveExplorationTurned(live.on), "done");
           renderList();
         })
         .catch((error: unknown) => {
-          toggle.checked = !on;
-          toggle.disabled = false;
+          turn.checked = !on;
+          turn.disabled = false;
           tellFailure(error);
         });
     });
-    actions.append(toggle);
+    actions.append(turn);
     item.className = "live";
     item.append(name, actions, hint, recorded, unavailable);
     return item;

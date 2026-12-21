@@ -125,7 +125,7 @@ export const es: Catalogue = {
         return points === 1 ? `1 punto, ${last}` : `${count(points, "punto", "puntos")} · el último, ${last}`;
       },
       liveExplorationTurned: (on) => (on ? "Todos tus dispositivos van a grabar." : "Ninguno de tus dispositivos va a grabar."),
-      liveExplorationUnavailable: "Este dispositivo no puede grabar: el navegador no da la posición sin HTTPS.",
+      liveExplorationUnavailable: "Este dispositivo no puede grabar: el navegador no le da la posición (hace falta HTTPS).",
       linkDetails: (link) => `${CONNECTORS[link.connector]} · ${SOURCE_KINDS[link.kind].toLowerCase()}`,
       linkImmich: "Vincular Immich",
       linkFields: { alias: "Alias", address: "Dirección", apiKey: "Clave de API", kind: "Tipo" },

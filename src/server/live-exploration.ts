@@ -54,7 +54,7 @@ export const livePointBatchSchema = {
 export type LiveExplorationSummary = Omit<ImportSummary, "invalid">;
 
 /** Live Exploration as the Connectors list it: whether it records, for every device, and what it has recorded. */
-export interface LiveExplorationState {
+export interface LiveExploration {
   on: boolean;
   /** How many Points of the History it recorded, whether or not other Sources brought them too. */
   points: number;
@@ -63,12 +63,12 @@ export interface LiveExplorationState {
 }
 
 /** What turning Live Exploration off or on takes. */
-export interface LiveExplorationSwitch {
+export interface LiveExplorationTurn {
   on: boolean;
 }
 
 /** What turning Live Exploration off or on takes, as JSON Schema. */
-export const liveExplorationSwitchSchema = {
+export const liveExplorationTurnSchema = {
   type: "object",
   required: ["on"],
   // Not `type: "boolean"`, which the API would coerce null and "false" into: only true or false turn it.
@@ -76,7 +76,7 @@ export const liveExplorationSwitchSchema = {
 } as const;
 
 /** Live Exploration's state: on unless it was turned off, with the Points it recorded. */
-export async function readLiveExploration(client: pg.ClientBase | pg.Pool): Promise<LiveExplorationState> {
+export async function readLiveExploration(client: pg.ClientBase | pg.Pool): Promise<LiveExploration> {
   const { rows } = await client.query<{ on: boolean; points: number; lastPointAt: Date | null }>(
     `SELECT coalesce((SELECT is_on FROM live_exploration), true) AS on,
             count(*)::int AS points,
@@ -94,7 +94,7 @@ export async function readLiveExploration(client: pg.ClientBase | pg.Pool): Prom
  * Turns Live Exploration off or on, for every device at once. It only says whether devices record: the Points already
  * recorded stay, and those recorded while it was on are still taken.
  */
-export async function switchLiveExploration(client: pg.ClientBase | pg.Pool, { on }: LiveExplorationSwitch): Promise<void> {
+export async function turnLiveExploration(client: pg.ClientBase | pg.Pool, { on }: LiveExplorationTurn): Promise<void> {
   await client.query(
     "INSERT INTO live_exploration (is_on) VALUES ($1) ON CONFLICT (only_row) DO UPDATE SET is_on = EXCLUDED.is_on",
     [on],
