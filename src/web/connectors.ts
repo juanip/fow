@@ -1,4 +1,5 @@
 import type { Texts } from "./i18n/texts.ts";
+import type { RecordedPoint } from "./recorder.ts";
 
 /** Whether a Source's Points form Legs (continuous) or only clear their Sight Radius (sporadic). */
 export type SourceKind = "continuous" | "sporadic";
@@ -103,6 +104,19 @@ export const turnLiveExplorationRequest = (on: boolean): ConnectorRequest => ({
   body: { on },
 });
 
+/**
+ * Sends a batch of Points that Live Exploration recorded on this device to the History: resolves once the server
+ * accepted it, and rejects if it couldn't be reached or refused it.
+ */
+export async function sendLivePoints(points: readonly RecordedPoint[]): Promise<void> {
+  const response = await fetch("/api/live-exploration/points", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ points }),
+  });
+  if (!response.ok) throw new Error(`Sending Live Exploration Points failed (${String(response.status)})`);
+}
+
 /** Unlinking a link. */
 export const unlinkRequest = (link: Link): ConnectorRequest => ({ method: "DELETE", url: `/api/links/${String(link.id)}` });
 
@@ -147,6 +161,8 @@ export async function fetchConnectors(): Promise<Connectors> {
 export interface ConnectorsSection {
   /** Tells everything again, in the texts in use now. */
   retell(): void;
+  /** Lists the Connectors anew, as the server now tells them. */
+  relist(): void;
 }
 
 /** Finds an element the section is built with, of the kind it must be. */
@@ -162,7 +178,8 @@ function part<T extends Element>(parent: ParentNode, selector: string, kind: new
  * that turns it off and on for every device, tells what it has recorded, and, where `canRecord` is false (the browser
  * gives this device no position), why this device can't record. `button.link-immich` opens `form.link-form` to link
  * Immich, which also edits a link, and tests a connection with `button.test` before or without saving. `onLinks` gets
- * the links each time they are listed anew; `onKindChanged` is called once a link's change of kind has redrawn the map
+ * the links each time they are listed anew, and `onLive` Live Exploration each time it is listed or turned;
+ * `onKindChanged` is called once a link's change of kind has redrawn the map
  * on the server.
  */
 export function setUpConnectorsSection(
@@ -170,6 +187,7 @@ export function setUpConnectorsSection(
   texts: () => Texts,
   canRecord: boolean,
   onLinks: (links: readonly Link[]) => void,
+  onLive: (live: LiveExploration) => void,
   onKindChanged: () => void,
 ): ConnectorsSection {
   const list = part(section, "ul.connector-list", HTMLUListElement);
@@ -296,6 +314,7 @@ export function setUpConnectorsSection(
       send<LiveExploration>(turnLiveExplorationRequest(on))
         .then((live) => {
           listed.live = live;
+          onLive(live);
           tell((t) => t.liveExplorationTurned(live.on), "done");
           renderList();
         })
@@ -360,6 +379,7 @@ export function setUpConnectorsSection(
     connectors = await fetchConnectors();
     renderList();
     onLinks(connectors.links);
+    onLive(connectors.live);
   };
 
   kind.addEventListener("change", () => {
@@ -412,5 +432,10 @@ export function setUpConnectorsSection(
 
   render();
   refresh().catch(console.error);
-  return { retell: render };
+  return {
+    retell: render,
+    relist() {
+      refresh().catch(console.error);
+    },
+  };
 }

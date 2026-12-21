@@ -1,5 +1,6 @@
 import type { HeadingReading } from "./camera.ts";
 import type { LatLon } from "./lat-lon.ts";
+import { RECORD_EVERY, type Fix } from "./recorder.ts";
 
 /** Slower than this, in metres per second, the device isn't moving: the heading its GPS reports is noise. */
 const MOVING_SPEED = 0.5;
@@ -37,6 +38,26 @@ export function watchCurrentPosition(listener: CurrentPositionListener): void {
     // A fix from the GPS where there is one; one a few seconds old is good enough to open the map on.
     { enableHighAccuracy: true, maximumAge: 10_000 },
   );
+}
+
+/**
+ * Where the device says the user is now, and how far off it may be, for Live Exploration to record: a fix measured
+ * within half the recording interval, so that no two Points recorded share one; null where the browser gives no
+ * position, the user doesn't allow it, or the device can't tell in time.
+ */
+export function locateCurrentPosition(): Promise<Fix | null> {
+  if (!positionAvailable()) return Promise.resolve(null);
+  return new Promise((resolve) => {
+    navigator.geolocation.getCurrentPosition(
+      ({ coords }) => {
+        resolve({ position: { lat: coords.latitude, lon: coords.longitude }, accuracyMeters: coords.accuracy });
+      },
+      () => {
+        resolve(null);
+      },
+      { enableHighAccuracy: true, maximumAge: RECORD_EVERY / 2, timeout: RECORD_EVERY },
+    );
+  });
 }
 
 /**

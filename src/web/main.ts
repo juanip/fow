@@ -17,8 +17,8 @@ import {
   type OpeningEvent,
 } from "./camera.ts";
 import { watchCompass } from "./compass.ts";
-import { setUpConnectorsSection } from "./connectors.ts";
-import { positionAvailable, watchCurrentPosition } from "./current-position.ts";
+import { sendLivePoints, setUpConnectorsSection } from "./connectors.ts";
+import { locateCurrentPosition, positionAvailable, watchCurrentPosition } from "./current-position.ts";
 import { setUpExplorerSection } from "./explorer.ts";
 import { emptyTrail, heard, nextTrail, settled, stanceOf, type Stance } from "./footprints.ts";
 import { MAX_LATITUDE, type FogQueryResult } from "./fog.ts";
@@ -46,6 +46,7 @@ import {
   styleFor,
 } from "./map-layers.ts";
 import { showTexts } from "./page-texts.ts";
+import { startRecorder } from "./recorder.ts";
 import { setUpPanels } from "./panels.ts";
 import { setUpSettingSliders } from "./setting-sliders.ts";
 import { fetchSettings } from "./settings.ts";
@@ -502,9 +503,40 @@ const gazetteerSection = setUpGazetteerSection(
   },
 );
 
+/** Whether the app is in view. */
+const inView = (): boolean => document.visibilityState === "visible";
+
+// Live Exploration, where the browser gives this device's position: while the app is in view and Live Exploration is
+// on, the Current Position is recorded every 10 seconds, in Live Sessions, and the Fog and the Known Places are redrawn
+// after each batch the server accepts, so the explorer watches the map clear as they go. The Journal follows when it
+// is next shown.
+const recorder = positionAvailable()
+  ? startRecorder({
+      clock: {
+        now: () => Date.now(),
+        every(ms, tick) {
+          const timer = setInterval(tick, ms);
+          return () => {
+            clearInterval(timer);
+          };
+        },
+      },
+      locate: locateCurrentPosition,
+      visibility: {
+        visible: inView,
+        onChange(listener) {
+          document.addEventListener("visibilitychange", listener);
+        },
+      },
+      newSession: () => crypto.randomUUID(),
+      send: sendLivePoints,
+      accepted: refreshMap,
+    })
+  : null;
+
 // The Import action offers the links the Connectors section lists, as they change. A change of a link's kind
 // recomputes the map and the Journal without a new Import, like a change of Settings. Live Exploration's row tells
-// whether this device can record at all.
+// whether this device can record at all, and the recorder records as it is turned, here or on another device.
 const connectorsSection = setUpConnectorsSection(
   required("#settings section.connectors"),
   () => texts,
@@ -512,8 +544,17 @@ const connectorsSection = setUpConnectorsSection(
   (links) => {
     importAction.offer(links);
   },
+  (live) => {
+    recorder?.turn(live.on);
+  },
   redrawFromHistory,
 );
+
+// Back in view, the Connectors are listed anew: Live Exploration may have been turned off or on on another device,
+// and has recorded more.
+document.addEventListener("visibilitychange", () => {
+  if (inView()) connectorsSection.relist();
+});
 
 /** Switches the whole interface, and the map's names, to `chosen`, and keeps the choice on this device. */
 function switchLanguage(chosen: Language): void {
