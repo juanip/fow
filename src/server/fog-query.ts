@@ -1,14 +1,8 @@
 import type { MultiPolygon, Polygon } from "geojson";
 import type pg from "pg";
 import type { Settings } from "./settings.ts";
-import {
-  EARTH_RADIUS_METERS,
-  FINEST_LEVEL,
-  MAX_LATITUDE,
-  mercatorMetersPerPixel,
-  overviewError,
-  refreshOutdatedZoneOverview,
-} from "./zone-overview.ts";
+import { EARTH_RADIUS_METERS, MAX_LATITUDE, mercatorMetersPerPixel } from "../shared/web-mercator.ts";
+import { FINEST_LEVEL, overviewError, refreshOutdatedZoneOverview } from "./zone-overview.ts";
 
 export type ZoneKind = "explored" | "inferred" | "transit";
 

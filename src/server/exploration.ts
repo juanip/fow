@@ -1,6 +1,7 @@
 import type pg from "pg";
 import type { Settings } from "./settings.ts";
-import { CELL_DEGREES, refreshZoneOverview } from "./zone-overview.ts";
+import { CELL_DEGREES } from "./cell-grid.ts";
+import { refreshZoneOverview } from "./zone-overview.ts";
 
 /** Raise it whenever the same History gives different zones, so that the stored ones are recomputed. */
 const EXPLORATION_VERSION = 6;

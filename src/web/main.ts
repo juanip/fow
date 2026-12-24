@@ -1,5 +1,6 @@
 import * as maplibregl from "maplibre-gl";
 import workerUrl from "maplibre-gl/dist/maplibre-gl-worker.mjs?url";
+import { MAX_LATITUDE } from "../shared/web-mercator.ts";
 import {
   compassMove,
   nextFollowing,
@@ -21,7 +22,7 @@ import { sendLivePoints, setUpConnectorsSection } from "./connectors.ts";
 import { locateCurrentPosition, positionAvailable, watchCurrentPosition } from "./current-position.ts";
 import { setUpExplorerSection } from "./explorer.ts";
 import { emptyTrail, heard, nextTrail, settled, stanceOf, type Stance } from "./footprints.ts";
-import { MAX_LATITUDE, type FogQueryResult } from "./fog.ts";
+import type { FogQueryResult } from "./fog.ts";
 import { setUpGazetteerSection } from "./gazetteer.ts";
 import { chosenLanguage, localeFor, type Language } from "./i18n/locale.ts";
 import { textsFor, type Texts } from "./i18n/texts.ts";

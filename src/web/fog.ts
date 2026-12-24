@@ -1,7 +1,6 @@
 import type { Feature, FeatureCollection, MultiPolygon, Polygon, Position } from "geojson";
+import { MAX_LATITUDE } from "../shared/web-mercator.ts";
 
-/** The Mercator limit: everything the map can show. */
-export const MAX_LATITUDE = 85.0511;
 const WORLD_RING: Position[] = [
   [-180, -MAX_LATITUDE],
   [180, -MAX_LATITUDE],

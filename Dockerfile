@@ -5,6 +5,7 @@ COPY package.json package-lock.json ./
 RUN npm ci
 COPY vite.config.ts ./
 COPY src/web ./src/web
+COPY src/shared ./src/shared
 RUN npm run build
 
 FROM node:22-slim
@@ -14,6 +15,7 @@ COPY package.json package-lock.json ./
 RUN npm ci --omit=dev && npm cache clean --force
 COPY migrations ./migrations
 COPY src/server ./src/server
+COPY src/shared ./src/shared
 COPY --from=web /app/dist/web ./dist/web
 USER node
 EXPOSE 3000

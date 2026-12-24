@@ -4,6 +4,7 @@ import { parseArgs } from "node:util";
 import { buildApp, type App } from "../src/server/app.ts";
 import type { Rectangle } from "../src/server/fog-query.ts";
 import { DEFAULT_SETTINGS } from "../src/server/settings.ts";
+import { MAX_LATITUDE } from "../src/shared/web-mercator.ts";
 import { POSTGIS_IMAGE } from "../test/postgis.global-setup.ts";
 import { syntheticTimeline } from "./synthetic-history.ts";
 
@@ -36,8 +37,8 @@ function view(center: { lat: number; lon: number }, zoom: number): Rectangle {
   return {
     west: Math.max(-180, center.lon - halfWidth),
     east: Math.min(180, center.lon + halfWidth),
-    north: Math.min(85.0511, toLat(Math.max(0, y - halfHeight))),
-    south: Math.max(-85.0511, toLat(Math.min(1, y + halfHeight))),
+    north: Math.min(MAX_LATITUDE, toLat(Math.max(0, y - halfHeight))),
+    south: Math.max(-MAX_LATITUDE, toLat(Math.min(1, y + halfHeight))),
   };
 }
 

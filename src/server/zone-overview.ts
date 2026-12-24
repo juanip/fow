@@ -1,4 +1,6 @@
 import type pg from "pg";
+import { MAX_LATITUDE, mercatorMetersPerPixel } from "../shared/web-mercator.ts";
+import { CELL_LEVEL } from "./cell-grid.ts";
 import { inTransaction } from "./transaction.ts";
 
 /**
@@ -9,27 +11,12 @@ import { inTransaction } from "./transaction.ts";
  * Each level coarser than the cells is made from the one below it, the others from the zones themselves.
  */
 
-/** The level of the cells the zones are stored by (about 10 km). */
-export const CELL_LEVEL = 11;
-/** How many degrees a cell the zones are stored by spans each way. */
-export const CELL_DEGREES = 180 / 2 ** CELL_LEVEL;
 /** The finest level of the overview. */
 export const FINEST_LEVEL = 14;
 /** How far, in pixels at its own zoom level, each level of the overview may stray from the level below it. */
 const TOLERANCE_PX = 0.05;
-/** The Web Mercator limit, where the map ends. */
-export const MAX_LATITUDE = 85.051_128_78;
-/** The sphere Web Mercator projects. */
-export const EARTH_RADIUS_METERS = 6_378_137;
-/** MapLibre's zoom levels: the whole world is 512 px wide at zoom 0, and doubles at each level. */
-const WORLD_SIZE_AT_ZOOM_0_PX = 512;
 // Arbitrary key so that overviews are brought up to date one at a time.
 const OVERVIEW_LOCK = 4_242_004;
-
-/** How many Web Mercator meters one pixel spans at a zoom level, the same everywhere on the map. */
-export function mercatorMetersPerPixel(zoom: number): number {
-  return (2 * Math.PI * EARTH_RADIUS_METERS) / (WORLD_SIZE_AT_ZOOM_0_PX * 2 ** zoom);
-}
 
 /**
  * How far, in Web Mercator meters, a level of the overview may stray from the zones: each level strays from the one
