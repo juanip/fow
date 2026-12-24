@@ -1,6 +1,6 @@
 import type pg from "pg";
 import type { Settings } from "./settings.ts";
-import { CELL_DEGREES } from "./cell-grid.ts";
+import { cellX, cellY } from "./cell-grid.ts";
 import { refreshZoneOverview } from "./zone-overview.ts";
 
 /** Raise it whenever the same History gives different zones, so that the stored ones are recomputed. */
@@ -28,12 +28,6 @@ const PIECES_IN_A_LINE = 16;
  * equator: a degree of longitude spans this times the cosine of the latitude, or more.
  */
 const MIN_METERS_PER_DEGREE = 110_000;
-
-/** The cell, of Exploration's grid, that a longitude or a latitude (SQL expressions) lies in. */
-const cellX = (lon: string) =>
-  `least(${String(360 / CELL_DEGREES - 1)}, floor((${lon} + 180) / ${String(CELL_DEGREES)}))::int`;
-const cellY = (lat: string) =>
-  `least(${String(180 / CELL_DEGREES - 1)}, floor((${lat} + 90) / ${String(CELL_DEGREES)}))::int`;
 
 /**
  * Waits for the right to change the stored zones, and holds it until the transaction ends: whatever changes them, or

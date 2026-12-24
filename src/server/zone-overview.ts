@@ -5,10 +5,10 @@ import { inTransaction } from "./transaction.ts";
 
 /**
  * The overview of the zones: for each zoom level up to the finest one, the zones of each cell merged, in Web Mercator,
- * and simplified less than the eye can tell at that zoom. A cell of level L spans 180 / 2^L degrees of longitude and
- * of latitude (256 px wide at zoom L), numbered from (-180, -90); the levels finer than the cells the zones are stored
- * by share those cells. Seen from far, the Fog Query reads a handful of these instead of every zone under the map.
- * Each level coarser than the cells is made from the one below it, the others from the zones themselves.
+ * and simplified less than the eye can tell at that zoom. The cells of level L are those of the grid at that level
+ * (see cell-grid.ts), 256 px wide at zoom L; the levels finer than the cells the zones are stored by share those cells.
+ * Seen from far, the Fog Query reads a handful of these instead of every zone under the map. Each level coarser than the
+ * cells is made from the one below it, the others from the zones themselves.
  */
 
 /** The finest level of the overview. */
