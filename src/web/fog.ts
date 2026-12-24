@@ -1,5 +1,6 @@
 import type { Feature, FeatureCollection, MultiPolygon, Polygon, Position } from "geojson";
 import { MAX_LATITUDE } from "../shared/web-mercator.ts";
+import type { ZoneKind } from "../shared/zone-kind.ts";
 
 const WORLD_RING: Position[] = [
   [-180, -MAX_LATITUDE],
@@ -9,7 +10,6 @@ const WORLD_RING: Position[] = [
   [-180, -MAX_LATITUDE],
 ];
 
-export type ZoneKind = "explored" | "inferred" | "transit";
 export type FogQueryResult = FeatureCollection<Polygon | MultiPolygon, { zone: ZoneKind }> & {
   /**
    * The outline of the Explored, Inferred and Transit Zones together; present only when there is Inferred or Transit

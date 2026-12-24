@@ -1,7 +1,8 @@
+import { ANDROID_TIMELINE_SOURCE } from "../../shared/android-timeline.ts";
 import type { ConnectionOutcome, LinkableConnector, SourceKind } from "../connectors.ts";
 import { ago, counter, dayRange, importRangeText, listed, percent, settingValue, sourceName, type Catalogue } from "./messages.ts";
 
-const nameOf = sourceName({ "android-timeline": "Android Timeline" });
+const nameOf = sourceName({ [ANDROID_TIMELINE_SOURCE]: "Android Timeline" });
 
 const SOURCE_KINDS: Record<SourceKind, string> = { continuous: "Continuous", sporadic: "Sporadic" };
 

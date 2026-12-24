@@ -2,9 +2,10 @@ import type { MultiPolygon, Polygon } from "geojson";
 import type pg from "pg";
 import type { Settings } from "./settings.ts";
 import { EARTH_RADIUS_METERS, MAX_LATITUDE, mercatorMetersPerPixel } from "../shared/web-mercator.ts";
+import type { ZoneKind } from "../shared/zone-kind.ts";
 import { FINEST_LEVEL, overviewError, refreshOutdatedZoneOverview } from "./zone-overview.ts";
 
-export type ZoneKind = "explored" | "inferred" | "transit";
+export type { ZoneKind };
 
 /** A map rectangle in WGS 84 degrees. */
 export interface Rectangle {

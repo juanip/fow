@@ -1,3 +1,4 @@
+import { ANDROID_TIMELINE_SOURCE } from "../../shared/android-timeline.ts";
 import { JsonObjectSyntaxError, readJsonObject } from "./json-object-stream.ts";
 import { InvalidEntry, type SourcePoint, type SourceReader, UnrecognizedFormatError } from "./source-reader.ts";
 
@@ -8,7 +9,7 @@ type Entry = SourcePoint | InvalidEntry;
  * position signals. Activities, and raw signals other than positions, are not read yet.
  */
 export const androidTimeline: SourceReader = {
-  source: "android-timeline",
+  source: ANDROID_TIMELINE_SOURCE,
 
   async *read(contents) {
     let hasSegments = false;

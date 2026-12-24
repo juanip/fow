@@ -1,3 +1,4 @@
+import { ANDROID_TIMELINE_SOURCE } from "../shared/android-timeline.ts";
 import type { Link } from "./connectors.ts";
 import type { Texts } from "./i18n/texts.ts";
 import type { Import, ImportFailure, ImportRange } from "./imports.ts";
@@ -258,7 +259,7 @@ export class ImportFailed extends Error {
 function sendImport(file: File, onProgress: (sent: number | null) => void): Promise<Import> {
   return new Promise((resolve, reject) => {
     const request = new XMLHttpRequest();
-    request.open("POST", "/api/imports?source=android-timeline");
+    request.open("POST", `/api/imports?source=${ANDROID_TIMELINE_SOURCE}`);
     request.setRequestHeader("content-type", "application/octet-stream");
     request.responseType = "json";
     request.upload.addEventListener("progress", (event) => {
