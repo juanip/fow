@@ -204,8 +204,16 @@ export const en: Catalogue = {
       redrawing: "Redrawing the map…",
       settingsFailure: (status) =>
         status === null
-          ? "The server doesn't answer: the setting wasn't saved."
-          : `Something failed on the server (error ${String(status)}): the setting wasn't saved.`,
+          ? "The server doesn't answer: the settings weren't saved."
+          : `Something failed on the server (error ${String(status)}): the settings weren't saved.`,
+      pendingChanges: "Pending changes",
+      applyChanges: (n) => `Apply ${count(n, "change", "changes")}`,
+      discardChanges: "Discard",
+      pendingChange: (from, to) => `${from} → ${to}`,
+      undoChange: "Undo",
+      undoChangeLabel: (name, back) => `Undo the change of ${name}: back to ${back}`,
+      changesPending: (n) => (n === 0 ? "No changes pending" : count(n, "change pending", "changes pending")),
+      changesApplied: "Changes applied.",
 
       mapControls: {
         "Map.Title": "Map",

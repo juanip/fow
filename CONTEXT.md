@@ -132,6 +132,10 @@ _Avoid_: Stay, visit, trip
 The values the user can tune about how the History turns into the map: Sight Radius, Exploration Speed, Inference Window and Inference Speed, Merge Distance, the accuracy threshold of an Imprecise Point, Minimum Visible Size and the distances that make each kind of place a Known Place. Changing them never needs a new Import.
 _Avoid_: Options, preferences, config
 
+**Pending Change**:
+A value the user has changed in the Settings panel, whether one of the Settings or another value shown there (the Explorer's Name, the language, whether Live Exploration is on), and not yet applied. It has no effect until the user applies it, together with every other one, and is dropped if the panel is closed before that. A value put back as it was is no longer one.
+_Avoid_: Draft, unsaved setting, dirty value
+
 ### Display
 
 **Explorer's Name**:

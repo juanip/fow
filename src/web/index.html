@@ -86,7 +86,7 @@
 
       <aside id="settings" class="panel" aria-labelledby="settings-heading" hidden inert>
         <header>
-          <h2 id="settings-heading" data-text="settings"></h2>
+          <h2 id="settings-heading" data-text="settings" tabindex="-1"></h2>
           <button type="button" class="close" data-label="close">×</button>
         </header>
 
@@ -103,7 +103,6 @@
         <section class="exploration" aria-labelledby="exploration-heading">
           <h3 id="exploration-heading" data-text="explorationHeading"></h3>
           <div class="sliders"></div>
-          <output class="status" aria-live="polite"></output>
         </section>
 
         <section class="language" aria-labelledby="language-heading">
@@ -163,6 +162,15 @@
           <p class="empty" data-text="importsEmpty"></p>
           <ol></ol>
         </section>
+
+        <footer class="pending" role="group" data-label="pendingChanges" tabindex="-1" hidden>
+          <p class="told"></p>
+          <div class="buttons">
+            <button type="button" class="discard"></button>
+            <button type="button" class="apply"></button>
+          </div>
+        </footer>
+        <output class="pending-told visually-hidden" aria-live="polite"></output>
       </aside>
     </div>
 

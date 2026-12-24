@@ -15,6 +15,8 @@ export interface Panels {
   /** The panel open now. */
   readonly open: Panel | null;
   dispatch(event: PanelEvent): void;
+  /** Tells `listener` each time the open panel changes: the panel open now, and the one open before. */
+  onChange(listener: (open: Panel | null, before: Panel | null) => void): void;
 }
 
 /**
@@ -27,8 +29,10 @@ export function setUpPanels(drawer: HTMLElement): Panels {
   const panels = [...drawer.querySelectorAll<HTMLElement>(".panel")];
   let open: Panel | null = null;
   let shown: Panel | null = null;
+  const listeners: ((open: Panel | null, before: Panel | null) => void)[] = [];
 
   const dispatch = (event: PanelEvent) => {
+    const before = open;
     open = nextOpenPanel(open, event);
     shown = open ?? shown;
     if (open) drawer.dataset.open = open;
@@ -43,6 +47,7 @@ export function setUpPanels(drawer: HTMLElement): Panels {
       panel.inert = panel.id !== open;
       panel.hidden = panel.id !== shown;
     }
+    if (open !== before) for (const listener of listeners) listener(open, before);
   };
 
   for (const flap of flaps) {
@@ -64,5 +69,8 @@ export function setUpPanels(drawer: HTMLElement): Panels {
       return open;
     },
     dispatch,
+    onChange(listener) {
+      listeners.push(listener);
+    },
   };
 }

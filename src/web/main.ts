@@ -49,10 +49,12 @@ import {
 } from "./map-layers.ts";
 import { showTexts } from "./page-texts.ts";
 import { setUpPanels } from "./panels.ts";
+import { setUpPendingBar } from "./pending-bar.ts";
+import { startPendingChanges } from "./pending-changes.ts";
 import { RECORD_EVERY, startRecorder } from "./recorder.ts";
 import { screenChoiceIn, startScreenKeeper } from "./screen-keeper.ts";
 import { setUpSettingSliders } from "./setting-sliders.ts";
-import { fetchSettings } from "./settings.ts";
+import { fetchSettings, saveSettings, SETTING_SLIDERS, SettingsFailed, type Settings } from "./settings.ts";
 import { applyToInterface, DEFAULT_SKIN } from "./skins/index.ts";
 import { viewQuery, type View } from "./view.ts";
 import type { Visibility } from "./visibility.ts";
@@ -479,15 +481,53 @@ const importAction = setUpImportAction(
   },
 );
 
-// A change of Settings recomputes the map and the Journal without a new Import.
-const settingSliders = setUpSettingSliders(
-  required("#settings .exploration"),
+// A value changed in the Settings panel is only a Pending Change, until applied from the bar at the panel's foot, and is
+// dropped when the panel closes. Applying the Settings stores them in one request, and recomputes the map and the
+// Journal without a new Import.
+const pendingChanges = startPendingChanges<Settings>({
+  stores: [
+    {
+      keys: SETTING_SLIDERS.map(({ name }) => name),
+      async store(changes, inForce) {
+        try {
+          // Every Setting is known before any can be changed.
+          const settings = await saveSettings({ ...(inForce as Settings), ...changes });
+          redrawFromHistory();
+          return settings;
+        } catch (error) {
+          if (!(error instanceof SettingsFailed)) console.error(error);
+          throw error;
+        }
+      },
+    },
+  ],
+  onChange() {
+    settingSliders.show(pendingChanges.state);
+    pendingBar.show(pendingChanges.state);
+  },
+});
+const settingSliders = setUpSettingSliders(required("#settings .exploration"), () => texts, pendingChanges);
+const pendingBar = setUpPendingBar<Settings>(
+  required("#settings > .pending"),
+  required("#settings > .pending-told"),
   () => texts,
-  redrawFromHistory,
+  pendingChanges,
+  {
+    redraws: (changes) => SETTING_SLIDERS.some(({ name }) => name in changes),
+    reasonOf: (failure, t) => t.settingsFailure(failure instanceof SettingsFailed ? failure.status : null),
+    focusWhenGone: required("#settings-heading"),
+  },
 );
+panels.onChange((open, before) => {
+  if (open === "settings") {
+    pendingChanges.opened();
+    // What happened while the panel was closed (a failure, say) is told again now that it can be heard.
+    pendingBar.retell();
+  } else if (before === "settings") pendingChanges.closed();
+});
 fetchSettings()
   .then((settings) => {
-    settingSliders.show(settings);
+    pendingChanges.know(settings);
   })
   .catch(console.error);
 
@@ -618,6 +658,7 @@ function switchLanguage(chosen: Language): void {
   importAction.retell();
   journalList.retell();
   settingSliders.retell();
+  pendingBar.retell();
   explorerSection.retell();
   gazetteerSection.retell();
   connectorsSection.retell();

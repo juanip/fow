@@ -147,3 +147,37 @@ describe("a Journal Entry", () => {
     expect(english.journalVia(["Corvel", "Dunmere", "Eastholm"])).toBe("via Corvel, Dunmere, and Eastholm");
   });
 });
+
+describe("the texts of the Pending Changes", () => {
+  test("the apply button tells how many there are, in the singular for one", () => {
+    expect(spanish.applyChanges(1)).toBe("Aplicar 1 cambio");
+    expect(spanish.applyChanges(2)).toBe("Aplicar 2 cambios");
+    expect(english.applyChanges(1)).toBe("Apply 1 change");
+    expect(english.applyChanges(11)).toBe("Apply 11 changes");
+  });
+
+  test("a changed Setting's mark tells its old and new values, with their units", () => {
+    const from = spanish.settingValue("sightRadiusMeters", 100);
+    const to = spanish.settingValue("sightRadiusMeters", 12_500);
+    expect(spanish.pendingChange(from, to)).toBe("100\u00a0m → 12.500\u00a0m");
+    expect(english.pendingChange(english.settingValue("explorationSpeedKmh", 1000), english.settingValue("explorationSpeedKmh", 80))).toBe(
+      "1,000\u00a0km/h → 80\u00a0km/h",
+    );
+  });
+
+  test("undoing one names the value it puts back", () => {
+    expect(spanish.undoChangeLabel("Radio de visión", "100\u00a0m")).toBe("Deshacer el cambio de Radio de visión: vuelve a 100\u00a0m");
+    expect(english.undoChangeLabel("Sight radius", "100\u00a0m")).toBe("Undo the change of Sight radius: back to 100\u00a0m");
+  });
+
+  test("what is told of them as they change", () => {
+    expect(spanish.changesPending(1)).toBe("1 cambio pendiente");
+    expect(english.changesPending(3)).toBe("3 changes pending");
+    expect(spanish.changesPending(0)).toBe("Ningún cambio pendiente");
+    expect(english.changesPending(0)).toBe("No changes pending");
+    expect(spanish.discardChanges).toBe("Descartar");
+    expect(english.discardChanges).toBe("Discard");
+    expect(spanish.changesApplied).toBe("Cambios aplicados.");
+    expect(english.changesApplied).toBe("Changes applied.");
+  });
+});

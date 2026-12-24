@@ -1,40 +1,27 @@
 import type { Texts } from "./i18n/texts.ts";
-import {
-  SETTING_SLIDERS,
-  saveSettings,
-  SettingsFailed,
-  sliderBounds,
-  type SettingName,
-  type Settings,
-} from "./settings.ts";
+import type { PendingChanges, PendingState } from "./pending-changes.ts";
+import { SETTING_SLIDERS, sliderBounds, type Settings } from "./settings.ts";
 
 /** The Settings' sliders, wired. */
 export interface SettingSliders {
-  /** Shows the Settings in force, and lets them be changed. */
-  show(settings: Settings): void;
+  /** Shows each Setting as it is pending, or in force, and lets it be changed unless the changes are being applied. */
+  show(state: PendingState<Settings>): void;
   /** Tells everything again, in the texts in use now. */
   retell(): void;
 }
 
 /**
- * How long a slider is left still before its value is stored: moving it with the keyboard changes it at each key, and
- * each change recomputes the map.
- */
-const SETTLE_MS = 500;
-
-/**
- * Wires a slider per Setting into the section's `.sliders`: moving one shows its value, and letting go of it stores the
- * Settings, telling in the section's `output` while the map is recomputed, then calls `onChanged`. Changes made
- * meanwhile are stored once that is done. The sliders stay disabled until `show` gives them the Settings in force.
+ * Wires a slider per Setting into the section's `.sliders`. Moving one shows its value and makes it a Pending Change,
+ * told to `pending`; a changed slider shows its value in force and its new one, with a button that undoes only that
+ * change. The sliders stay disabled until `show` gives them the Settings in force.
  */
 export function setUpSettingSliders(
   section: HTMLElement,
   texts: () => Texts,
-  onChanged: (settings: Settings) => void,
+  pending: Pick<PendingChanges<Settings>, "change" | "undo">,
 ): SettingSliders {
   const container = section.querySelector(".sliders");
-  const output = section.querySelector("output.status");
-  if (!container || !output) throw new Error("The Settings' sliders are missing their place");
+  if (!container) throw new Error("The Settings' sliders are missing their place");
 
   const rows = SETTING_SLIDERS.map((slider) => {
     const row = document.createElement("div");
@@ -50,103 +37,65 @@ export function setUpSettingSliders(
     input.id = label.htmlFor;
     input.step = String(slider.step);
     input.disabled = true;
+    const mark = document.createElement("div");
+    mark.className = "pending-mark";
+    mark.hidden = true;
+    const change = document.createElement("span");
+    const undo = document.createElement("button");
+    undo.type = "button";
+    undo.className = "undo";
+    mark.append(change, undo);
     const hint = document.createElement("small");
-    row.append(label, input, hint);
-    return { slider, name, value, input, hint, row };
+    row.append(label, input, mark, hint);
+
+    input.addEventListener("input", () => {
+      pending.change(slider.name, input.valueAsNumber);
+    });
+    undo.addEventListener("click", () => {
+      pending.undo(slider.name);
+      // The button goes away with the change: the focus goes back to its slider rather than being lost.
+      input.focus();
+    });
+    return { slider, name, value, input, mark, change, undo, hint, row };
   });
   container.replaceChildren(...rows.map(({ row }) => row));
 
-  /** The Settings in force, as the server last gave them. */
-  let inForce: Settings | undefined;
-  /** The Settings as the sliders ask for them. */
-  let wanted: Settings | undefined;
-  let saving = false;
-  let settle: ReturnType<typeof setTimeout> | undefined;
-  let told: ((texts: Texts) => string) | undefined;
-  /** The value each Setting's slider shows now, which the texts tell again in another language. */
-  const shown = new Map<SettingName, number>();
+  let shown: PendingState<Settings> | undefined;
 
-  const tell = (message: ((texts: Texts) => string) | undefined, state?: "busy" | "error") => {
-    told = message;
-    output.textContent = message ? message(texts()) : "";
-    if (state) output.setAttribute("data-state", state);
-    else output.removeAttribute("data-state");
-  };
-
-  const showValue = (name: SettingName, value: number) => {
-    shown.set(name, value);
-    const row = rows.find((each) => each.slider.name === name);
-    if (row) row.value.textContent = texts().settingValue(name, value);
-  };
-
-  const showSliders = (settings: Settings) => {
-    for (const { slider, input } of rows) {
-      const value = settings[slider.name];
-      const { min, max } = sliderBounds(slider, value);
-      input.min = String(min);
-      input.max = String(max);
-      input.value = String(value);
-      input.disabled = false;
-      showValue(slider.name, value);
+  const show = (state: PendingState<Settings>) => {
+    shown = state;
+    const now = texts();
+    for (const { slider, value, input, mark, change, undo } of rows) {
+      const inForce = state.inForce[slider.name];
+      if (inForce === undefined) continue;
+      const changed = state.changes[slider.name];
+      const wanted = changed ?? inForce;
+      const around = sliderBounds(slider, inForce);
+      input.min = String(Math.min(around.min, wanted));
+      input.max = String(Math.max(around.max, wanted));
+      // Set again only when it differs, so as not to disturb a slider being moved.
+      if (input.valueAsNumber !== wanted) input.value = String(wanted);
+      input.disabled = state.applying;
+      value.textContent = now.settingValue(slider.name, wanted);
+      mark.hidden = changed === undefined;
+      if (changed === undefined) continue;
+      const back = now.settingValue(slider.name, inForce);
+      change.textContent = now.pendingChange(back, now.settingValue(slider.name, changed));
+      undo.textContent = now.undoChange;
+      undo.setAttribute("aria-label", now.undoChangeLabel(now.settingNames[slider.name], back));
+      undo.disabled = state.applying;
     }
   };
-
-  const store = async () => {
-    if (saving || !wanted || !inForce) return;
-    const asked = wanted;
-    if (SETTING_SLIDERS.every(({ name }) => asked[name] === inForce?.[name])) return;
-    saving = true;
-    tell((t) => t.redrawing, "busy");
-    try {
-      inForce = await saveSettings(asked);
-      tell(undefined);
-      onChanged(inForce);
-    } catch (error) {
-      const status = error instanceof SettingsFailed ? error.status : null;
-      if (!(error instanceof SettingsFailed)) console.error(error);
-      tell((t) => t.settingsFailure(status), "error");
-      // What couldn't be stored isn't asked for any more: the sliders go back to what is in force, unless they were moved
-      // meanwhile, which is asked for next.
-      if (wanted === asked) {
-        wanted = inForce;
-        showSliders(inForce);
-      }
-    } finally {
-      saving = false;
-    }
-    await store();
-  };
-
-  for (const { slider, input } of rows) {
-    input.addEventListener("input", () => {
-      showValue(slider.name, input.valueAsNumber);
-    });
-    input.addEventListener("change", () => {
-      if (!wanted) return;
-      wanted = { ...wanted, [slider.name]: input.valueAsNumber };
-      clearTimeout(settle);
-      settle = setTimeout(() => void store(), SETTLE_MS);
-    });
-  }
 
   const retell = () => {
     const now = texts();
     for (const { slider, name, hint } of rows) {
       name.textContent = now.settingNames[slider.name];
       hint.textContent = now.settingHints[slider.name];
-      const value = shown.get(slider.name);
-      if (value !== undefined) showValue(slider.name, value);
     }
-    if (told) output.textContent = told(now);
+    if (shown) show(shown);
   };
   retell();
 
-  return {
-    show(settings) {
-      inForce = settings;
-      wanted = settings;
-      showSliders(settings);
-    },
-    retell,
-  };
+  return { show, retell };
 }

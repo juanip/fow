@@ -149,6 +149,23 @@ export interface Messages {
   /** The server failed with an HTTP status, or couldn't be reached (null). */
   settingsFailure: (status: number | null) => string;
 
+  /** The bar that applies or discards the Pending Changes, as a whole. */
+  pendingChanges: string;
+  /** The button that applies every Pending Change, telling how many there are. */
+  applyChanges: (count: number) => string;
+  /** The button that drops every Pending Change. */
+  discardChanges: string;
+  /** A Pending Change's mark: the value in force and the value changed to, each told as the value's kind tells it. */
+  pendingChange: (from: string, to: string) => string;
+  /** The button that undoes a Pending Change. */
+  undoChange: string;
+  /** Its accessible name: the value it undoes, by its name, and the value it puts back, told as its kind tells it. */
+  undoChangeLabel: (name: string, back: string) => string;
+  /** How many Pending Changes there are now, as a screen reader is told. */
+  changesPending: (count: number) => string;
+  /** Every Pending Change was applied. */
+  changesApplied: string;
+
   /** MapLibre's own texts, by its keys. */
   mapControls: Record<
     | "Map.Title"

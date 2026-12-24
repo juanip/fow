@@ -205,8 +205,16 @@ export const es: Catalogue = {
       redrawing: "Redibujando el mapa…",
       settingsFailure: (status) =>
         status === null
-          ? "El servidor no responde: el ajuste no se guardó."
-          : `Algo falló en el servidor (error ${String(status)}): el ajuste no se guardó.`,
+          ? "El servidor no responde: los ajustes no se guardaron."
+          : `Algo falló en el servidor (error ${String(status)}): los ajustes no se guardaron.`,
+      pendingChanges: "Cambios pendientes",
+      applyChanges: (n) => `Aplicar ${count(n, "cambio", "cambios")}`,
+      discardChanges: "Descartar",
+      pendingChange: (from, to) => `${from} → ${to}`,
+      undoChange: "Deshacer",
+      undoChangeLabel: (name, back) => `Deshacer el cambio de ${name}: vuelve a ${back}`,
+      changesPending: (n) => (n === 0 ? "Ningún cambio pendiente" : count(n, "cambio pendiente", "cambios pendientes")),
+      changesApplied: "Cambios aplicados.",
 
       mapControls: {
         "Map.Title": "Mapa",
