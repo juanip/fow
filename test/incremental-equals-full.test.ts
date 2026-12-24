@@ -12,7 +12,7 @@ import { freshDatabase } from "./support/fresh-database.ts";
 import { changeKind, importAssets, importAssetsThroughLink } from "./support/immich.ts";
 import { recordLivePoints } from "./support/live-exploration.ts";
 import { timeline } from "./support/timeline-builder.ts";
-import { markZonesOutdated } from "./support/zones.ts";
+import { loseStoredZones, markZonesOutdated } from "./support/zones.ts";
 
 let databaseUrl: string;
 let app: App;
@@ -114,6 +114,8 @@ async function expectSameAsComputedAgain(
 ): Promise<void> {
   await app.close();
   await markZonesOutdated(databaseUrl);
+  // Without this, an app that computed nothing again would show the zones it had stored, and pass for the same.
+  await loseStoredZones(databaseUrl);
   app = await buildApp({ databaseUrl });
   const computedAgain = await queryFog(app, neighbourhood, 22);
 
