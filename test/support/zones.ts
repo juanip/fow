@@ -22,8 +22,7 @@ export async function storeCircles(
 
 /**
  * Stores a zone of a kind straight into the database, with its edges along a rectangle's. For states no Import leaves:
- * what an Import clears is as wide as the Sight Radius around a Point or a Leg, so its edges fall on no exact
- * coordinates.
+ * what an Import clears reaches the Sight Radius around a Point or a Leg, so its edges fall on no exact coordinates.
  */
 export async function storeRectangle(
   databaseUrl: string,
@@ -43,8 +42,8 @@ export async function storeRectangle(
 
 /**
  * Marks the stored zones as outdated, so that the app computes everything again when it next starts. The app does that
- * after an upgrade that computes zones differently, or after its Settings change, which computes with other values: no
- * request asks it to compute the same History with the same Settings again.
+ * after an upgrade that computes zones differently, or after its Settings change. No request asks for it with the same
+ * Settings: through the API, that takes changing a Setting and changing it back, computing everything twice.
  */
 export async function markZonesOutdated(databaseUrl: string): Promise<void> {
   await withClient(databaseUrl, async (client) => {

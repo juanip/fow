@@ -118,7 +118,8 @@ describe("Minimum Visible Size", () => {
   });
 
   it("grows a zone spanning many latitudes to at least 12 px also where it lies nearest the equator", async () => {
-    // A 200 m wide strip along a meridian, from near the equator to Scandinavian latitudes. On the map, the Sight Radius looks smallest where it is nearest the equator, so that is where it grows most.
+    // A 200 m wide strip along a meridian, from near the equator to Scandinavian latitudes.
+    // On the map, the Sight Radius looks smallest where it is nearest the equator, so that is where it grows most.
     await storeRectangle(databaseUrl, "explored", { west: 9.9991, south: 0.5, east: 10.0009, north: 60 });
     const zoom = 11;
 

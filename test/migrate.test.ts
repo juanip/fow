@@ -119,7 +119,7 @@ describe("Migrations", () => {
       accurateTo12m: true,
       accurateTo1500m: false,
     });
-    expect(await clearedAt(10)).toEqual({ withoutAccuracy: true, accurateTo12m: false, accurateTo1500m: false });
+    expect(await clearedAt(1)).toEqual({ withoutAccuracy: true, accurateTo12m: false, accurateTo1500m: false });
   });
 
   it("leave unknown how many Invalid Entries the Imports done before they were counted skipped", async () => {
@@ -195,10 +195,13 @@ describe("Migrations", () => {
        VALUES ('immich', 'Photos', 'http://photos.test', 'synthetic-key', 'sporadic')`,
     );
     // Points Live Exploration recorded, an hour and 2 km apart: alone, with the phone Timeline, and with a photo.
-    const minutes = { alone: 0, withTimeline: 60, withPhoto: 120 };
-    const northMeters = { alone: 0, withTimeline: 2_000, withPhoto: 4_000 };
-    for (const name of ["alone", "withTimeline", "withPhoto"] as const) {
-      const { lat, lon, recordedAt, liveSession } = livePoint(northMeters[name], 0, minutes[name]);
+    const points = [
+      { name: "alone", northMeters: 0, minutes: 0 },
+      { name: "withTimeline", northMeters: 2_000, minutes: 60 },
+      { name: "withPhoto", northMeters: 4_000, minutes: 120 },
+    ];
+    for (const { name, northMeters, minutes } of points) {
+      const { lat, lon, recordedAt, liveSession } = livePoint(northMeters, 0, minutes);
       await pool.query(
         `WITH new_point AS (
            INSERT INTO point (geom, recorded_at, accuracy_m, best_accuracy_m, continuous)
@@ -224,19 +227,25 @@ describe("Migrations", () => {
     try {
       await recordLivePoints(
         app,
-        (["alone", "withTimeline", "withPhoto"] as const).flatMap((name) => [
-          livePoint(northMeters[name], -300, minutes[name] - 1),
-          { ...livePoint(northMeters[name], 300, minutes[name] + 1), liveSession: OTHER_SESSION },
+        points.flatMap(({ northMeters, minutes }) => [
+          livePoint(northMeters, -300, minutes - 1),
+          { ...livePoint(northMeters, 300, minutes + 1), liveSession: OTHER_SESSION },
         ]),
       );
 
-      const between = async (name: keyof typeof minutes) => ({
-        sameSession: await zonesAt(app, ...metersAway(northMeters[name], -150)),
-        otherSession: await zonesAt(app, ...metersAway(northMeters[name], 150)),
-      });
-      expect(await between("alone")).toEqual({ sameSession: ["explored"], otherSession: ["inferred"] });
-      expect(await between("withTimeline")).toEqual({ sameSession: ["explored"], otherSession: ["explored"] });
-      expect(await between("withPhoto")).toEqual({ sameSession: ["explored"], otherSession: ["inferred"] });
+      const joined = [];
+      for (const { name, northMeters } of points) {
+        joined.push({
+          name,
+          sameSession: await zonesAt(app, ...metersAway(northMeters, -150)),
+          otherSession: await zonesAt(app, ...metersAway(northMeters, 150)),
+        });
+      }
+      expect(joined).toEqual([
+        { name: "alone", sameSession: ["explored"], otherSession: ["inferred"] },
+        { name: "withTimeline", sameSession: ["explored"], otherSession: ["explored"] },
+        { name: "withPhoto", sameSession: ["explored"], otherSession: ["inferred"] },
+      ]);
     } finally {
       await app.close();
     }
