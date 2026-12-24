@@ -4,7 +4,8 @@ import { parseArgs } from "node:util";
 import { buildApp, type App } from "../src/server/app.ts";
 import type { Rectangle } from "../src/server/fog-query.ts";
 import { DEFAULT_SETTINGS } from "../src/server/settings.ts";
-import { MAX_LATITUDE } from "../src/shared/web-mercator.ts";
+import { ANDROID_TIMELINE_SOURCE } from "../src/shared/android-timeline.ts";
+import { MAX_LATITUDE, worldSizePx } from "../src/shared/web-mercator.ts";
 import { POSTGIS_IMAGE } from "../test/postgis.global-setup.ts";
 import { syntheticTimeline } from "./synthetic-history.ts";
 
@@ -26,9 +27,9 @@ const start = new Date("2019-01-01T00:00:00Z");
 /** The screen the map is shown on, in pixels: a laptop's browser window. */
 const SCREEN = { width: 1440, height: 900 };
 
-/** Where a map centered on a place at a zoom level shows, as MapLibre lays it out (512 px wide world at zoom 0). */
+/** Where a map centered on a place at a zoom level shows, as MapLibre lays it out. */
 function view(center: { lat: number; lon: number }, zoom: number): Rectangle {
-  const worldSize = 512 * 2 ** zoom;
+  const worldSize = worldSizePx(zoom);
   const toY = (lat: number) => (1 - Math.log(Math.tan(Math.PI / 4 + (lat * Math.PI) / 360)) / Math.PI) / 2;
   const toLat = (y: number) => (Math.atan(Math.sinh(Math.PI * (1 - 2 * y))) * 180) / Math.PI;
   const y = toY(center.lat);
@@ -52,7 +53,7 @@ async function importHistory(app: App, historyDays: number) {
   return timed(async () => {
     const response = await app.inject({
       method: "POST",
-      url: "/api/imports?source=android-timeline",
+      url: `/api/imports?source=${ANDROID_TIMELINE_SOURCE}`,
       headers: { "content-type": "application/octet-stream" },
       payload: Readable.from(syntheticTimeline({ start, days: historyDays, seed })),
     });
@@ -103,7 +104,7 @@ async function benchmarkFogQuery(app: App): Promise<string[]> {
       for (const place of places) {
         // Panning: the view centered on the place, then half a screen in each direction.
         const panned = [0, 1, 2, 3, 4].map((step) => {
-          const shift = (step === 0 ? 0 : 0.5) * (SCREEN.width / (512 * 2 ** zoom)) * 360;
+          const shift = (step === 0 ? 0 : 0.5) * (SCREEN.width / worldSizePx(zoom)) * 360;
           return { lat: place.lat, lon: Math.max(-179, Math.min(179, place.lon + (step % 2 ? 1 : -1) * shift * step)) };
         });
         for (const center of panned) {

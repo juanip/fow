@@ -5,8 +5,6 @@ import { EARTH_RADIUS_METERS, MAX_LATITUDE, mercatorMetersPerPixel } from "../sh
 import type { ZoneKind } from "../shared/zone-kind.ts";
 import { FINEST_LEVEL, overviewError, refreshOutdatedZoneOverview } from "./zone-overview.ts";
 
-export type { ZoneKind };
-
 /** A map rectangle in WGS 84 degrees. */
 export interface Rectangle {
   west: number;

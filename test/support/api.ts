@@ -1,6 +1,7 @@
 import { expect } from "vitest";
 import type { App } from "../../src/server/app.ts";
-import type { FogQueryResult, Rectangle, ZoneKind } from "../../src/server/fog-query.ts";
+import type { FogQueryResult, Rectangle } from "../../src/server/fog-query.ts";
+import type { ZoneKind } from "../../src/shared/zone-kind.ts";
 import type { LatLon } from "../../src/server/history.ts";
 import type { Import } from "../../src/server/imports.ts";
 

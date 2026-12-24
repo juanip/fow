@@ -1,4 +1,5 @@
-import type { Rectangle, ZoneKind } from "../../src/server/fog-query.ts";
+import type { Rectangle } from "../../src/server/fog-query.ts";
+import type { ZoneKind } from "../../src/shared/zone-kind.ts";
 import { withClient } from "./database.ts";
 
 /**

@@ -6,7 +6,7 @@
 /** The level of the cells the zones are stored by (about 10 km). */
 export const CELL_LEVEL = 11;
 /** How many degrees a cell the zones are stored by spans each way. */
-export const CELL_DEGREES = 180 / 2 ** CELL_LEVEL;
+const CELL_DEGREES = 180 / 2 ** CELL_LEVEL;
 
 /** The cell of the grid that a longitude or a latitude (SQL expressions) lies in. */
 export const cellX = (lon: string) =>

@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
-import pg from "pg";
 import { inject } from "vitest";
+import { withClient } from "./database.ts";
 
 /**
  * Creates a database in the run's PostGIS with every migration applied and nothing else, and returns its URL, so each
@@ -19,13 +19,7 @@ export function emptyDatabase(): Promise<string> {
 async function createDatabase(options: string): Promise<string> {
   const url = new URL(inject("databaseUrl"));
   const name = `test_${randomUUID().replaceAll("-", "")}`;
-  const client = new pg.Client({ connectionString: url.href });
-  await client.connect();
-  try {
-    await client.query(`CREATE DATABASE ${name} ${options}`);
-  } finally {
-    await client.end();
-  }
+  await withClient(url.href, (client) => client.query(`CREATE DATABASE ${name} ${options}`));
   url.pathname = `/${name}`;
   return url.href;
 }
