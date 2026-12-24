@@ -55,6 +55,7 @@ import { setUpSettingSliders } from "./setting-sliders.ts";
 import { fetchSettings } from "./settings.ts";
 import { applyToInterface, DEFAULT_SKIN } from "./skins/index.ts";
 import { viewQuery, type View } from "./view.ts";
+import type { Visibility } from "./visibility.ts";
 
 const skin = DEFAULT_SKIN;
 applyToInterface(skin, document);
@@ -510,9 +511,9 @@ const gazetteerSection = setUpGazetteerSection(
 const inView = (): boolean => document.visibilityState === "visible";
 
 /** The app's visibility, as the recorder and the screen's keeper are given it. */
-const visibility = {
+const visibility: Visibility = {
   visible: inView,
-  onChange(listener: () => void) {
+  onChange(listener) {
     document.addEventListener("visibilitychange", listener);
   },
 };
@@ -575,10 +576,14 @@ document.addEventListener("visibilitychange", () => {
  */
 function setUpScreenSwitch(section: HTMLElement): void {
   const input = section.querySelector("input");
+  const hint = section.querySelector<HTMLElement>(".hint");
   const unavailable = section.querySelector<HTMLElement>(".unavailable");
-  if (!input || !unavailable) throw new Error("The screen's section is missing its switch or its explanation");
+  if (!input || !hint || !unavailable) throw new Error("The screen's section is missing its switch or what it says");
   if (!("wakeLock" in navigator)) {
+    // Why it can't be used takes the place of what it does, also for a screen reader.
+    hint.hidden = true;
     unavailable.hidden = false;
+    input.setAttribute("aria-describedby", unavailable.id);
     return;
   }
   const choice = screenChoiceIn(storage());

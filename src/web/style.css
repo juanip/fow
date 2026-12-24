@@ -829,10 +829,6 @@ ul.connector-list li.live small {
   font-size: 13px;
 }
 
-.screen small[hidden] {
-  display: none;
-}
-
 ul.connector-list input[role="switch"],
 .screen input[role="switch"] {
   width: var(--touch);

@@ -3,6 +3,8 @@
  * off nor lock by itself. Pure logic over a device that `main.ts` gives it: it knows nothing of the browser.
  */
 
+import type { Visibility } from "./visibility.ts";
+
 /** A lock that keeps the screen on, as the browser grants it (`WakeLockSentinel`): it may be taken back at any time. */
 export interface ScreenLock {
   /** Whether the screen is no longer kept on by it. */
@@ -15,12 +17,7 @@ export interface ScreenLock {
 export interface ScreenDevice {
   /** Asks for the screen to be kept on: rejects when the device refuses. */
   keepScreenOn(): Promise<ScreenLock>;
-  visibility: {
-    /** Whether the app is in view. */
-    visible(): boolean;
-    /** Calls `listener` each time the app goes out of view or comes back into it. */
-    onChange(listener: () => void): void;
-  };
+  visibility: Visibility;
   /** Calls `listener` each time the user touches the app. */
   onTouch(listener: () => void): void;
 }

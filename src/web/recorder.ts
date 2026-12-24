@@ -5,6 +5,7 @@
  */
 
 import type { Fix } from "./current-position.ts";
+import type { Visibility } from "./visibility.ts";
 
 /** How often the Current Position is recorded, in milliseconds: fixed, not a Setting. */
 export const RECORD_EVERY = 10_000;
@@ -39,12 +40,7 @@ export interface RecorderDevice {
   };
   /** Where the device says the user is now; null when it can't tell (no permission, no signal). */
   locate(): Promise<Fix | null>;
-  visibility: {
-    /** Whether the app is in view. */
-    visible(): boolean;
-    /** Calls `listener` each time the app goes out of view or comes back into it. */
-    onChange(listener: () => void): void;
-  };
+  visibility: Visibility;
   /** A new Live Session's identity, unique to it. */
   newSession(): string;
   /**

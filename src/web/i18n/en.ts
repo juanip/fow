@@ -104,7 +104,7 @@ export const en: Catalogue = {
       screenHeading: "Screen",
       keepScreenOn: "Keep the screen on",
       keepScreenOnHint: "While the app is in view, the phone doesn't lock by itself. Remembered on this device.",
-      keepScreenOnUnavailable: "This browser can't keep the screen on (it takes HTTPS).",
+      keepScreenOnUnavailable: "This browser can't keep the screen on: it takes HTTPS and a browser that supports it.",
 
       gazetteerHeading: "Gazetteer",
       gazetteerLoaded: (loadedAt, places, now) =>

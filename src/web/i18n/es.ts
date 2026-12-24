@@ -104,7 +104,7 @@ export const es: Catalogue = {
       screenHeading: "Pantalla",
       keepScreenOn: "Mantener la pantalla encendida",
       keepScreenOnHint: "Mientras la aplicación está a la vista, el teléfono no se bloquea solo. Se recuerda en este dispositivo.",
-      keepScreenOnUnavailable: "Este navegador no puede mantener la pantalla encendida (hace falta HTTPS).",
+      keepScreenOnUnavailable: "Este navegador no puede mantener la pantalla encendida: hace falta HTTPS y un navegador que lo permita.",
 
       gazetteerHeading: "Nomenclátor",
       gazetteerLoaded: (loadedAt, places, now) =>
