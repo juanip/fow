@@ -1,9 +1,8 @@
-import pg from "pg";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { buildApp, type App } from "../src/server/app.ts";
-import { readHistory } from "../src/server/history.ts";
 import { importTimeline, isExplored, listImports, zonesAt } from "./support/api.ts";
 import { freshDatabase } from "./support/fresh-database.ts";
+import { historyIn } from "./support/history.ts";
 import { metersAway } from "./support/spot.ts";
 import { positionSignal, timeline } from "./support/timeline-builder.ts";
 
@@ -60,15 +59,9 @@ describe("Imprecise Points", () => {
     const signal = position(0, 0, 0, 1500);
     await importPositions(signal);
 
-    const client = new pg.Client({ connectionString: databaseUrl });
-    await client.connect();
-    try {
-      expect(await readHistory(client)).toMatchObject([
-        { accuracyMeters: 1500, sources: [{ source: "android-timeline", metadata: { dataType: "position", signal } }] },
-      ]);
-    } finally {
-      await client.end();
-    }
+    expect(await historyIn(databaseUrl)).toMatchObject([
+      { accuracyMeters: 1500, sources: [{ source: "android-timeline", metadata: { dataType: "position", signal } }] },
+    ]);
   });
 
   it("are counted in the Import's summary, among the Points read", async () => {
@@ -87,13 +80,7 @@ describe("Imprecise Points", () => {
     await importPositions(position(0, 0, 0, 1500));
     await importPositions(position(0, 0, 0, 10));
 
-    const client = new pg.Client({ connectionString: databaseUrl });
-    await client.connect();
-    try {
-      expect(await readHistory(client)).toMatchObject([{ accuracyMeters: 1500 }]);
-    } finally {
-      await client.end();
-    }
+    expect(await historyIn(databaseUrl)).toMatchObject([{ accuracyMeters: 1500 }]);
   });
 
   it.each([

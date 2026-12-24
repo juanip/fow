@@ -1,9 +1,8 @@
-import pg from "pg";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { buildApp, type App } from "../src/server/app.ts";
-import { readHistory } from "../src/server/history.ts";
 import { importTimeline, isExplored } from "./support/api.ts";
 import { freshDatabase } from "./support/fresh-database.ts";
+import { historyIn } from "./support/history.ts";
 import { metersAway, spot } from "./support/spot.ts";
 import { positionSignal, timeline, timelineJson, visitSegment } from "./support/timeline-builder.ts";
 
@@ -97,30 +96,24 @@ describe("Import", () => {
   it("keeps each Point in the History with its Source and its original metadata", async () => {
     await importTimeline(app, timelineJson([spot]));
 
-    const client = new pg.Client({ connectionString: databaseUrl });
-    await client.connect();
-    try {
-      expect(await readHistory(client)).toEqual([
-        {
-          lat: spot.lat,
-          lon: spot.lon,
-          recordedAt: new Date("2024-05-01T13:05:00Z"),
-          accuracyMeters: null,
-          sources: [
-            {
-              source: "android-timeline",
-              metadata: {
-                dataType: "timelinePath",
-                segment: { startTime: spot.time, endTime: spot.time },
-                entry: { point: "-34.6037°, -58.3816°", time: spot.time },
-              },
+    expect(await historyIn(databaseUrl)).toEqual([
+      {
+        lat: spot.lat,
+        lon: spot.lon,
+        recordedAt: new Date("2024-05-01T13:05:00Z"),
+        accuracyMeters: null,
+        sources: [
+          {
+            source: "android-timeline",
+            metadata: {
+              dataType: "timelinePath",
+              segment: { startTime: spot.time, endTime: spot.time },
+              entry: { point: "-34.6037°, -58.3816°", time: spot.time },
             },
-          ],
-        },
-      ]);
-    } finally {
-      await client.end();
-    }
+          },
+        ],
+      },
+    ]);
   });
 
   it.each([
@@ -133,12 +126,6 @@ describe("Import", () => {
 
     expect(response.statusCode).toBe(400);
     expect(response.json<{ error: string }>().error).toMatch(/not a Timeline\.json/);
-    const client = new pg.Client({ connectionString: databaseUrl });
-    await client.connect();
-    try {
-      expect(await readHistory(client)).toEqual([]);
-    } finally {
-      await client.end();
-    }
+    expect(await historyIn(databaseUrl)).toEqual([]);
   });
 });

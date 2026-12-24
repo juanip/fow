@@ -1,99 +1,73 @@
-import pg from "pg";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { addToHistory, readHistory } from "../src/server/history.ts";
-import { migrate } from "../src/server/migrate.ts";
-import { DEFAULT_SETTINGS } from "../src/server/settings.ts";
-import { fileSourceId } from "../src/server/sources.ts";
-import type { SourcePoint } from "../src/server/sources/source-reader.ts";
-import { withinTransaction } from "../src/server/transaction.ts";
+import { buildApp, type App } from "../src/server/app.ts";
+import { importTimeline } from "./support/api.ts";
 import { freshDatabase } from "./support/fresh-database.ts";
-import { metersAway, spot } from "./support/spot.ts";
+import { historyIn } from "./support/history.ts";
+import { importAssetsThroughLink, photoAt } from "./support/immich.ts";
+import { livePoint, recordLivePoints, SESSION } from "./support/live-exploration.ts";
+import { spot } from "./support/spot.ts";
+import { timelineJson } from "./support/timeline-builder.ts";
 
-let pool: pg.Pool;
-let client: pg.PoolClient;
+let databaseUrl: string;
+let app: App;
 
 beforeEach(async () => {
-  pool = new pg.Pool({ connectionString: await freshDatabase() });
-  await migrate(pool);
-  client = await pool.connect();
+  databaseUrl = await freshDatabase();
+  app = await buildApp({ databaseUrl });
 });
 
 afterEach(async () => {
-  client.release();
-  await pool.end();
+  await app.close();
 });
 
-async function* pointsOf(...points: SourcePoint[]): AsyncIterable<SourcePoint> {
-  for (const point of points) yield await Promise.resolve(point);
-}
-
-const recordedAt = new Date("2024-05-01T13:05:00Z");
-
-/** Adds a Point to the History from a Source of the file Connector, known by name. */
-const add = (source: string, sourcePoint: SourcePoint) =>
-  withinTransaction(client, async () =>
-    addToHistory(client, DEFAULT_SETTINGS, await fileSourceId(client, source), pointsOf(sourcePoint)),
-  );
+/** How many minutes after 10:00 the spot's Point was recorded, as `livePoint` counts them. */
+const SPOT_MINUTES = 5;
 
 describe("History", () => {
   it("keeps a Duplicate Point once, remembering every Source with what each one said about it", async () => {
-    const fromTimeline: SourcePoint = {
-      lat: spot.lat,
-      lon: spot.lon,
-      recordedAt,
-      accuracyMeters: null,
-      metadata: { dataType: "timelinePath", entry: { from: "timeline" } },
-    };
-    const [lat, lon] = metersAway(8, 0);
-    const fromElsewhere: SourcePoint = {
-      lat,
-      lon,
-      recordedAt: new Date(recordedAt.getTime() + 500),
-      accuracyMeters: 12,
-      metadata: { dataType: "location", entry: { from: "elsewhere" } },
-    };
+    // 8 m from the Timeline's Point and half a second after it, with an accuracy the Timeline doesn't give.
+    const recordedLive = livePoint(8, 0, SPOT_MINUTES + 0.5 / 60, 12);
 
-    const first = await add("android-timeline", fromTimeline);
-    const second = await add("another-source", fromElsewhere);
+    const first = await importTimeline(app, timelineJson([spot]));
+    const second = await recordLivePoints(app, [recordedLive]);
     // The same Source again adds nothing to the Point.
-    await add("another-source", fromElsewhere);
+    await recordLivePoints(app, [recordedLive]);
 
-    expect(first).toEqual({ read: 1, new: 1, duplicates: 0, imprecise: 0, invalid: 0 });
-    expect(second).toEqual({ read: 1, new: 0, duplicates: 1, imprecise: 0, invalid: 0 });
-    expect(await readHistory(client)).toEqual([
+    expect(first.json()).toMatchObject({ read: 1, new: 1, duplicates: 0, imprecise: 0, invalid: 0 });
+    expect(second).toEqual({ read: 1, new: 0, duplicates: 1, imprecise: 0 });
+    expect(await historyIn(databaseUrl)).toEqual([
       {
         lat: spot.lat,
         lon: spot.lon,
-        recordedAt,
+        recordedAt: new Date(spot.time),
         accuracyMeters: null,
         sources: [
-          { source: "android-timeline", metadata: fromTimeline.metadata },
-          { source: "another-source", metadata: fromElsewhere.metadata },
+          {
+            source: "android-timeline",
+            metadata: {
+              dataType: "timelinePath",
+              segment: { startTime: spot.time, endTime: spot.time },
+              entry: { point: "-34.6037°, -58.3816°", time: spot.time },
+            },
+          },
+          { source: "live-exploration", metadata: { dataType: "currentPosition", liveSession: SESSION } },
         ],
       },
     ]);
   });
 
   it("keeps a Source on the Point it went to, even when a nearer Point is added later", async () => {
-    const point = (northMeters: number, offsetMs: number, from: string): SourcePoint => {
-      const [lat, lon] = metersAway(northMeters, 0);
-      return {
-        lat,
-        lon,
-        recordedAt: new Date(recordedAt.getTime() + offsetMs),
-        accuracyMeters: null,
-        metadata: { dataType: "test", entry: { from } },
-      };
-    };
+    // Every Point at the same moment, so that only the distance tells which one is nearer.
+    const recordedLive = livePoint(15, 0, SPOT_MINUTES);
 
-    await add("first-source", point(0, 0, "first"));
-    // 15 m from the first Point: a Duplicate Point of it.
-    await add("second-source", point(15, 0, "second"));
-    // 25 m from the first Point, so a Point of its own, but only 10 m from what the second Source said.
-    await add("third-source", point(25, 0, "third"));
-    await add("second-source", point(15, 0, "second"));
+    await importTimeline(app, timelineJson([spot]));
+    // 15 m from the Timeline's Point: a Duplicate Point of it.
+    await recordLivePoints(app, [recordedLive]);
+    // 25 m from the Timeline's Point, so a Point of its own, but only 10 m from what Live Exploration said.
+    const { link } = await importAssetsThroughLink(app, [photoAt(25, 0)]);
+    await recordLivePoints(app, [recordedLive]);
 
-    const sourcesOfEachPoint = (await readHistory(client)).map((stored) => stored.sources.map((s) => s.source));
-    expect(sourcesOfEachPoint).toEqual([["first-source", "second-source"], ["third-source"]]);
+    const sourcesOfEachPoint = (await historyIn(databaseUrl)).map((stored) => stored.sources.map((s) => s.source));
+    expect(sourcesOfEachPoint).toEqual([["android-timeline", "live-exploration"], [link.alias]]);
   });
 });

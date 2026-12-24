@@ -2,13 +2,13 @@ import { readdir, readFile } from "node:fs/promises";
 import pg from "pg";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { buildApp } from "../src/server/app.ts";
-import { readHistory } from "../src/server/history.ts";
 import { listImports } from "../src/server/imports.ts";
 import { migrate } from "../src/server/migrate.ts";
 import { DEFAULT_SETTINGS } from "../src/server/settings.ts";
 import { listSources } from "../src/server/sources.ts";
 import { isExplored, zonesAt } from "./support/api.ts";
 import { emptyDatabase } from "./support/fresh-database.ts";
+import { historyIn } from "./support/history.ts";
 import { livePoint, OTHER_SESSION, recordLivePoints } from "./support/live-exploration.ts";
 import { metersAway, spot } from "./support/spot.ts";
 
@@ -46,21 +46,16 @@ describe("Migrations", () => {
 
     await migrate(pool);
 
-    const client = await pool.connect();
-    try {
-      expect(await readHistory(client)).toEqual([
-        {
-          lat: spot.lat,
-          lon: spot.lon,
-          recordedAt: new Date(spot.time),
-          accuracyMeters: null,
-          sources: [{ source: "android-timeline", metadata }],
-        },
-      ]);
-      expect(await listImports(client)).toEqual([]);
-    } finally {
-      client.release();
-    }
+    expect(await historyIn(databaseUrl)).toEqual([
+      {
+        lat: spot.lat,
+        lon: spot.lon,
+        recordedAt: new Date(spot.time),
+        accuracyMeters: null,
+        sources: [{ source: "android-timeline", metadata }],
+      },
+    ]);
+    expect(await listImports(pool)).toEqual([]);
   });
 
   it("leave unknown how many Imprecise Points the Imports done before they were counted read", async () => {
@@ -167,24 +162,19 @@ describe("Migrations", () => {
     );
     await migrate(pool);
 
-    const client = await pool.connect();
-    try {
-      expect(await readHistory(client)).toEqual([
-        {
-          lat: spot.lat,
-          lon: spot.lon,
-          recordedAt: new Date(spot.time),
-          accuracyMeters: 12,
-          sources: [{ source: "android-timeline", metadata }],
-        },
-      ]);
-      expect(await listImports(client)).toMatchObject([
-        { source: "android-timeline", read: 1, new: 1, duplicates: 0, imprecise: 0, invalid: 0 },
-      ]);
-      expect(await listSources(client)).toEqual([{ name: "android-timeline", kind: "continuous" }]);
-    } finally {
-      client.release();
-    }
+    expect(await historyIn(databaseUrl)).toEqual([
+      {
+        lat: spot.lat,
+        lon: spot.lon,
+        recordedAt: new Date(spot.time),
+        accuracyMeters: 12,
+        sources: [{ source: "android-timeline", metadata }],
+      },
+    ]);
+    expect(await listImports(pool)).toMatchObject([
+      { source: "android-timeline", read: 1, new: 1, duplicates: 0, imprecise: 0, invalid: 0 },
+    ]);
+    expect(await listSources(pool)).toEqual([{ name: "android-timeline", kind: "continuous" }]);
   });
 
   it("keep the Live Session of the Points recorded by no Continuous Source but Live Exploration", async () => {
