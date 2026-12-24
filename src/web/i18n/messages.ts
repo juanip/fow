@@ -65,6 +65,14 @@ export interface Messages {
   importsEmpty: string;
   languageHeading: string;
 
+  screenHeading: string;
+  /** Beside the switch that keeps the screen on. */
+  keepScreenOn: string;
+  /** What the switch does, in a line under it. */
+  keepScreenOnHint: string;
+  /** Why the switch can't be used: the browser can't keep the screen on. */
+  keepScreenOnUnavailable: string;
+
   gazetteerHeading: string;
   /** How long ago the Gazetteer was loaded, as of `now`, and how many places it holds. */
   gazetteerLoaded: (loadedAt: Date, places: number, now: Date) => string;

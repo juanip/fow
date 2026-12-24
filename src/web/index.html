@@ -111,6 +111,16 @@
           <select aria-labelledby="language-heading"></select>
         </section>
 
+        <section class="screen" aria-labelledby="screen-heading">
+          <h3 id="screen-heading" data-text="screenHeading"></h3>
+          <label>
+            <span data-text="keepScreenOn"></span>
+            <input type="checkbox" role="switch" name="keep-screen-on" aria-describedby="keep-screen-on-hint" disabled />
+          </label>
+          <small id="keep-screen-on-hint" data-text="keepScreenOnHint"></small>
+          <small class="unavailable" data-text="keepScreenOnUnavailable" hidden></small>
+        </section>
+
         <section class="gazetteer" aria-labelledby="gazetteer-heading">
           <h3 id="gazetteer-heading" data-text="gazetteerHeading"></h3>
           <output class="status" aria-live="polite"></output>

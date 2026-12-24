@@ -22,6 +22,8 @@ On Linux this needs `sudo`, unless `sudo tailscale set --operator=$USER` has let
 
 Open that address on the phone, and choose *Install app* (Chrome on Android) or *Add to Home Screen* (Safari on iOS). The app keeps only its own page and files on the phone; the map, its tiles and the History always come from the server, so it needs a connection to it.
 
+While the app is in view, the screen stays on and the phone doesn't lock by itself (the power button still locks it); out of view, the phone's own timeout applies again. This takes HTTPS (or localhost) and a browser with the Screen Wake Lock API, and can be turned off on each device in the Settings panel.
+
 ## Develop
 
 Requires Node 22.18+ (the server runs its TypeScript sources directly) and Docker (the tests start an ephemeral PostGIS).

@@ -101,6 +101,11 @@ export const en: Catalogue = {
       importsEmpty: "Nothing has been imported yet.",
       languageHeading: "Language",
 
+      screenHeading: "Screen",
+      keepScreenOn: "Keep the screen on",
+      keepScreenOnHint: "While the app is in view, the phone doesn't lock by itself. Remembered on this device.",
+      keepScreenOnUnavailable: "This browser can't keep the screen on (it takes HTTPS).",
+
       gazetteerHeading: "Gazetteer",
       gazetteerLoaded: (loadedAt, places, now) =>
         `Loaded ${ago(locale, loadedAt, now)}, with ${count(places, "place", "places")}.`,

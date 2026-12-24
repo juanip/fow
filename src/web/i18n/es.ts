@@ -101,6 +101,11 @@ export const es: Catalogue = {
       importsEmpty: "Todavía no se importó nada.",
       languageHeading: "Idioma",
 
+      screenHeading: "Pantalla",
+      keepScreenOn: "Mantener la pantalla encendida",
+      keepScreenOnHint: "Mientras la aplicación está a la vista, el teléfono no se bloquea solo. Se recuerda en este dispositivo.",
+      keepScreenOnUnavailable: "Este navegador no puede mantener la pantalla encendida (hace falta HTTPS).",
+
       gazetteerHeading: "Nomenclátor",
       gazetteerLoaded: (loadedAt, places, now) =>
         `Cargado ${ago(locale, loadedAt, now)}, con ${count(places, "lugar", "lugares")}.`,

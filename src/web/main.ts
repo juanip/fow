@@ -50,6 +50,7 @@ import {
 import { showTexts } from "./page-texts.ts";
 import { setUpPanels } from "./panels.ts";
 import { RECORD_EVERY, startRecorder } from "./recorder.ts";
+import { screenChoiceIn, startScreenKeeper } from "./screen-keeper.ts";
 import { setUpSettingSliders } from "./setting-sliders.ts";
 import { fetchSettings } from "./settings.ts";
 import { applyToInterface, DEFAULT_SKIN } from "./skins/index.ts";
@@ -508,6 +509,14 @@ const gazetteerSection = setUpGazetteerSection(
 /** Whether the app is in view. */
 const inView = (): boolean => document.visibilityState === "visible";
 
+/** The app's visibility, as the recorder and the screen's keeper are given it. */
+const visibility = {
+  visible: inView,
+  onChange(listener: () => void) {
+    document.addEventListener("visibilitychange", listener);
+  },
+};
+
 // Live Exploration, where the browser gives this device's position: while the app is in view and Live Exploration is
 // on, the Current Position is recorded every 10 seconds, in Live Sessions, and the Fog and the Known Places are redrawn
 // after each batch the server accepts, so the explorer watches the map clear as they go. The Journal follows when it
@@ -526,12 +535,7 @@ const recorder = positionAvailable()
       },
       // A fix measured within half the interval, so that no two Points recorded share one.
       locate: () => locateCurrentPosition(RECORD_EVERY / 2),
-      visibility: {
-        visible: inView,
-        onChange(listener) {
-          document.addEventListener("visibilitychange", listener);
-        },
-      },
+      visibility,
       newSession: () => crypto.randomUUID(),
       send: sendLivePoints,
       accepted: refreshMap,
@@ -564,6 +568,40 @@ const connectorsSection = setUpConnectorsSection(
 document.addEventListener("visibilitychange", () => {
   if (inView()) connectorsSection.relist();
 });
+
+/**
+ * Keeps the screen on while the app is in view, where the browser can (only in a secure context: HTTPS, or localhost),
+ * unless the switch is off on this device. Elsewhere the switch stays disabled, and says why.
+ */
+function setUpScreenSwitch(section: HTMLElement): void {
+  const input = section.querySelector("input");
+  const unavailable = section.querySelector<HTMLElement>(".unavailable");
+  if (!input || !unavailable) throw new Error("The screen's section is missing its switch or its explanation");
+  if (!("wakeLock" in navigator)) {
+    unavailable.hidden = false;
+    return;
+  }
+  const choice = screenChoiceIn(storage());
+  const keeper = startScreenKeeper(
+    {
+      keepScreenOn: () => navigator.wakeLock.request("screen"),
+      visibility,
+      onTouch(listener) {
+        // Captured, so that whatever handles the touch can't keep it from being heard.
+        document.addEventListener("pointerdown", listener, { capture: true });
+      },
+    },
+    choice.read(),
+  );
+  input.checked = choice.read();
+  input.disabled = false;
+  input.addEventListener("change", () => {
+    choice.keep(input.checked);
+    keeper.turn(input.checked);
+  });
+}
+
+setUpScreenSwitch(required("#settings .screen"));
 
 /** Switches the whole interface, and the map's names, to `chosen`, and keeps the choice on this device. */
 function switchLanguage(chosen: Language): void {

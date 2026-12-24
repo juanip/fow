@@ -815,10 +815,34 @@ ul.connector-list li.live small {
   flex-basis: 100%;
 }
 
-ul.connector-list input[role="switch"] {
+.screen label {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: var(--touch);
+}
+
+.screen small {
+  display: block;
+  color: var(--panel-muted);
+  font-size: 13px;
+}
+
+.screen small[hidden] {
+  display: none;
+}
+
+ul.connector-list input[role="switch"],
+.screen input[role="switch"] {
   width: var(--touch);
   height: 24px;
   margin: 0;
   accent-color: var(--accent);
   cursor: pointer;
+}
+
+.screen input:disabled {
+  opacity: 0.55;
+  cursor: default;
 }
