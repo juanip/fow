@@ -1,17 +1,23 @@
 import { readdir, readFile } from "node:fs/promises";
 import pg from "pg";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { buildApp } from "../src/server/app.ts";
 import { readHistory } from "../src/server/history.ts";
 import { listImports } from "../src/server/imports.ts";
 import { migrate } from "../src/server/migrate.ts";
+import { DEFAULT_SETTINGS } from "../src/server/settings.ts";
 import { listSources } from "../src/server/sources.ts";
+import { isExplored, zonesAt } from "./support/api.ts";
 import { emptyDatabase } from "./support/fresh-database.ts";
-import { spot } from "./support/spot.ts";
+import { livePoint, OTHER_SESSION, recordLivePoints } from "./support/live-exploration.ts";
+import { metersAway, spot } from "./support/spot.ts";
 
+let databaseUrl: string;
 let pool: pg.Pool;
 
 beforeEach(async () => {
-  pool = new pg.Pool({ connectionString: await emptyDatabase() });
+  databaseUrl = await emptyDatabase();
+  pool = new pg.Pool({ connectionString: databaseUrl });
 });
 
 afterEach(async () => {
@@ -77,17 +83,43 @@ describe("Migrations", () => {
 
   it("keep which of the Points imported before Imprecise Points existed are imprecise", async () => {
     await applyOnly("0001_zones.sql", "0002_points.sql");
-    await pool.query(
-      `INSERT INTO point (geom, recorded_at, accuracy_m, source, metadata)
-       SELECT ST_SetSRID(ST_MakePoint($1, $2), 4326), $3, accuracy, 'android-timeline', '{}'
-         FROM unnest(ARRAY[NULL, 12, 1500]::float8[]) AS accuracy`,
-      [spot.lon, spot.lat, spot.time],
-    );
+    // Apart enough that each one's Sight Radius, and the Leg between two of them, stays clear of the third.
+    const withoutAccuracy = metersAway(0, 0);
+    const accurateTo12m = metersAway(0, 2_000);
+    const accurateTo1500m = metersAway(2_000, 0);
+    for (const [[lat, lon], accuracyMeters] of [
+      [withoutAccuracy, null],
+      [accurateTo12m, 12],
+      [accurateTo1500m, 1500],
+    ] as const) {
+      await pool.query(
+        `INSERT INTO point (geom, recorded_at, accuracy_m, source, metadata)
+         VALUES (ST_SetSRID(ST_MakePoint($1, $2), 4326), $3, $4, 'android-timeline', '{}')`,
+        [lon, lat, spot.time, accuracyMeters],
+      );
+    }
 
     await migrate(pool);
 
-    const { rows } = await pool.query<{ best: number }>("SELECT best_accuracy_m AS best FROM point ORDER BY id");
-    expect(rows.map((row) => row.best).sort((a, b) => a - b)).toEqual([0, 12, 1500]);
+    // Which of them clear Fog, with the initial accuracy threshold and with one stricter than any of their accuracies.
+    const clearedAt = async (accuracyThresholdMeters: number) => {
+      const app = await buildApp({ databaseUrl, settings: { ...DEFAULT_SETTINGS, accuracyThresholdMeters } });
+      try {
+        return {
+          withoutAccuracy: await isExplored(app, ...withoutAccuracy),
+          accurateTo12m: await isExplored(app, ...accurateTo12m),
+          accurateTo1500m: await isExplored(app, ...accurateTo1500m),
+        };
+      } finally {
+        await app.close();
+      }
+    };
+    expect(await clearedAt(DEFAULT_SETTINGS.accuracyThresholdMeters)).toEqual({
+      withoutAccuracy: true,
+      accurateTo12m: true,
+      accurateTo1500m: false,
+    });
+    expect(await clearedAt(10)).toEqual({ withoutAccuracy: true, accurateTo12m: false, accurateTo1500m: false });
   });
 
   it("leave unknown how many Invalid Entries the Imports done before they were counted skipped", async () => {
@@ -162,30 +194,52 @@ describe("Migrations", () => {
       `INSERT INTO source (connector, alias, address, api_key, kind)
        VALUES ('immich', 'Photos', 'http://photos.test', 'synthetic-key', 'sporadic')`,
     );
-    const session = "6a1f6c1e-2f43-4d36-9a57-1d2c3b4a5e6f";
-    // Points Live Exploration recorded, a minute apart: alone, with the phone Timeline, and with a photo.
-    await pool.query(
-      `WITH new_point AS (
-         INSERT INTO point (geom, recorded_at, accuracy_m, best_accuracy_m, continuous)
-         SELECT ST_SetSRID(ST_MakePoint($1, $2), 4326), $3::timestamptz + minutes * interval '1 minute', 10, 10, true
-           FROM generate_series(0, 2) AS minutes
-         RETURNING id, extract(epoch FROM recorded_at - $3::timestamptz)::int / 60 AS minute
-       )
-       INSERT INTO point_source (point_id, source_id, metadata)
-       SELECT new_point.id, source.id, CASE WHEN source.connector = 'live' THEN $4::json ELSE '{}' END
-         FROM new_point, source
-        WHERE source.connector = 'live'
-           OR (minute = 1 AND source.name = 'android-timeline')
-           OR (minute = 2 AND source.alias = 'Photos')`,
-      [spot.lon, spot.lat, spot.time, JSON.stringify({ dataType: "currentPosition", liveSession: session })],
-    );
+    // Points Live Exploration recorded, an hour and 2 km apart: alone, with the phone Timeline, and with a photo.
+    const minutes = { alone: 0, withTimeline: 60, withPhoto: 120 };
+    const northMeters = { alone: 0, withTimeline: 2_000, withPhoto: 4_000 };
+    for (const name of ["alone", "withTimeline", "withPhoto"] as const) {
+      const { lat, lon, recordedAt, liveSession } = livePoint(northMeters[name], 0, minutes[name]);
+      await pool.query(
+        `WITH new_point AS (
+           INSERT INTO point (geom, recorded_at, accuracy_m, best_accuracy_m, continuous)
+           VALUES (ST_SetSRID(ST_MakePoint($1, $2), 4326), $3, 10, 10, true)
+           RETURNING id
+         )
+         INSERT INTO point_source (point_id, source_id, metadata)
+         SELECT new_point.id, source.id, CASE WHEN source.connector = 'live' THEN $4::json ELSE '{}' END
+           FROM new_point, source
+          WHERE source.connector = 'live'
+             OR ($5 = 'withTimeline' AND source.name = 'android-timeline')
+             OR ($5 = 'withPhoto' AND source.alias = 'Photos')`,
+        [lon, lat, recordedAt, JSON.stringify({ dataType: "currentPosition", liveSession }), name],
+      );
+    }
 
     await migrate(pool);
 
-    const { rows } = await pool.query<{ liveSession: string | null }>(
-      'SELECT live_session AS "liveSession" FROM point ORDER BY recorded_at',
-    );
-    expect(rows).toEqual([{ liveSession: session }, { liveSession: null }, { liveSession: session }]);
+    // The app then records, 300 m west of each a minute before it in the same Live Session, and 300 m east of it a
+    // minute after in another one. Between Points recorded by the app alone, a Leg joins those of one Live Session,
+    // and only an Inferred Leg those of different ones; a Point of the phone Timeline forms Legs with both.
+    const app = await buildApp({ databaseUrl });
+    try {
+      await recordLivePoints(
+        app,
+        (["alone", "withTimeline", "withPhoto"] as const).flatMap((name) => [
+          livePoint(northMeters[name], -300, minutes[name] - 1),
+          { ...livePoint(northMeters[name], 300, minutes[name] + 1), liveSession: OTHER_SESSION },
+        ]),
+      );
+
+      const between = async (name: keyof typeof minutes) => ({
+        sameSession: await zonesAt(app, ...metersAway(northMeters[name], -150)),
+        otherSession: await zonesAt(app, ...metersAway(northMeters[name], 150)),
+      });
+      expect(await between("alone")).toEqual({ sameSession: ["explored"], otherSession: ["inferred"] });
+      expect(await between("withTimeline")).toEqual({ sameSession: ["explored"], otherSession: ["explored"] });
+      expect(await between("withPhoto")).toEqual({ sameSession: ["explored"], otherSession: ["inferred"] });
+    } finally {
+      await app.close();
+    }
   });
 
   it("start with the phone Timeline as the only Source, a Continuous Source", async () => {

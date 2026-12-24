@@ -1,12 +1,11 @@
 import type { Position } from "geojson";
-import pg from "pg";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { buildApp, type App } from "../src/server/app.ts";
 import type { FogQueryResult } from "../src/server/fog-query.ts";
 import { importTimeline, isExplored, queryFog, zonesAt } from "./support/api.ts";
 import { freshDatabase } from "./support/fresh-database.ts";
 import { metersAway, metersFromSpot, spot } from "./support/spot.ts";
-import { storeCircles } from "./support/zones.ts";
+import { storeCircles, storeRectangle } from "./support/zones.ts";
 import { timelineJson } from "./support/timeline-builder.ts";
 
 let databaseUrl: string;
@@ -45,14 +44,7 @@ describe("Fog Query", () => {
     ["along an edge", "west=11&south=10&east=12&north=11"],
     ["at a corner", "west=11&south=11&east=12&north=12"],
   ])("returns nothing for a rectangle that touches a zone only %s", async (_case, rectangle) => {
-    // Stored directly: no Import produces a zone with edges at exactly known coordinates.
-    const client = new pg.Client({ connectionString: databaseUrl });
-    await client.connect();
-    try {
-      await client.query("INSERT INTO zone VALUES ('explored', ST_Multi(ST_MakeEnvelope(10, 10, 11, 11, 4326)))");
-    } finally {
-      await client.end();
-    }
+    await storeRectangle(databaseUrl, "explored", { west: 10, south: 10, east: 11, north: 11 });
 
     // At street level, so that the Minimum Visible Size doesn't grow the zone into the rectangle.
     expect((await fogQuery(`${rectangle}&zoom=18`)).json()).toEqual({ type: "FeatureCollection", features: [] });
@@ -126,15 +118,8 @@ describe("Minimum Visible Size", () => {
   });
 
   it("grows a zone spanning many latitudes to at least 12 px also where it lies nearest the equator", async () => {
-    // Stored directly: a 200 m wide strip along a meridian, from near the equator to Scandinavian latitudes.
-    // On the map, the Sight Radius looks smallest where it is nearest the equator, so that is where it grows most.
-    const client = new pg.Client({ connectionString: databaseUrl });
-    await client.connect();
-    try {
-      await client.query("INSERT INTO zone VALUES ('explored', ST_Multi(ST_MakeEnvelope(9.9991, 0.5, 10.0009, 60, 4326)))");
-    } finally {
-      await client.end();
-    }
+    // A 200 m wide strip along a meridian, from near the equator to Scandinavian latitudes. On the map, the Sight Radius looks smallest where it is nearest the equator, so that is where it grows most.
+    await storeRectangle(databaseUrl, "explored", { west: 9.9991, south: 0.5, east: 10.0009, north: 60 });
     const zoom = 11;
 
     const fog = await queryFog(app, { west: 9.9, south: 0.9, east: 10.1, north: 1.1 }, zoom);

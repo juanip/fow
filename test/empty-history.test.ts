@@ -1,8 +1,8 @@
-import pg from "pg";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { buildApp, type App } from "../src/server/app.ts";
 import { historyIsEmpty, importTimeline, listImports } from "./support/api.ts";
 import { freshDatabase } from "./support/fresh-database.ts";
+import { forgetImports } from "./support/imports.ts";
 import { spot } from "./support/spot.ts";
 import { positionSignal, timeline, timelineJson } from "./support/timeline-builder.ts";
 
@@ -22,17 +22,6 @@ afterEach(async () => {
 async function imported(contents: string): Promise<void> {
   const response = await importTimeline(app, contents);
   expect(response.statusCode).toBe(201);
-}
-
-/** Forgets every Import recorded, as for Points imported before Imports were recorded: the Points stay. */
-async function forgetImports(): Promise<void> {
-  const client = new pg.Client({ connectionString: databaseUrl });
-  await client.connect();
-  try {
-    await client.query("DELETE FROM import");
-  } finally {
-    await client.end();
-  }
 }
 
 describe("an empty History", () => {
@@ -55,7 +44,7 @@ describe("an empty History", () => {
 
   it("is not one with Points that no recorded Import brought", async () => {
     await imported(timelineJson([spot]));
-    await forgetImports();
+    await forgetImports(databaseUrl);
 
     expect(await listImports(app)).toEqual([]);
     expect(await historyIsEmpty(app)).toBe(false);
@@ -64,7 +53,7 @@ describe("an empty History", () => {
   it("is not one with Points that no recorded Import brought, though the same file is imported again", async () => {
     const file = timelineJson([spot]);
     await imported(file);
-    await forgetImports();
+    await forgetImports(databaseUrl);
 
     await imported(file);
 

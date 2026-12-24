@@ -1,17 +1,18 @@
 import { buffer } from "node:stream/consumers";
 import { Readable } from "node:stream";
-import pg from "pg";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { syntheticTimeline } from "../bench/synthetic-history.ts";
 import { buildApp, type App } from "../src/server/app.ts";
 import type { FogQueryResult, ZoneKind } from "../src/server/fog-query.ts";
 import { MAX_LIVE_POINTS_IN_A_BATCH, type LivePoint } from "../src/server/live-exploration.ts";
 import { importTimeline, queryFog } from "./support/api.ts";
+import { withClient } from "./support/database.ts";
 import { syntheticAsset, type FakeAsset } from "./support/fake-immich.ts";
 import { freshDatabase } from "./support/fresh-database.ts";
 import { changeKind, importAssets, importAssetsThroughLink } from "./support/immich.ts";
 import { recordLivePoints } from "./support/live-exploration.ts";
 import { timeline } from "./support/timeline-builder.ts";
+import { markZonesOutdated } from "./support/zones.ts";
 
 let databaseUrl: string;
 let app: App;
@@ -25,17 +26,6 @@ afterEach(async () => {
   await app.close();
 });
 
-/** Runs SQL against the app's database. */
-async function inDatabase<T extends pg.QueryResultRow>(sql: string, values: unknown[] = []): Promise<T[]> {
-  const client = new pg.Client({ connectionString: databaseUrl });
-  await client.connect();
-  try {
-    return (await client.query<T>(sql, values)).rows;
-  } finally {
-    await client.end();
-  }
-}
-
 /** The position signals of a week of synthetic History, each as JSON. */
 async function aWeekOfSignals(): Promise<unknown[]> {
   const contents = await buffer(Readable.from(syntheticTimeline({ start: new Date("2021-03-01"), days: 7, seed: 3 })));
@@ -48,7 +38,8 @@ const neighbourhood = { west: -58.6, south: -34.8, east: -58.2, north: -34.4 };
 
 /**
  * How far, in Web Mercator meters, the furthest part of the zones of a kind in one answer lies from those in the other
- * (none if neither has any, endless if only one has), and how many square meters they cover in the first.
+ * (none if neither has any, endless if only one has), and how many square meters they cover in the first. PostGIS only
+ * does the geometry here: nothing is read from the database.
  */
 async function compare(kind: ZoneKind, one: FogQueryResult, other: FogQueryResult) {
   const geometryOf = (fog: FogQueryResult) =>
@@ -56,14 +47,18 @@ async function compare(kind: ZoneKind, one: FogQueryResult, other: FogQueryResul
       type: "GeometryCollection",
       geometries: fog.features.filter((feature) => feature.properties.zone === kind).map((feature) => feature.geometry),
     });
-  const [measured] = await inDatabase<{ apart: number; area: number }>(
-    `SELECT CASE WHEN ST_IsEmpty(one) AND ST_IsEmpty(other) THEN 0
-                 WHEN ST_IsEmpty(one) OR ST_IsEmpty(other) THEN 'Infinity'
-                 ELSE ST_HausdorffDistance(ST_Transform(one, 3857), ST_Transform(other, 3857))
-            END AS apart,
-            ST_Area(one::geography) AS area
-       FROM ST_UnaryUnion(ST_GeomFromGeoJSON($1)) AS one, ST_UnaryUnion(ST_GeomFromGeoJSON($2)) AS other`,
-    [geometryOf(one), geometryOf(other)],
+  const {
+    rows: [measured],
+  } = await withClient(databaseUrl, (client) =>
+    client.query<{ apart: number; area: number }>(
+      `SELECT CASE WHEN ST_IsEmpty(one) AND ST_IsEmpty(other) THEN 0
+                   WHEN ST_IsEmpty(one) OR ST_IsEmpty(other) THEN 'Infinity'
+                   ELSE ST_HausdorffDistance(ST_Transform(one, 3857), ST_Transform(other, 3857))
+              END AS apart,
+              ST_Area(one::geography) AS area
+         FROM ST_UnaryUnion(ST_GeomFromGeoJSON($1)) AS one, ST_UnaryUnion(ST_GeomFromGeoJSON($2)) AS other`,
+      [geometryOf(one), geometryOf(other)],
+    ),
   );
   if (!measured) throw new Error("Nothing measured");
   return measured;
@@ -117,9 +112,8 @@ async function expectSameAsComputedAgain(
   afterImports: FogQueryResult,
   expectedArea: Partial<Record<ZoneKind, number>>,
 ): Promise<void> {
-  // As an older version would leave the database: the app computes everything again when it starts.
   await app.close();
-  await inDatabase("DELETE FROM exploration");
+  await markZonesOutdated(databaseUrl);
   app = await buildApp({ databaseUrl });
   const computedAgain = await queryFog(app, neighbourhood, 22);
 

@@ -1,4 +1,3 @@
-import pg from "pg";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { buildApp, type App } from "../src/server/app.ts";
 import { DEFAULT_SETTINGS, type Settings } from "../src/server/settings.ts";
@@ -7,6 +6,7 @@ import { freshDatabase } from "./support/fresh-database.ts";
 import { importAssets, photoAt } from "./support/immich.ts";
 import { metersAway, spot } from "./support/spot.ts";
 import { positionSignal, timeline, timelineJson } from "./support/timeline-builder.ts";
+import { loseStoredZones } from "./support/zones.ts";
 
 let databaseUrl: string;
 let app: App;
@@ -28,17 +28,6 @@ async function restartWith(settings: Partial<Settings>): Promise<void> {
 
 /** The time this many minutes after 10:00 on the day of the tests. */
 const minutes = (after: number) => new Date(Date.parse("2024-05-01T10:00:00.000-03:00") + after * 60_000).toISOString();
-
-/** Empties the stored zones behind the app's back: only a recomputation brings them back. */
-async function emptyZones(): Promise<void> {
-  const client = new pg.Client({ connectionString: databaseUrl });
-  await client.connect();
-  try {
-    await client.query("DELETE FROM zone");
-  } finally {
-    await client.end();
-  }
-}
 
 const positionWithAccuracy = (accuracyMeters: number) =>
   timeline({ rawSignals: [positionSignal({ ...spot, accuracyMeters })] });
@@ -135,7 +124,7 @@ describe("Settings", () => {
   it("starting again with the same Inference Window and Speed as the last start recomputes nothing", async () => {
     await importAssets(app, [photoAt(0, 0, minutes(0)), photoAt(0, 600, minutes(10))]);
     await restartWith({ inferenceWindowMinutes: 45, inferenceSpeedKmh: 20 });
-    await emptyZones();
+    await loseStoredZones(databaseUrl);
 
     await restartWith({ inferenceWindowMinutes: 45, inferenceSpeedKmh: 20 });
 
@@ -148,7 +137,7 @@ describe("Settings", () => {
     ["another Merge Distance, which only the Fog Query uses", { mergeDistancePx: 24 }],
   ])("starting again with %s recomputes nothing", async (_case, settings) => {
     await importTimeline(app, timelineJson([spot]));
-    await emptyZones();
+    await loseStoredZones(databaseUrl);
 
     await restartWith(settings);
 

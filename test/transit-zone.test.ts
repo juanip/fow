@@ -1,10 +1,10 @@
-import pg from "pg";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { buildApp, type App } from "../src/server/app.ts";
 import { importTimeline, queryFog, zonesAt } from "./support/api.ts";
 import { freshDatabase } from "./support/fresh-database.ts";
 import { metersAway, spot } from "./support/spot.ts";
 import { timelineJson, type PathStep } from "./support/timeline-builder.ts";
+import { leaveZonesFromBeforeTransitZones } from "./support/zones.ts";
 
 let databaseUrl: string;
 let app: App;
@@ -107,15 +107,7 @@ describe("Transit Zone", () => {
   it("appears when the app starts over zones computed before there was any, without importing again", async () => {
     await importTimeline(app, timelineJson(northward(300)));
     await app.close();
-    // As an older version left the database: the whole Leg explored, and no record of how the zones were computed.
-    const client = new pg.Client({ connectionString: databaseUrl });
-    await client.connect();
-    try {
-      await client.query("UPDATE zone SET kind = 'explored'");
-      await client.query("DELETE FROM exploration");
-    } finally {
-      await client.end();
-    }
+    await leaveZonesFromBeforeTransitZones(databaseUrl);
 
     app = await buildApp({ databaseUrl });
 
