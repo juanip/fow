@@ -2,7 +2,7 @@ import type { ConnectionOutcome, Link, LinkFailure, LiveExploration, SourceKind 
 import type { GazetteerFailure } from "../gazetteer.ts";
 import type { Import, ImportFailure } from "../imports.ts";
 import type { SettingName } from "../settings.ts";
-import type { Locale } from "./locale.ts";
+import type { Language, Locale } from "./locale.ts";
 import type { ConceptNames } from "./thematic-names.ts";
 
 /**
@@ -64,6 +64,8 @@ export interface Messages {
   importsHeading: string;
   importsEmpty: string;
   languageHeading: string;
+  /** Each language the interface speaks, by its name in this language, as a Pending Change's mark tells it. */
+  languageNames: Record<Language, string>;
 
   screenHeading: string;
   /** Beside the switch that keeps the screen on. */
@@ -94,8 +96,8 @@ export interface Messages {
   liveExplorationHint: string;
   /** How many Points Live Exploration recorded, and how long before `now` the last of them was. */
   liveExplorationRecorded: (recorded: Pick<LiveExploration, "points" | "lastPointAt">, now: Date) => string;
-  /** Live Exploration was turned on or off, for every device. */
-  liveExplorationTurned: (on: boolean) => string;
+  /** Turning Live Exploration failed: the server failed with an HTTP status, or couldn't be reached (null). */
+  liveExplorationFailure: (status: number | null) => string;
   /** Why this device can't record: the browser gives it no position. */
   liveExplorationUnavailable: string;
   /** How the list of Connectors describes a link, under its alias: its service and kind. */
@@ -132,9 +134,9 @@ export interface Messages {
   explorerName: string;
   /** What the Explorer's Name does, in a line under its field. */
   explorerNameHint: string;
-  /** The Explorer's Name was saved: `name` as kept, maybe empty. */
-  explorerNameSaved: (name: string) => string;
-  /** The server failed with an HTTP status, or couldn't be reached (null): the name stays as it was. */
+  /** An Explorer's Name as a Pending Change's mark tells it, maybe none. */
+  explorerNameValue: (name: string) => string;
+  /** Storing the name failed: the server failed with an HTTP status, or couldn't be reached (null). */
   explorerNameFailure: (status: number | null) => string;
 
   /** The heading of the Settings that shape the map. */
@@ -157,6 +159,10 @@ export interface Messages {
   discardChanges: string;
   /** A Pending Change's mark: the value in force and the value changed to, each told as the value's kind tells it. */
   pendingChange: (from: string, to: string) => string;
+  /** A switch's value, off or on, as a Pending Change's mark tells it. */
+  switchValue: (on: boolean) => string;
+  /** While Pending Changes are applied, when none of them redraws the map. */
+  applyingChanges: string;
   /** The button that undoes a Pending Change. */
   undoChange: string;
   /** Its accessible name: the value it undoes, by its name, and the value it puts back, told as its kind tells it. */

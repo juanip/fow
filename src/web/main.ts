@@ -18,9 +18,9 @@ import {
   type OpeningEvent,
 } from "./camera.ts";
 import { watchCompass } from "./compass.ts";
-import { sendLivePoints, setUpConnectorsSection } from "./connectors.ts";
+import { ConnectorRequestFailed, sendLivePoints, setUpConnectorsSection, type LiveValues } from "./connectors.ts";
 import { locateCurrentPosition, positionAvailable, watchCurrentPosition } from "./current-position.ts";
-import { setUpExplorerSection } from "./explorer.ts";
+import { ExplorerRequestFailed, fetchExplorer, saveExplorer, sameExplorerName, setUpExplorerSection, type ExplorerValues } from "./explorer.ts";
 import { emptyTrail, heard, nextTrail, settled, stanceOf, type Stance } from "./footprints.ts";
 import type { FogQueryResult } from "./fog.ts";
 import { setUpGazetteerSection } from "./gazetteer.ts";
@@ -34,7 +34,7 @@ import type { LatLon } from "./lat-lon.ts";
 import type { Import } from "./imports.ts";
 import { fetchImports, showImports } from "./imports-list.ts";
 import { fetchJournal, setUpJournalList } from "./journal.ts";
-import { setUpLanguageSelector } from "./language-selector.ts";
+import { setUpLanguageSelector, type LanguageValues } from "./language-selector.ts";
 import { setUpMapControls } from "./map-controls.ts";
 import {
   ageFootprints,
@@ -50,11 +50,12 @@ import {
 import { showTexts } from "./page-texts.ts";
 import { setUpPanels } from "./panels.ts";
 import { setUpPendingBar } from "./pending-bar.ts";
-import { startPendingChanges } from "./pending-changes.ts";
+import { startPendingChanges, type ValueStore } from "./pending-changes.ts";
 import { RECORD_EVERY, startRecorder } from "./recorder.ts";
 import { screenChoiceIn, startScreenKeeper } from "./screen-keeper.ts";
+import { setUpScreenSwitch, type ScreenValues } from "./screen-switch.ts";
 import { setUpSettingSliders } from "./setting-sliders.ts";
-import { fetchSettings, saveSettings, SETTING_SLIDERS, SettingsFailed, type Settings } from "./settings.ts";
+import { fetchSettings, saveSettings, SETTING_SLIDERS, SettingsFailed, type SettingName, type Settings } from "./settings.ts";
 import { applyToInterface, DEFAULT_SKIN } from "./skins/index.ts";
 import { viewQuery, type View } from "./view.ts";
 import type { Visibility } from "./visibility.ts";
@@ -481,40 +482,148 @@ const importAction = setUpImportAction(
   },
 );
 
+/** Every value the Settings panel shows: the Settings, the Explorer's Name, the language, the screen's and Live Exploration's switches. */
+type PanelValues = Settings & ExplorerValues & LanguageValues & ScreenValues & LiveValues;
+
+/** Which of the panel's values a store failed to store, and the HTTP status the server failed with, or null. */
+class StoreFailed extends Error {
+  readonly values: "settings" | "explorerName" | "liveExploration";
+  readonly status: number | null;
+  constructor(values: StoreFailed["values"], status: number | null) {
+    super(`Storing ${values} failed`);
+    this.values = values;
+    this.status = status;
+  }
+}
+
+/**
+ * Stores some of the panel's values as `store` does: failing, with why as `statusOf` tells it, or as the server not
+ * answering where it can't tell (undefined), which is logged.
+ */
+async function storing<T>(
+  values: StoreFailed["values"],
+  statusOf: (error: unknown) => number | null | undefined,
+  store: () => Promise<T>,
+): Promise<T> {
+  try {
+    return await store();
+  } catch (error) {
+    const status = statusOf(error);
+    if (status === undefined) console.error(error);
+    throw new StoreFailed(values, status ?? null);
+  }
+}
+
+/** Why a failure to store some of the panel's values happened, in `now`'s texts. */
+function reasonOf(failure: unknown, now: Texts): string {
+  if (!(failure instanceof StoreFailed)) return String(failure);
+  switch (failure.values) {
+    case "settings":
+      return now.settingsFailure(failure.status);
+    case "explorerName":
+      return now.explorerNameFailure(failure.status);
+    case "liveExploration":
+      return now.liveExplorationFailure(failure.status);
+  }
+}
+
+const SETTING_NAMES: readonly SettingName[] = SETTING_SLIDERS.map(({ name }) => name);
+
+/** The Settings, kept on the server and stored in one request, which recomputes the map and the Journal. */
+const settingsStore: ValueStore<PanelValues, SettingName> = {
+  keys: SETTING_NAMES,
+  store: (changes, inForce) =>
+    storing("settings", (error) => (error instanceof SettingsFailed ? error.status : undefined), async () => {
+      // Every Setting is known before any can be changed.
+      const settings = await saveSettings({ ...(inForce as Settings), ...changes });
+      redrawFromHistory();
+      return settings;
+    }),
+};
+
+/** The Explorer's Name, kept on the server for every device: storing it redraws the Current Position. */
+const explorerStore: ValueStore<PanelValues, "explorerName"> = {
+  keys: ["explorerName"],
+  store: ({ explorerName: name = "" }) =>
+    storing("explorerName", (error) => (error instanceof ExplorerRequestFailed ? error.status : undefined), async () => {
+      const kept = await saveExplorer({ name: name.trim() });
+      showExplorerName(kept.name);
+      return { explorerName: kept.name };
+    }),
+};
+
+/** The interface's language, kept on this device. */
+const languageStore: ValueStore<PanelValues, "language"> = {
+  keys: ["language"],
+  store({ language: chosen }) {
+    if (chosen) switchLanguage(chosen);
+    return Promise.resolve(undefined);
+  },
+};
+
+/** Whether to keep the screen on, kept on this device: there only where the browser can. */
+const screenStore: ValueStore<PanelValues, "keepScreenOn"> = {
+  keys: ["keepScreenOn"],
+  store({ keepScreenOn: on }) {
+    if (on !== undefined) screenKeeping?.turn(on);
+    return Promise.resolve(undefined);
+  },
+};
+
+/** Whether Live Exploration records, kept on the server for every device, which the recorder follows. */
+const liveStore: ValueStore<PanelValues, "liveExploration"> = {
+  keys: ["liveExploration"],
+  store: ({ liveExploration: on = true }) =>
+    storing("liveExploration", liveFailureStatus, async () => {
+      const live = await connectorsSection.turnLive(on);
+      recorder?.turn(live.on);
+      return { liveExploration: live.on };
+    }),
+};
+
+/**
+ * The HTTP status a request about Live Exploration failed with, or null if the server couldn't be reached: the
+ * Connectors' failures name the statuses 400 and 409 by their reasons.
+ */
+function liveFailureStatus(error: unknown): number | null | undefined {
+  if (!(error instanceof ConnectorRequestFailed)) return undefined;
+  const { failure } = error;
+  switch (failure.reason) {
+    case "unreachable":
+      return null;
+    case "failed":
+      return failure.status;
+    case "invalid":
+      return 400;
+    case "aliasTaken":
+      return 409;
+  }
+}
+
 // A value changed in the Settings panel is only a Pending Change, until applied from the bar at the panel's foot, and is
-// dropped when the panel closes. Applying the Settings stores them in one request, and recomputes the map and the
-// Journal without a new Import.
-const pendingChanges = startPendingChanges<Settings>({
-  stores: [
-    {
-      keys: SETTING_SLIDERS.map(({ name }) => name),
-      async store(changes, inForce) {
-        try {
-          // Every Setting is known before any can be changed.
-          const settings = await saveSettings({ ...(inForce as Settings), ...changes });
-          redrawFromHistory();
-          return settings;
-        } catch (error) {
-          if (!(error instanceof SettingsFailed)) console.error(error);
-          throw error;
-        }
-      },
-    },
-  ],
+// dropped when the panel closes. Applying stores each value where it is kept, with today's effects once stored.
+const pendingChanges = startPendingChanges<PanelValues>({
+  stores: [settingsStore, explorerStore, languageStore, screenStore, liveStore],
+  same: { explorerName: sameExplorerName },
   onChange() {
-    settingSliders.show(pendingChanges.state);
-    pendingBar.show(pendingChanges.state);
+    const { state } = pendingChanges;
+    settingSliders.show(state);
+    explorerSection.show(state);
+    languageSelector.show(state);
+    screenSwitch.show(state);
+    connectorsSection.show(state);
+    pendingBar.show(state);
   },
 });
 const settingSliders = setUpSettingSliders(required("#settings .exploration"), () => texts, pendingChanges);
-const pendingBar = setUpPendingBar<Settings>(
+const pendingBar = setUpPendingBar<PanelValues>(
   required("#settings > .pending"),
   required("#settings > .pending-told"),
   () => texts,
   pendingChanges,
   {
-    redraws: (changes) => SETTING_SLIDERS.some(({ name }) => name in changes),
-    reasonOf: (failure, t) => t.settingsFailure(failure instanceof SettingsFailed ? failure.status : null),
+    redraws: (changes) => SETTING_NAMES.some((name) => name in changes),
+    reasonOf,
     focusWhenGone: required("#settings-heading"),
   },
 );
@@ -532,10 +641,21 @@ fetchSettings()
   .catch(console.error);
 
 // The Explorer's Name is no Setting: a change of it redraws the Current Position alone.
-const explorerSection = setUpExplorerSection(required("#settings .explorer"), () => texts, (name) => {
+const explorerSection = setUpExplorerSection(required("#settings .explorer"), () => texts, pendingChanges);
+
+/** Shows the Explorer's Name in force beside the Current Position. */
+function showExplorerName(name: string): void {
   explorerName = name;
   drawCurrentPosition();
-});
+}
+
+fetchExplorer()
+  .then((explorer) => {
+    showExplorerName(explorer.name);
+    pendingChanges.know({ explorerName: explorer.name });
+  })
+  // Without the name in force, its field stays disabled: nothing is shown that might not be kept.
+  .catch(console.error);
 
 // A Gazetteer just loaded may know places the map and the Journal named none of.
 const gazetteerSection = setUpGazetteerSection(
@@ -594,11 +714,14 @@ const connectorsSection = setUpConnectorsSection(
   required("#settings section.connectors"),
   () => texts,
   positionAvailable(),
+  pendingChanges,
   (links) => {
     importAction.offer(links);
   },
+  // Listed anew, Live Exploration's switch keeps its Pending Change, unless it now equals the value in force.
   (live) => {
     recorder?.turn(live.on);
+    pendingChanges.know({ liveExploration: live.on });
   },
   redrawFromHistory,
 );
@@ -610,56 +733,52 @@ document.addEventListener("visibilitychange", () => {
   if (inView()) connectorsSection.relist();
 });
 
-/**
- * Keeps the screen on while the app is in view, where the browser can (only in a secure context: HTTPS, or localhost),
- * unless the switch is off on this device. Elsewhere the switch stays disabled, and says why.
- */
-function setUpScreenSwitch(section: HTMLElement): void {
-  const input = section.querySelector("input");
-  const hint = section.querySelector<HTMLElement>(".hint");
-  const unavailable = section.querySelector<HTMLElement>(".unavailable");
-  if (!input || !hint || !unavailable) throw new Error("The screen's section is missing its switch or what it says");
-  if (!("wakeLock" in navigator)) {
-    // Why it can't be used takes the place of what it does, also for a screen reader.
-    hint.hidden = true;
-    unavailable.hidden = false;
-    input.setAttribute("aria-describedby", unavailable.id);
-    return;
-  }
-  const choice = screenChoiceIn(storage());
-  const keeper = startScreenKeeper(
-    {
-      keepScreenOn: () => navigator.wakeLock.request("screen"),
-      visibility,
-      onTouch(listener) {
-        // Captured, so that whatever handles the touch can't keep it from being heard.
-        document.addEventListener("pointerdown", listener, { capture: true });
-      },
-    },
-    choice.read(),
-  );
-  input.checked = choice.read();
-  input.disabled = false;
-  input.addEventListener("change", () => {
-    choice.keep(input.checked);
-    keeper.turn(input.checked);
-  });
-}
+// Keeps the screen on while the app is in view, where the browser can (only in a secure context: HTTPS, or localhost),
+// unless the switch is off on this device. Elsewhere the switch stays disabled, and says why.
+const screenAvailable = "wakeLock" in navigator;
+const screenChoice = screenChoiceIn(storage());
+const screenKeeping = screenAvailable
+  ? (() => {
+      const keeper = startScreenKeeper(
+        {
+          keepScreenOn: () => navigator.wakeLock.request("screen"),
+          visibility,
+          onTouch(listener) {
+            // Captured, so that whatever handles the touch can't keep it from being heard.
+            document.addEventListener("pointerdown", listener, { capture: true });
+          },
+        },
+        screenChoice.read(),
+      );
+      return {
+        turn(on: boolean) {
+          screenChoice.keep(on);
+          keeper.turn(on);
+        },
+      };
+    })()
+  : null;
+const screenSwitch = setUpScreenSwitch(required("#settings .screen"), () => texts, screenAvailable, pendingChanges);
 
-setUpScreenSwitch(required("#settings .screen"));
-
-/** Switches the whole interface, and the map's names, to `chosen`, and keeps the choice on this device. */
+/** Switches the whole interface, and the map's names, to `chosen`, and keeps the choice on this device where it can. */
 function switchLanguage(chosen: Language): void {
   language = chosen;
-  storage()?.setItem(LANGUAGE_KEY, chosen);
+  try {
+    storage()?.setItem(LANGUAGE_KEY, chosen);
+  } catch (error) {
+    // Without storage that takes it, the choice lasts until the app closes.
+    console.error(error);
+  }
   texts = textsIn(chosen);
   showTexts(document, texts);
   showImports(importsSection, imports, texts);
   importAction.retell();
   journalList.retell();
+  // The bar and the marks are told anew as the Pending Changes are shown once the language is in force.
   settingSliders.retell();
-  pendingBar.retell();
   explorerSection.retell();
+  languageSelector.retell();
+  screenSwitch.retell();
   gazetteerSection.retell();
   connectorsSection.retell();
   mapControls.localize(texts);
@@ -672,7 +791,15 @@ function switchLanguage(chosen: Language): void {
   });
 }
 
-setUpLanguageSelector(required("#settings .language select") as HTMLSelectElement, language, switchLanguage);
+const languageSelector = setUpLanguageSelector(
+  required("#settings .language select") as HTMLSelectElement,
+  () => texts,
+  pendingChanges,
+);
+
+// The values this device keeps are known at once, now that every section shows them; the screen's only where it can
+// be kept on, so that its switch stays disabled elsewhere.
+pendingChanges.know(screenAvailable ? { language, keepScreenOn: screenChoice.read() } : { language });
 
 void refreshJournal();
 

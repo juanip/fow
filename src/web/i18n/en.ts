@@ -100,6 +100,7 @@ export const en: Catalogue = {
       importsHeading: "Imports",
       importsEmpty: "Nothing has been imported yet.",
       languageHeading: "Language",
+      languageNames: { es: "Spanish", en: "English" },
 
       screenHeading: "Screen",
       keepScreenOn: "Keep the screen on",
@@ -130,7 +131,10 @@ export const en: Catalogue = {
         const last = ago(locale, new Date(lastPointAt), now);
         return points === 1 ? `1 point, ${last}` : `${count(points, "point", "points")} · the last, ${last}`;
       },
-      liveExplorationTurned: (on) => (on ? "All your devices will record." : "None of your devices will record."),
+      liveExplorationFailure: (status) =>
+        status === null
+          ? "The server doesn't answer: live exploration didn't change."
+          : `Something failed on the server (error ${String(status)}): live exploration didn't change.`,
       liveExplorationUnavailable: "This device can't record: the browser gives it no position (it takes HTTPS).",
       linkDetails: (link) => `${CONNECTORS[link.connector]} · ${SOURCE_KINDS[link.kind].toLowerCase()}`,
       linkImmich: "Link Immich",
@@ -167,7 +171,7 @@ export const en: Catalogue = {
       explorerHeading: "Explorer",
       explorerName: "Explorer's name",
       explorerNameHint: "Shown beside your position on the map, on all your devices. Left empty, none is shown.",
-      explorerNameSaved: (name) => (name ? `You are now ${name}.` : "No name: none is shown."),
+      explorerNameValue: (name) => name.trim() || "no name",
       explorerNameFailure: (status) =>
         status === null
           ? "The server doesn't answer: the name wasn't saved."
@@ -210,6 +214,8 @@ export const en: Catalogue = {
       applyChanges: (n) => `Apply ${count(n, "change", "changes")}`,
       discardChanges: "Discard",
       pendingChange: (from, to) => `${from} → ${to}`,
+      switchValue: (on) => (on ? "on" : "off"),
+      applyingChanges: "Applying the changes…",
       undoChange: "Undo",
       undoChangeLabel: (name, back) => `Undo the change of ${name}: back to ${back}`,
       changesPending: (n) => (n === 0 ? "No changes pending" : count(n, "change pending", "changes pending")),

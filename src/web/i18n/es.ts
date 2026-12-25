@@ -100,6 +100,7 @@ export const es: Catalogue = {
       importsHeading: "Importaciones",
       importsEmpty: "Todavía no se importó nada.",
       languageHeading: "Idioma",
+      languageNames: { es: "español", en: "inglés" },
 
       screenHeading: "Pantalla",
       keepScreenOn: "Mantener la pantalla encendida",
@@ -130,7 +131,10 @@ export const es: Catalogue = {
         const last = ago(locale, new Date(lastPointAt), now);
         return points === 1 ? `1 punto, ${last}` : `${count(points, "punto", "puntos")} · el último, ${last}`;
       },
-      liveExplorationTurned: (on) => (on ? "Todos tus dispositivos van a grabar." : "Ninguno de tus dispositivos va a grabar."),
+      liveExplorationFailure: (status) =>
+        status === null
+          ? "El servidor no responde: la exploración en vivo no cambió."
+          : `Algo falló en el servidor (error ${String(status)}): la exploración en vivo no cambió.`,
       liveExplorationUnavailable: "Este dispositivo no puede grabar: el navegador no le da la posición (hace falta HTTPS).",
       linkDetails: (link) => `${CONNECTORS[link.connector]} · ${SOURCE_KINDS[link.kind].toLowerCase()}`,
       linkImmich: "Vincular Immich",
@@ -168,7 +172,7 @@ export const es: Catalogue = {
       explorerHeading: "Explorador",
       explorerName: "Nombre del explorador",
       explorerNameHint: "Se muestra junto a tu posición en el mapa, en todos tus dispositivos. Vacío, no se muestra.",
-      explorerNameSaved: (name) => (name ? `Ahora te llamás ${name}.` : "Sin nombre: no se muestra ninguno."),
+      explorerNameValue: (name) => name.trim() || "sin nombre",
       explorerNameFailure: (status) =>
         status === null
           ? "El servidor no responde: el nombre no se guardó."
@@ -211,6 +215,8 @@ export const es: Catalogue = {
       applyChanges: (n) => `Aplicar ${count(n, "cambio", "cambios")}`,
       discardChanges: "Descartar",
       pendingChange: (from, to) => `${from} → ${to}`,
+      switchValue: (on) => (on ? "encendido" : "apagado"),
+      applyingChanges: "Aplicando los cambios…",
       undoChange: "Deshacer",
       undoChangeLabel: (name, back) => `Deshacer el cambio de ${name}: vuelve a ${back}`,
       changesPending: (n) => (n === 0 ? "Ningún cambio pendiente" : count(n, "cambio pendiente", "cambios pendientes")),

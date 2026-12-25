@@ -5,11 +5,11 @@
 export interface ValueStore<V, K extends keyof V = keyof V> {
   readonly keys: readonly K[];
   /**
-   * Stores these changes, given with the values in force (a store may only take its values whole), and answers once
+   * Stores these changes, given with its own values in force (a store may only take its values whole), and answers once
    * they are in force, with the values it now holds in force where it tells them (the server may keep a value otherwise
    * than asked). Fails with the reason they couldn't be stored.
    */
-  store(changes: Partial<Pick<V, K>>, inForce: Partial<V>): Promise<Partial<V> | undefined>;
+  store(changes: Partial<Pick<V, K>>, inForce: Partial<Pick<V, K>>): Promise<Partial<V> | undefined>;
 }
 
 /** How two values of each kind are compared, where being identical won't do. */
@@ -80,10 +80,10 @@ export function startPendingChanges<V extends object>(options: {
     return { ...others, [key]: value } as Partial<V>;
   };
 
-  /** The Pending Changes that `store` keeps. */
-  const changesFor = (store: ValueStore<V>): Partial<V> => {
+  /** Those of `values` that `store` keeps. */
+  const keptIn = (store: ValueStore<V>, values: Partial<V>): Partial<V> => {
     const own: Partial<V> = {};
-    for (const key of store.keys) if (key in changes) own[key] = changes[key];
+    for (const key of store.keys) if (key in values) own[key] = values[key];
     return own;
   };
 
@@ -91,7 +91,7 @@ export function startPendingChanges<V extends object>(options: {
   const storeIn = async (store: ValueStore<V>, own: Partial<V>): Promise<void> => {
     const keys = Object.keys(own) as (keyof V)[];
     try {
-      const answered = await store.store(own, inForce);
+      const answered = await store.store(own, keptIn(store, inForce));
       inForce = { ...inForce, ...own, ...(answered ?? {}) };
       for (const key of keys) changes = changedTo(key, undefined);
     } catch (reason) {
@@ -128,7 +128,7 @@ export function startPendingChanges<V extends object>(options: {
     },
     async apply() {
       if (applying) return;
-      const asked = stores.map((store) => ({ store, own: changesFor(store) }));
+      const asked = stores.map((store) => ({ store, own: keptIn(store, changes) }));
       const storing = asked.filter(({ own }) => Object.keys(own).length > 0);
       if (storing.length === 0) return;
       applying = true;

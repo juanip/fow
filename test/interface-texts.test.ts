@@ -180,4 +180,30 @@ describe("the texts of the Pending Changes", () => {
     expect(spanish.changesApplied).toBe("Cambios aplicados.");
     expect(english.changesApplied).toBe("Changes applied.");
   });
+
+  test("while applied without redrawing the map, they are told to be applied", () => {
+    expect(spanish.applyingChanges).toBe("Aplicando los cambios…");
+    expect(english.applyingChanges).toBe("Applying the changes…");
+  });
+
+  test("a changed Explorer's Name's mark tells a name not given", () => {
+    expect(spanish.pendingChange(spanish.explorerNameValue(""), spanish.explorerNameValue("Grace"))).toBe("sin nombre → Grace");
+    expect(english.pendingChange(english.explorerNameValue("Grace"), english.explorerNameValue(""))).toBe("Grace → no name");
+  });
+
+  test("a changed language's mark names both languages in the interface's language", () => {
+    expect(spanish.pendingChange(spanish.languageNames.es, spanish.languageNames.en)).toBe("español → inglés");
+    expect(english.pendingChange(english.languageNames.es, english.languageNames.en)).toBe("Spanish → English");
+  });
+
+  test("a changed switch's mark tells it off or on", () => {
+    expect(spanish.pendingChange(spanish.switchValue(true), spanish.switchValue(false))).toBe("encendido → apagado");
+    expect(english.pendingChange(english.switchValue(false), english.switchValue(true))).toBe("off → on");
+  });
+
+  test("turning Live Exploration may fail, as the name may", () => {
+    expect(spanish.liveExplorationFailure(null)).toBe("El servidor no responde: la exploración en vivo no cambió.");
+    expect(english.liveExplorationFailure(503)).toBe("Something failed on the server (error 503): live exploration didn't change.");
+    expect(spanish.explorerNameFailure(500)).toBe("Algo falló en el servidor (error 500): el nombre no se guardó.");
+  });
 });

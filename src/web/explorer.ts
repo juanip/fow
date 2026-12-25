@@ -1,4 +1,6 @@
 import type { Texts } from "./i18n/texts.ts";
+import type { PendingChanges, PendingState } from "./pending-changes.ts";
+import { pendingMark } from "./pending-mark.ts";
 
 /** Who the explorer is, as the API tells it: their Explorer's Name, empty while they have given none. */
 export interface Explorer {
@@ -32,86 +34,72 @@ export const fetchExplorer = (): Promise<Explorer> => ask();
 export const saveExplorer = (explorer: Explorer): Promise<Explorer> =>
   ask({ method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify(explorer) });
 
+/** What the Settings panel shows of the explorer. */
+export interface ExplorerValues {
+  explorerName: string;
+}
+
 /** The explorer's section of the Settings panel, wired. */
 export interface ExplorerSection {
+  /** Shows the Explorer's Name as it is pending, or in force, and lets it be changed unless changes are being applied. */
+  show(state: PendingState<ExplorerValues>): void;
   /** Tells everything again, in the texts in use now. */
   retell(): void;
 }
 
+/** Whether two Explorer's Names are the same once kept: the server drops the spaces around one. */
+export const sameExplorerName = (a: string, b: string): boolean => a.trim() === b.trim();
+
 /**
- * Wires the section: its `input` edits the Explorer's Name, stored once the field is left or Enter is pressed, telling
- * in its `output.status` how that went; `onChanged` hears the name in force, first as the server gives it, then after
- * each change stored. The field stays disabled until the name is known. The name is no Setting: storing it redraws
- * nothing but the Current Position.
+ * Wires the section: typing in its `input` makes the Explorer's Name a Pending Change, told to `pending`, and a changed
+ * name shows the name in force and the new one, with a button that undoes that change. The field stays disabled until
+ * `show` gives it the name in force. The name is no Setting: storing it redraws nothing but the Current Position.
  */
 export function setUpExplorerSection(
   section: HTMLElement,
   texts: () => Texts,
-  onChanged: (name: string) => void,
+  pending: Pick<PendingChanges<ExplorerValues>, "change" | "undo">,
 ): ExplorerSection {
   const input = section.querySelector("input");
-  const output = section.querySelector("output.status");
-  if (!input || !output) throw new Error("The explorer's section is missing its field or its status");
+  const label = section.querySelector("label");
+  if (!input || !label) throw new Error("The explorer's section is missing its field");
+  const mark = pendingMark(() => {
+    pending.undo("explorerName");
+  }, input);
+  label.after(mark.element);
 
-  /** The name in force, as the server last gave it. */
-  let inForce: string | undefined;
-  let saving = false;
-  let told: ((texts: Texts) => string) | undefined;
-
-  const tell = (message: (texts: Texts) => string, state?: "error") => {
-    told = message;
-    output.textContent = message(texts());
-    if (state) output.setAttribute("data-state", state);
-    else output.removeAttribute("data-state");
-  };
-
-  const show = (name: string) => {
-    inForce = name;
-    input.value = name;
-    input.disabled = false;
-    onChanged(name);
-  };
-
-  const store = async () => {
-    if (saving || inForce === undefined) return;
-    const asked = input.value.trim();
-    if (asked === inForce) {
-      input.value = inForce;
-      return;
-    }
-    // Not edited again until it is stored: what is kept then takes the field's place.
-    saving = true;
-    input.readOnly = true;
-    try {
-      const kept = await saveExplorer({ name: asked });
-      show(kept.name);
-      tell((t) => t.explorerNameSaved(kept.name));
-    } catch (error) {
-      const status = error instanceof ExplorerRequestFailed ? error.status : null;
-      if (!(error instanceof ExplorerRequestFailed)) console.error(error);
-      tell((t) => t.explorerNameFailure(status), "error");
-      input.value = inForce;
-    } finally {
-      saving = false;
-      input.readOnly = false;
-    }
-  };
-
-  input.addEventListener("change", () => void store());
-  input.addEventListener("keydown", (event) => {
-    if (event.key === "Enter") input.blur();
+  input.addEventListener("input", () => {
+    pending.change("explorerName", input.value);
   });
 
-  fetchExplorer()
-    .then((explorer) => {
-      show(explorer.name);
-    })
+  let shown: PendingState<ExplorerValues> | undefined;
+
+  const show = (state: PendingState<ExplorerValues>) => {
+    shown = state;
+    const now = texts();
+    const inForce = state.inForce.explorerName;
     // Without the name in force, the field stays disabled: nothing is shown that might not be kept.
-    .catch(console.error);
+    if (inForce === undefined) return;
+    const changed = state.changes.explorerName;
+    const wanted = changed ?? inForce;
+    // Set again only when it differs, kept or not, so as not to disturb the field while it is typed in.
+    if (!sameExplorerName(input.value, wanted) || (document.activeElement !== input && input.value !== wanted)) {
+      input.value = wanted;
+    }
+    input.disabled = state.applying;
+    mark.show(
+      changed === undefined
+        ? undefined
+        : { name: now.explorerName, from: now.explorerNameValue(inForce), to: now.explorerNameValue(changed) },
+      now,
+      state.applying,
+    );
+  };
 
   return {
+    show,
     retell() {
-      if (told) output.textContent = told(texts());
+      if (shown) show(shown);
     },
   };
 }

@@ -6,6 +6,8 @@ interface Values {
   radius: number;
   speed: number;
   name: string;
+  /** A switch, kept on its own: its value off is still a value. */
+  live: boolean;
 }
 
 /** Lets every promise pending settle: the stores' answers, and what the Pending Changes do with them. */
@@ -15,6 +17,7 @@ const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
 class FakeStore<K extends keyof Values> {
   readonly requests: {
     changes: Partial<Pick<Values, K>>;
+    inForce: Partial<Values>;
     succeed: (inForce?: Partial<Values>) => Promise<void>;
     fail: (reason: Error) => Promise<void>;
   }[] = [];
@@ -25,10 +28,11 @@ class FakeStore<K extends keyof Values> {
     this.keys = keys;
   }
 
-  store = (changes: Partial<Pick<Values, K>>) =>
+  store = (changes: Partial<Pick<Values, K>>, inForce: Partial<Values>) =>
     new Promise<Partial<Values> | undefined>((resolve, reject) => {
       this.requests.push({
         changes,
+        inForce,
         succeed: async (inForce) => {
           resolve(inForce);
           await settle();
@@ -48,15 +52,16 @@ class FakeStore<K extends keyof Values> {
   }
 }
 
-const IN_FORCE: Values = { radius: 100, speed: 50, name: "Ada" };
+const IN_FORCE: Values = { radius: 100, speed: 50, name: "Ada", live: true };
 
 /** Pending Changes over fresh fake stores, the values in force known and the panel open. */
 function setUp() {
   const settings = new FakeStore(["radius", "speed"] as const);
   const names = new FakeStore(["name"] as const);
+  const lives = new FakeStore(["live"] as const);
   let told = 0;
   const pending = startPendingChanges<Values>({
-    stores: [settings, names],
+    stores: [settings, names, lives],
     same: { name: (a, b) => a.trim() === b.trim() },
     onChange: () => {
       told += 1;
@@ -68,6 +73,7 @@ function setUp() {
     pending,
     settings,
     names,
+    lives,
     get told() {
       return told;
     },
@@ -145,6 +151,26 @@ describe("a Pending Change", () => {
     expect(pending.state.changes).toEqual({});
   });
 
+  test("is one for a name given where none was", () => {
+    const { pending } = setUp();
+    pending.know({ name: "" });
+    pending.change("name", "Grace");
+
+    expect(pending.state.changes).toEqual({ name: "Grace" });
+  });
+
+  test("of a switch turned off stays when it is learned on anew, and ends when it is learned off", () => {
+    const { pending } = setUp();
+    pending.change("live", false);
+    pending.know({ live: true });
+
+    expect(pending.state.changes).toEqual({ live: false });
+
+    pending.know({ live: false });
+
+    expect(pending.state.changes).toEqual({});
+  });
+
   test("can't be made of a value not known yet", () => {
     const settings = new FakeStore(["radius", "speed"] as const);
     const pending = startPendingChanges<Values>({ stores: [settings] });
@@ -174,7 +200,7 @@ describe("applying the Pending Changes", () => {
     await applied;
 
     expect(pending.state.changes).toEqual({});
-    expect(pending.state.inForce).toEqual({ radius: 260, speed: 50, name: "Ada" });
+    expect(pending.state.inForce).toEqual({ radius: 260, speed: 50, name: "Ada", live: true });
     expect(pending.state.applying).toBe(false);
   });
 
@@ -227,7 +253,7 @@ describe("applying the Pending Changes", () => {
     await names.request.succeed();
     await applied;
 
-    expect(pending.state.inForce).toEqual({ radius: 100, speed: 50, name: "Grace" });
+    expect(pending.state.inForce).toEqual({ radius: 100, speed: 50, name: "Grace", live: true });
     expect(pending.state.changes).toEqual({ radius: 250 });
     expect(pending.state.failures).toEqual([refused]);
     expect(pending.state.applying).toBe(false);
@@ -287,4 +313,43 @@ describe("applying the Pending Changes", () => {
     expect(pending.state.changes).toEqual({});
   });
 
+  test("tells why each store that failed did, apart", async () => {
+    const { pending, settings, names, lives } = setUp();
+    pending.change("radius", 250);
+    pending.change("name", "Grace");
+    pending.change("live", false);
+    const applied = pending.apply();
+    const settingsRefused = new Error("Settings refused");
+    const liveRefused = new Error("Live refused");
+    await settings.request.fail(settingsRefused);
+    await names.request.succeed();
+    await lives.request.fail(liveRefused);
+    await applied;
+
+    expect(pending.state.failures).toEqual([settingsRefused, liveRefused]);
+    expect(pending.state.changes).toEqual({ radius: 250, live: false });
+    expect(pending.state.inForce.name).toBe("Grace");
+  });
+
+  test("puts in force what was stored, though its value in force was learned anew meanwhile", async () => {
+    const { pending, lives } = setUp();
+    pending.change("live", false);
+    const applied = pending.apply();
+    pending.know({ live: true });
+    await lives.request.succeed({ live: false });
+    await applied;
+
+    expect(pending.state.inForce.live).toBe(false);
+    expect(pending.state.changes).toEqual({});
+  });
+
+  test("gives each store the values in force of its own values only", () => {
+    const { pending, settings, names } = setUp();
+    pending.change("speed", 80);
+    pending.change("name", "Grace");
+    void pending.apply();
+
+    expect(settings.request.inForce).toEqual({ radius: 100, speed: 50 });
+    expect(names.request.inForce).toEqual({ name: "Ada" });
+  });
 });

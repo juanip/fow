@@ -1,5 +1,6 @@
 import type { Texts } from "./i18n/texts.ts";
 import type { PendingChanges, PendingState } from "./pending-changes.ts";
+import { pendingMark } from "./pending-mark.ts";
 import { SETTING_SLIDERS, sliderBounds, type Settings } from "./settings.ts";
 
 /** The Settings' sliders, wired. */
@@ -37,26 +38,16 @@ export function setUpSettingSliders(
     input.id = label.htmlFor;
     input.step = String(slider.step);
     input.disabled = true;
-    const mark = document.createElement("div");
-    mark.className = "pending-mark";
-    mark.hidden = true;
-    const change = document.createElement("span");
-    const undo = document.createElement("button");
-    undo.type = "button";
-    undo.className = "undo";
-    mark.append(change, undo);
+    const mark = pendingMark(() => {
+      pending.undo(slider.name);
+    }, input);
     const hint = document.createElement("small");
-    row.append(label, input, mark, hint);
+    row.append(label, input, mark.element, hint);
 
     input.addEventListener("input", () => {
       pending.change(slider.name, input.valueAsNumber);
     });
-    undo.addEventListener("click", () => {
-      pending.undo(slider.name);
-      // The button goes away with the change: the focus goes back to its slider rather than being lost.
-      input.focus();
-    });
-    return { slider, name, value, input, mark, change, undo, hint, row };
+    return { slider, name, value, input, mark, hint, row };
   });
   container.replaceChildren(...rows.map(({ row }) => row));
 
@@ -65,7 +56,7 @@ export function setUpSettingSliders(
   const show = (state: PendingState<Settings>) => {
     shown = state;
     const now = texts();
-    for (const { slider, value, input, mark, change, undo } of rows) {
+    for (const { slider, value, input, mark } of rows) {
       const inForce = state.inForce[slider.name];
       if (inForce === undefined) continue;
       const changed = state.changes[slider.name];
@@ -77,13 +68,17 @@ export function setUpSettingSliders(
       if (input.valueAsNumber !== wanted) input.value = String(wanted);
       input.disabled = state.applying;
       value.textContent = now.settingValue(slider.name, wanted);
-      mark.hidden = changed === undefined;
-      if (changed === undefined) continue;
-      const back = now.settingValue(slider.name, inForce);
-      change.textContent = now.pendingChange(back, now.settingValue(slider.name, changed));
-      undo.textContent = now.undoChange;
-      undo.setAttribute("aria-label", now.undoChangeLabel(now.settingNames[slider.name], back));
-      undo.disabled = state.applying;
+      mark.show(
+        changed === undefined
+          ? undefined
+          : {
+              name: now.settingNames[slider.name],
+              from: now.settingValue(slider.name, inForce),
+              to: now.settingValue(slider.name, changed),
+            },
+        now,
+        state.applying,
+      );
     }
   };
 

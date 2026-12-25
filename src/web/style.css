@@ -538,7 +538,7 @@ button.import-action:focus-visible {
   font-size: 13px;
 }
 
-/* A changed slider's value in force and its new one, with the button that undoes only that change. */
+/* A changed value in force and its new one, with the button that undoes only that change. */
 .pending-mark {
   display: flex;
   align-items: center;
@@ -645,20 +645,6 @@ button.import-action:focus-visible {
 .explorer small {
   color: var(--panel-muted);
   font-size: 13px;
-}
-
-.explorer output.status {
-  display: block;
-  margin-top: 8px;
-  font-style: italic;
-}
-
-.explorer output.status:empty {
-  display: none;
-}
-
-.explorer output.status[data-state="error"] {
-  color: var(--error-ink);
 }
 
 .language select {
@@ -876,7 +862,8 @@ ul.connector-list .actions button {
   font-size: 13px;
 }
 
-ul.connector-list li.live small {
+ul.connector-list li.live small,
+ul.connector-list li.live .pending-mark {
   flex-basis: 100%;
 }
 

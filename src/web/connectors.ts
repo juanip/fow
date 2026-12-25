@@ -1,4 +1,6 @@
 import type { Texts } from "./i18n/texts.ts";
+import type { PendingChanges, PendingState } from "./pending-changes.ts";
+import { pendingMark } from "./pending-mark.ts";
 import type { RecordedPoint } from "./recorder.ts";
 
 /** Whether a Source's Points form Legs (continuous) or only clear their Sight Radius (sporadic). */
@@ -136,7 +138,8 @@ export function linkFailureFor(status: number): LinkFailure {
   return { reason: "failed", status };
 }
 
-class ConnectorRequestFailed extends Error {
+/** A request about the Connectors failed, as `failure` tells. */
+export class ConnectorRequestFailed extends Error {
   readonly failure: LinkFailure;
   constructor(failure: LinkFailure) {
     super(`A request about the Connectors failed (${failure.reason})`);
@@ -166,12 +169,24 @@ export async function fetchConnectors(): Promise<Connectors> {
   return (await response.json()) as Connectors;
 }
 
+/** What the Settings panel shows of Live Exploration. */
+export interface LiveValues {
+  liveExploration: boolean;
+}
+
 /** The Connectors section of the Settings panel, wired. */
 export interface ConnectorsSection {
+  /** Shows Live Exploration's switch as it is pending, or in force, and lets it be turned unless changes are applied. */
+  show(state: PendingState<LiveValues>): void;
   /** Tells everything again, in the texts in use now. */
   retell(): void;
   /** Lists the Connectors anew, as the server now tells them. */
   relist(): void;
+  /**
+   * Turns Live Exploration off or on, for every device, and gives it as the server now tells it. Fails with a
+   * `ConnectorRequestFailed`, or with whatever else went wrong.
+   */
+  turnLive(on: boolean): Promise<LiveExploration>;
 }
 
 /** Finds an element the section is built with, of the kind it must be. */
@@ -183,11 +198,13 @@ function part<T extends Element>(parent: ParentNode, selector: string, kind: new
 
 /**
  * Wires the section: its `ul.connector-list` lists the file Connector and Live Exploration, neither of which can be
- * unlinked, and each link by its alias and kind, with buttons to edit and unlink it. Live Exploration's row has a switch
- * that turns it off and on for every device, tells what it has recorded, and, where `canRecord` is false (the browser
- * gives this device no position), why this device can't record. `button.link-immich` opens `form.link-form` to link
+ * unlinked, and each link by its alias and kind, with buttons to edit and unlink it. Live Exploration's row tells what
+ * it has recorded, and, where `canRecord` is false (the browser gives this device no position), why this device can't
+ * record; its switch, which turns it off and on for every device, makes that a Pending Change, told to `pending`, shown
+ * with its value in force and its new one and a button that undoes it. The switch stays disabled until `show` gives it
+ * the value in force. `button.link-immich` opens `form.link-form` to link
  * Immich, which also edits a link, and tests a connection with `button.test` before or without saving. `onLinks` gets
- * the links each time they are listed anew, and `onLive` Live Exploration each time it is listed or turned;
+ * the links each time they are listed anew, and `onLive` Live Exploration each time it is listed;
  * `onKindChanged` is called once a link's change of kind has redrawn the map
  * on the server.
  */
@@ -195,6 +212,7 @@ export function setUpConnectorsSection(
   section: HTMLElement,
   texts: () => Texts,
   canRecord: boolean,
+  pending: Pick<PendingChanges<LiveValues>, "change" | "undo">,
   onLinks: (links: readonly Link[]) => void,
   onLive: (live: LiveExploration) => void,
   onKindChanged: () => void,
@@ -295,48 +313,72 @@ export function setUpConnectorsSection(
       item.append(name, details, actions);
       return item;
     });
-    list.replaceChildren(file, ...live, ...links);
+    if (live.length > 0 && list.contains(liveRow.item)) {
+      // Live Exploration's row stays put, so that its switch keeps the focus: only the rows around it are replaced.
+      for (const child of [...list.children]) if (child !== liveRow.item) child.remove();
+      liveRow.item.before(file);
+      liveRow.item.after(...links);
+    } else list.replaceChildren(file, ...live, ...links);
   };
 
-  /** Live Exploration's row: its name, what it is, what it has recorded, and its switch. */
-  const liveItem = (listed: Connectors, current: Texts): HTMLLIElement => {
+  /**
+   * Live Exploration's row: its name, what it is, what it has recorded, and its switch. Built once, so that listing the
+   * Connectors anew disturbs neither the switch's focus nor its Pending Change.
+   */
+  const liveRow = (() => {
     const item = document.createElement("li");
+    item.className = "live";
     const name = document.createElement("strong");
-    name.textContent = current.liveExploration;
     const hint = document.createElement("small");
-    hint.textContent = current.liveExplorationHint;
     const recorded = document.createElement("small");
-    recorded.textContent = current.liveExplorationRecorded(listed.live, new Date());
     const unavailable = document.createElement("small");
-    unavailable.textContent = canRecord ? "" : current.liveExplorationUnavailable;
     unavailable.hidden = canRecord;
     const actions = document.createElement("span");
     actions.className = "actions";
     const turn = document.createElement("input");
     turn.type = "checkbox";
     turn.setAttribute("role", "switch");
-    turn.setAttribute("aria-label", current.liveExploration);
-    turn.checked = listed.live.on;
+    turn.disabled = true;
     turn.addEventListener("change", () => {
-      const on = turn.checked;
-      turn.disabled = true;
-      send<LiveExploration>(turnLiveExplorationRequest(on))
-        .then((live) => {
-          listed.live = live;
-          onLive(live);
-          tell((t) => t.liveExplorationTurned(live.on), "done");
-          renderList();
-        })
-        .catch((error: unknown) => {
-          turn.checked = !on;
-          turn.disabled = false;
-          tellFailure(error);
-        });
+      pending.change("liveExploration", turn.checked);
     });
+    const mark = pendingMark(() => {
+      pending.undo("liveExploration");
+    }, turn);
     actions.append(turn);
-    item.className = "live";
-    item.append(name, actions, hint, recorded, unavailable);
-    return item;
+    item.append(name, actions, mark.element, hint, recorded, unavailable);
+    return { item, name, hint, recorded, unavailable, turn, mark };
+  })();
+
+  let shownLive: PendingState<LiveValues> | undefined;
+
+  /** Shows Live Exploration's switch as it is pending, or in force. */
+  const showLive = (state: PendingState<LiveValues>) => {
+    shownLive = state;
+    const current = texts();
+    const inForce = state.inForce.liveExploration;
+    if (inForce === undefined) return;
+    const changed = state.changes.liveExploration;
+    liveRow.turn.checked = changed ?? inForce;
+    liveRow.turn.disabled = state.applying;
+    liveRow.mark.show(
+      changed === undefined
+        ? undefined
+        : { name: current.liveExploration, from: current.switchValue(inForce), to: current.switchValue(changed) },
+      current,
+      state.applying,
+    );
+  };
+
+  /** Live Exploration's row, told as listed, in the texts in use now. */
+  const liveItem = (listed: Connectors, current: Texts): HTMLLIElement => {
+    liveRow.name.textContent = current.liveExploration;
+    liveRow.hint.textContent = current.liveExplorationHint;
+    liveRow.recorded.textContent = current.liveExplorationRecorded(listed.live, new Date());
+    liveRow.unavailable.textContent = canRecord ? "" : current.liveExplorationUnavailable;
+    liveRow.turn.setAttribute("aria-label", current.liveExploration);
+    if (shownLive) showLive(shownLive);
+    return liveRow.item;
   };
 
   const renderForm = () => {
@@ -442,9 +484,16 @@ export function setUpConnectorsSection(
   render();
   refresh().catch(console.error);
   return {
+    show: showLive,
     retell: render,
     relist() {
       refresh().catch(console.error);
+    },
+    async turnLive(on) {
+      const turned = await send<LiveExploration>(turnLiveExplorationRequest(on));
+      if (connectors) connectors.live = turned;
+      renderList();
+      return turned;
     },
   };
 }

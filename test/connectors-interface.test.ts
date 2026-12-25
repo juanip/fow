@@ -173,12 +173,12 @@ describe("Live Exploration's row", () => {
     expect(english.liveExplorationRecorded({ points: 0, lastPointAt: null }, now)).toBe("No points yet");
   });
 
-  test("tells, in each language, that it is always there, that it was turned off or on, and why a device can't record", () => {
+  test("tells, in each language, that it is always there, that turning it failed, and why a device can't record", () => {
     for (const texts of [spanish, english]) {
       const told = [
         texts.liveExplorationHint,
-        texts.liveExplorationTurned(true),
-        texts.liveExplorationTurned(false),
+        texts.liveExplorationFailure(null),
+        texts.liveExplorationFailure(500),
         texts.liveExplorationUnavailable,
       ];
       expect(new Set(told).size).toBe(told.length);

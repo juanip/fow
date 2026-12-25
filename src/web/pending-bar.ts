@@ -13,8 +13,8 @@ export interface PendingBar<V> {
  * Wires the bar at the foot of the Settings panel (`bar`, with a `p.told`, a `button.apply` and a `button.discard`)
  * and the live region that tells its changes of state (`live`). The bar shows only while something is pending, being
  * applied, or has failed: its apply button tells how many changes there are, and its discard button drops them all,
- * as well as a failure told. While they are applied, it tells that the map is redrawn when `redraws` says their
- * changes do; once they failed, why, as `reasonOf` tells each store's failure. When the bar's buttons are locked or
+ * as well as a failure told. While they are applied, it tells so, and that the map is redrawn when `redraws` says
+ * their changes do; once they failed, why, as `reasonOf` tells each store's failure. When the bar's buttons are locked or
  * go away with the focus on one, the focus goes to the bar, or to `focusWhenGone`, rather than being lost.
  */
 export function setUpPendingBar<V>(
@@ -47,7 +47,7 @@ export function setUpPendingBar<V>(
 
   /** What the bar tells of the Pending Changes as they stand: that the map is redrawn, or why they failed. */
   const telling = (state: PendingState<V>, now: Texts): string => {
-    if (state.applying) return options.redraws(state.changes) ? now.redrawing : "";
+    if (state.applying) return options.redraws(state.changes) ? now.redrawing : now.applyingChanges;
     return state.failures.map((failure) => options.reasonOf(failure, now)).join(" ");
   };
 
@@ -57,7 +57,7 @@ export function setUpPendingBar<V>(
 
   /** What a screen reader is told of going from `before` to `state`, if anything. */
   const news = (before: PendingState<V> | undefined, state: PendingState<V>, now: Texts): string | undefined => {
-    if (state.applying && !before?.applying) return telling(state, now) || undefined;
+    if (state.applying && !before?.applying) return telling(state, now);
     if (!state.applying && before?.applying) return state.failures.length > 0 ? telling(state, now) : now.changesApplied;
     if (count(state) !== (before ? count(before) : 0)) return now.changesPending(count(state));
     return undefined;
