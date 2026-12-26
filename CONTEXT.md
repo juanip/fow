@@ -50,8 +50,12 @@ _Avoid_: Repeated point, collision
 A Point whose estimated accuracy is worse than the configured threshold. It is kept in the History but clears no Fog and takes no part in Legs. A Point with no estimated accuracy is not one, nor is a Point that came precise at least once, however many Duplicate Points of it came imprecise. An Import's summary counts the Points read that are imprecise as the file gives them.
 _Avoid_: Bad point, outlier, inaccurate point
 
+**Ignored Point**:
+A Point the user has chosen not to count, whether it is wrong or they just don't want it there. It is kept in the History, so that importing it again brings nothing back (it is a Duplicate Point, and is counted as one), but everything else is as if it had never been recorded: it clears no Fog, takes no part in the Journal, and the Points around it join each other as if it weren't there. The whole Point is ignored, whichever Sources it came from or later repeat it. It is about that Point alone, never about its place: other Points there, from other days or yet to come, still count.
+_Avoid_: Hidden Point (hiding is what the Fog does), deleted point, excluded point
+
 **History**:
-The complete set of the user's Points, with all their original metadata (time, Source, etc.), kept even though only the accumulated state is shown today.
+The complete set of the user's Points, with all their original metadata (time, Source, etc.), Imprecise and Ignored Points included, kept even though only the accumulated state is shown today.
 _Avoid_: Timeline, dataset, log
 
 **Live Session**:
