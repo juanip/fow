@@ -19,6 +19,17 @@ const SLIVER_DEGREES = SLIVER_METERS / 111_320;
 const EMPTY_POLYGON = "'SRID=4326;POLYGON EMPTY'::geometry";
 
 /**
+ * The size of the grid, in degrees, that what each kind shows is snapped to before telling where it changed: far under
+ * a millimeter. The zones before and after nearly share many edges, and GEOS's overlays of such polygons, unsnapped,
+ * now and then lose a whole polygon, or fail.
+ */
+const GRID_DEGREES = 1e-9;
+
+/** The polygons of a geometry (SQL), snapped to the grid of `GRID_DEGREES`, as SQL. */
+const onTheGrid = (geometry: string) =>
+  `ST_ReducePrecision(ST_CollectionExtract(${geometry}, 3), ${String(GRID_DEGREES)})`;
+
+/**
  * What ignoring the Points of a choice would do, found by ignoring them: run it in a transaction, with the Settings in
  * force, and roll the transaction back afterwards, always. So it tells what ignoring the same Points does, by the same
  * rules. The Journal is left alone.
@@ -37,64 +48,64 @@ export async function previewIgnoring(
 
   // Only the zones that changed (each a kind in a cell) can change what the map shows, and only where they changed:
   // there, what each kind covers is what the zones of that kind cover, the others' included, since zones reach beyond
-  // their cells. Where kinds overlap, the most certain shows, as on the map.
-  await client.query(
-    `CREATE TEMP TABLE changed_region ON COMMIT DROP AS
-     SELECT ST_Union(part.geom) AS geom
-       FROM previous_zone AS previous
-       LEFT JOIN zone AS now USING (cell_x, cell_y, kind),
-            ST_Dump(ST_SymDifference(coalesce(previous.geom, ${EMPTY_POLYGON}), coalesce(now.geom, ${EMPTY_POLYGON}))) AS part
-      WHERE ST_Dimension(part.geom) = 2 AND NOT ST_IsEmpty(ST_Buffer(part.geom, -$1::float8))`,
-    [SLIVER_DEGREES],
-  );
+  // their cells. Where kinds overlap, the most certain shows, as on the map. It is worked out cell by cell, each over
+  // the region where its own zones changed, and the cells' answers are merged: a region the size of a cell, and the
+  // zones that reach it, are cheap to work with, where one region along every changed cell would span the globe.
   const { rows: areaRows } = await client.query<{
     zone: ZoneKind | null;
     geometry: Polygon | MultiPolygon;
     square_meters: number;
   }>(
-    `WITH region AS (
-       SELECT geom FROM changed_region WHERE geom IS NOT NULL
-     ), unchanged AS (
-       SELECT zone.kind, zone.geom
-         FROM zone, region
-        WHERE zone.geom && region.geom
-          AND NOT EXISTS (SELECT FROM previous_zone AS previous
-                           WHERE (previous.cell_x, previous.cell_y, previous.kind) = (zone.cell_x, zone.cell_y, zone.kind))
+    `WITH region AS MATERIALIZED (
+       SELECT previous.cell_x, previous.cell_y, ST_Union(part.geom) AS geom
+         FROM previous_zone AS previous
+         LEFT JOIN zone AS now USING (cell_x, cell_y, kind),
+              ST_Dump(ST_SymDifference(coalesce(previous.geom, ${EMPTY_POLYGON}), coalesce(now.geom, ${EMPTY_POLYGON}))) AS part
+        WHERE ST_Dimension(part.geom) = 2 AND NOT ST_IsEmpty(ST_Buffer(part.geom, -$1::float8))
+        GROUP BY previous.cell_x, previous.cell_y
      ), state AS (
-       SELECT 'before' AS state, kind, geom FROM unchanged
-        UNION ALL
-       SELECT 'before', kind, geom FROM previous_zone WHERE geom IS NOT NULL
-        UNION ALL
-       SELECT 'after', kind, geom FROM unchanged
-        UNION ALL
-       SELECT 'after', now.kind, now.geom FROM previous_zone JOIN zone AS now USING (cell_x, cell_y, kind)
-     ), clipped AS (
-       SELECT state.state, state.kind, ST_CollectionExtract(ST_Intersection(state.geom, region.geom), 3) AS geom
-         FROM state, region
-        WHERE state.geom && region.geom
+       SELECT region.cell_x, region.cell_y, zones.state, zones.kind,
+              ST_CollectionExtract(ST_Intersection(zones.geom, region.geom), 3) AS geom
+         FROM region,
+              LATERAL (SELECT 'after' AS state, zone.kind, zone.geom FROM zone WHERE zone.geom && region.geom
+                        UNION ALL
+                       SELECT 'before', zone.kind, zone.geom
+                         FROM zone
+                        WHERE zone.geom && region.geom
+                          AND NOT EXISTS (SELECT FROM previous_zone AS previous
+                                           WHERE (previous.cell_x, previous.cell_y, previous.kind)
+                                                 = (zone.cell_x, zone.cell_y, zone.kind))
+                        UNION ALL
+                       SELECT 'before', previous.kind, previous.geom
+                         FROM previous_zone AS previous
+                        WHERE previous.geom && region.geom) AS zones
      ), covered AS (
-       SELECT state.state,
-              coalesce(ST_Union(geom) FILTER (WHERE kind = 'explored'), ${EMPTY_POLYGON}) AS explored,
-              coalesce(ST_Union(geom) FILTER (WHERE kind = 'inferred'), ${EMPTY_POLYGON}) AS inferred,
-              coalesce(ST_Union(geom) FILTER (WHERE kind = 'transit'), ${EMPTY_POLYGON}) AS transit
-         FROM (VALUES ('before'), ('after')) AS state (state)
-         LEFT JOIN clipped USING (state)
-        GROUP BY state.state
+       SELECT region.cell_x, region.cell_y, states.state,
+              coalesce(ST_Union(state.geom) FILTER (WHERE state.kind = 'explored'), ${EMPTY_POLYGON}) AS explored,
+              coalesce(ST_Union(state.geom) FILTER (WHERE state.kind = 'inferred'), ${EMPTY_POLYGON}) AS inferred,
+              coalesce(ST_Union(state.geom) FILTER (WHERE state.kind = 'transit'), ${EMPTY_POLYGON}) AS transit
+         FROM region
+              CROSS JOIN (VALUES ('before'), ('after')) AS states (state)
+              LEFT JOIN state USING (cell_x, cell_y, state)
+        GROUP BY region.cell_x, region.cell_y, states.state
      ), shown AS (
-       SELECT covered.state, covered.explored,
-              ST_Difference(covered.inferred, covered.explored) AS inferred,
-              ST_Difference(covered.transit, ST_Union(covered.explored, covered.inferred)) AS transit,
-              ST_Difference(region.geom, ST_Union(ARRAY[covered.explored, covered.inferred, covered.transit])) AS fog
-         FROM covered, region
+       SELECT covered.cell_x, covered.cell_y, covered.state,
+              ${onTheGrid("covered.explored")} AS explored,
+              ${onTheGrid("ST_Difference(covered.inferred, covered.explored)")} AS inferred,
+              ${onTheGrid("ST_Difference(covered.transit, ST_Union(covered.explored, covered.inferred))")} AS transit,
+              ${onTheGrid("ST_Difference(region.geom, ST_Union(ARRAY[covered.explored, covered.inferred, covered.transit]))")}
+                AS fog
+         FROM covered JOIN region USING (cell_x, cell_y)
      ), became AS (
-       SELECT of_zone.zone, of_zone.geom
+       SELECT of_zone.zone, ST_Union(of_zone.geom) AS geom
          FROM shown AS after
-         JOIN shown AS before ON before.state = 'before',
+              JOIN shown AS before USING (cell_x, cell_y),
               LATERAL (VALUES ('explored', ST_Difference(after.explored, before.explored)),
                               ('inferred', ST_Difference(after.inferred, before.inferred)),
                               ('transit', ST_Difference(after.transit, before.transit)),
                               (NULL, ST_Difference(after.fog, before.fog))) AS of_zone (zone, geom)
-        WHERE after.state = 'after'
+        WHERE after.state = 'after' AND before.state = 'before'
+        GROUP BY of_zone.zone
      ), part AS (
        SELECT became.zone, part.geom
          FROM became, ST_Dump(ST_CollectionExtract(became.geom, 3)) AS part

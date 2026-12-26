@@ -107,6 +107,27 @@ describe("The preview of ignoring Points", () => {
     expect(await pointsChosen(app, circleAt(...ASTRAY, 200))).toBe(1);
   });
 
+  it("tells the Fog that would return along Legs through several cells of the grid as one area, measured once", async () => {
+    // Out 30 km north and back the same way: about three cells of the grid.
+    const NORTH = [30_000, 0] as const;
+    await importPositions(position(0, 0, 0), position(...NORTH, 60), position(0, 0, 120));
+
+    const preview = await previewIgnoring(app, circleAt(...NORTH, 200));
+
+    const fog = preview.areas.features.filter((area) => area.properties.zone === null);
+    expect(fog).toHaveLength(1);
+    const [returning] = fog;
+    const polygons = returning?.geometry.type === "MultiPolygon" ? returning.geometry.coordinates : [];
+    expect(polygons.map((polygon) => polygon.length), "one polygon, with no hole").toEqual([1]);
+    for (let north = 1_000; north <= 30_000; north += 1_000) {
+      expect(previewedAtMeters(preview, north, 0), `${String(north)} m north`).toBeNull();
+    }
+    expect(previewedAtMeters(preview, 0, 0), "where the Points left still clear it").toBe("unchanged");
+    // The Legs' 30 km by 200 m, and the stray position's half circle beyond them; their other end stays cleared.
+    expect(preview.fogReturnsSquareMeters).toBeGreaterThan(5.95e6);
+    expect(preview.fogReturnsSquareMeters).toBeLessThan(6.05e6);
+  });
+
   it("leaves the map seen from far as it was, without waiting for it", async () => {
     await importPositions(...aTripWithAStrayPosition());
 
