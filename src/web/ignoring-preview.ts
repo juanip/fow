@@ -4,7 +4,7 @@ import type { IgnoringPreview } from "../shared/ignoring-preview.ts";
 import type { ZoneKind } from "../shared/zone-kind.ts";
 import { polygonsOf, uncoveredBy, type FogQueryResult } from "./fog.ts";
 import type { Language } from "./i18n/locale.ts";
-import { PreviewRequestFailed, type PointChoice } from "./map-editing.ts";
+import { choiceQuery, PreviewRequestFailed, type PointChoice } from "./map-editing.ts";
 
 /** What ignoring the Points of `choice` would do, with the names of the Known Places lost in `language`. */
 export async function fetchIgnoringPreview(choice: PointChoice, language: Language, signal: AbortSignal): Promise<IgnoringPreview> {
@@ -13,13 +13,7 @@ export async function fetchIgnoringPreview(choice: PointChoice, language: Langua
     response = await fetch("/api/ignored-points/preview", {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({
-        lat: choice.circle.centre.lat,
-        lon: choice.circle.centre.lon,
-        radiusMeters: choice.circle.radiusMeters,
-        days: choice.days,
-        lang: language,
-      }),
+      body: JSON.stringify({ ...choiceQuery(choice), lang: language }),
       signal,
     });
   } catch (error) {

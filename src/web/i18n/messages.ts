@@ -128,6 +128,29 @@ export interface Messages {
   /** As a screen reader is told once the toggle is used. */
   editShownAsLeft: string;
   editShownAsIs: string;
+  /** The button opening the confirmation of ignoring the Points previewed, as many as `points`. */
+  editConfirm: (points: number) => string;
+  /** The confirmation's warning. */
+  editCannotUndo: string;
+  /**
+   * Rich. What ignoring `points` Points of `days` days does: they stop counting on the map and in the Journal, and
+   * importing them again won't bring them back.
+   */
+  editConfirmation: (points: number, days: number) => string;
+  /** While confirming, as the map shows how ignoring would leave it. */
+  editConfirmShown: string;
+  /** The confirmation's button going back to choosing. */
+  editBack: string;
+  /** The confirmation's button ignoring the Points, as many as `points`. */
+  editIgnore: (points: number) => string;
+  /** While ignoring `points` Points. */
+  editIgnoring: (points: number) => string;
+  /** The brief message once `points` Points were ignored. */
+  editIgnored: (points: number) => string;
+  /** Why ignoring the Points failed, the choice kept. */
+  editIgnoreFailure: (failure: RequestFailure) => string;
+  /** Nothing was ignored: the choice no longer held the Points previewed. */
+  editChoiceChanged: string;
 
   importsHeading: string;
   importsEmpty: string;

@@ -39,7 +39,7 @@ import { setUpLanguageSelector, type LanguageValues } from "./language-selector.
 import { setUpMapControls } from "./map-controls.ts";
 import type { IgnoringPreview } from "../shared/ignoring-preview.ts";
 import { fetchIgnoringPreview, zonesAsLeft } from "./ignoring-preview.ts";
-import { fetchPointsAround, startingRadius, startMapEditing } from "./map-editing.ts";
+import { fetchIgnoring, fetchPointsAround, startingRadius, startMapEditing, type EditingStep } from "./map-editing.ts";
 import {
   ageFootprints,
   markerAt,
@@ -509,25 +509,46 @@ function redrawFromHistory(): void {
 // there, or moves it, and does nothing else it usually does; the map can still be moved and zoomed. The days with Points
 // within the circle are then chosen in a sheet at the map's foot, which the panels, their flaps and the compass give way
 // to. The circle is one of the map's layers. Leaving, in any way, drops it all, and gives the map back as it was.
+// Once the Points chosen are ignored, editing ends, and the map, its Known Places and the Journal are loaded again.
 const editMapButton = required("#journal .edit-map");
 /** The preview of ignoring the Points chosen that the map shows the zones as left by, if any. */
 let zonesLeftBy: IgnoringPreview | null = null;
+/** The step of editing the map last shown. */
+let editingStepShown: EditingStep = "off";
 const editing = startMapEditing({
   askDays: fetchPointsAround,
   askPreview: (choice, signal) => fetchIgnoringPreview(choice, language, signal),
+  ignore: fetchIgnoring,
   onChange() {
     const { state } = editing;
+    // Editing ends after ignoring only once the Points are ignored.
+    const ignored = editingStepShown === "ignoring" && state.step === "off";
+    editingStepShown = state.step;
     document.body.toggleAttribute("data-editing", state.step !== "off");
     editingSheet.show(state);
     showEditCircle(map, state.circle);
     const { preview } = state;
     showIgnoringPreview(map, preview.status === "told" ? { preview: preview.told, asLeft: preview.asLeft } : null);
     // The zones are worked out again only as the map shows them otherwise: as left, by another preview, or as they are.
+    // Once ignored, the map stays as it was left until the Fog Query tells it anew, rather than showing the zones before.
     const leftBy = preview.status === "told" && preview.asLeft ? preview.told : null;
     if (leftBy !== zonesLeftBy) {
       zonesLeftBy = leftBy;
-      drawZones();
+      if (!ignored) drawZones();
     }
+  },
+  onIgnored(points) {
+    tellBriefly(texts.editIgnored(points));
+    required('#drawer .flap[data-panel="journal"]').focus();
+    redrawFromHistory();
+    // Live Exploration's Points in the Connectors list leave the Ignored Points out.
+    connectorsSection.relist();
+    // Ignoring all of it leaves the History empty: the app shows what it shows for an empty one, as on opening.
+    learnHistory()
+      .then((history) => {
+        if (history.empty && !panels.open) panels.dispatch({ flap: "journal" });
+      })
+      .catch(console.error);
   },
 });
 const editingSheet = setUpEditingSheet(required("#editing"), () => texts, editing, leaveEditing);
@@ -537,10 +558,25 @@ function editingMap(): boolean {
   return editing.state.step !== "off";
 }
 
-/** Leaves editing the map, dropping everything, with the focus back on the Journal's flap. */
+/** Leaves editing the map, dropping everything, with the focus back on the Journal's flap; not while ignoring. */
 function leaveEditing(): void {
+  if (editing.state.step === "ignoring") return;
   editing.leave();
   required('#drawer .flap[data-panel="journal"]').focus();
+}
+
+const toldBriefly = required("#told-briefly");
+/** How long a brief message stays, in milliseconds. */
+const BRIEFLY_MS = 5000;
+let brieflyTimer: ReturnType<typeof setTimeout> | undefined;
+
+/** Tells `text` for a few seconds at the map's foot, and to screen readers. */
+function tellBriefly(text: string): void {
+  clearTimeout(brieflyTimer);
+  toldBriefly.textContent = text;
+  brieflyTimer = setTimeout(() => {
+    toldBriefly.textContent = "";
+  }, BRIEFLY_MS);
 }
 
 editMapButton.addEventListener("click", () => {
@@ -552,7 +588,9 @@ editMapButton.addEventListener("click", () => {
   editingSheet.focus();
 });
 map.on("click", (event) => {
-  if (!editingMap()) return;
+  // While confirming or ignoring, the choice stays as it is: a tap does nothing.
+  const { step } = editing.state;
+  if (step !== "placing" && step !== "choosing") return;
   const { lng, lat } = event.lngLat.wrap();
   const metersPerPixel = event.lngLat.distanceTo(map.unproject([event.point.x + 1, event.point.y]));
   editing.tap({ lat, lon: lng }, startingRadius(metersPerPixel));

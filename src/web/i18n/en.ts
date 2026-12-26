@@ -147,6 +147,23 @@ export const en: Catalogue = {
       editAsIs: "See how it is",
       editShownAsLeft: "The map shows how it would be.",
       editShownAsIs: "The map shows how it is.",
+      editConfirm: (points) => `Ignore ${count(points, "point", "points")}…`,
+      editCannotUndo: "This can't be undone from the app.",
+      editConfirmation: (points, days) =>
+        points === 1
+          ? `This point stops showing and counting on the map and in *${names.journal}*, and importing it again won't bring it back.`
+          : `These ${count(points, "point", "points")}, from ${days === 1 ? "one day" : count(days, "day", "days")}, stop showing and counting on the map and in *${names.journal}*, and importing them again won't bring them back.`,
+      editConfirmShown: "The map already shows how it will be.",
+      editBack: "Back",
+      editIgnore: (points) => `Ignore ${count(points, "point", "points")}`,
+      editIgnoring: (points) => `Ignoring ${count(points, "point", "points")}…`,
+      editIgnored: (points) => `${count(points, "point", "points")} ignored.`,
+      editIgnoreFailure: (failure) =>
+        failure.reason === "unreachable"
+          ? "No connection to the server: the points couldn't be ignored."
+          : `Something failed on the server (error ${String(failure.status)}): the points couldn't be ignored.`,
+      editChoiceChanged:
+        "The points chosen changed since you saw what changes, so none was ignored. Check the days and see what changes again.",
 
       importsHeading: "Imports",
       importsEmpty: "Nothing has been imported yet.",

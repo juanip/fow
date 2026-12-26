@@ -3,6 +3,7 @@ import type { IgnoringPreview } from "../src/shared/ignoring-preview.ts";
 import {
   byYear,
   DaysRequestFailed,
+  IgnoreRequestFailed,
   PreviewRequestFailed,
   MAX_RADIUS_METERS,
   MIN_RADIUS_METERS,
@@ -83,6 +84,37 @@ class FakeServer {
     if (!preview) throw new Error("No preview was asked for");
     return preview;
   }
+
+  readonly ignorings: {
+    choice: PointChoice;
+    expectedPoints: number;
+    /** Answers that the Points were ignored, as many as `ignored`. */
+    answer: (ignored: number) => Promise<void>;
+    fail: (reason: Error) => Promise<void>;
+  }[] = [];
+
+  ignore = (choice: PointChoice, expectedPoints: number) =>
+    new Promise<number>((resolve, reject) => {
+      this.ignorings.push({
+        choice,
+        expectedPoints,
+        answer: async (ignored) => {
+          resolve(ignored);
+          await settle();
+        },
+        fail: async (reason) => {
+          reject(reason);
+          await settle();
+        },
+      });
+    });
+
+  /** The latest request to ignore. */
+  get ignoring() {
+    const ignoring = this.ignorings.at(-1);
+    if (!ignoring) throw new Error("Nothing was asked to be ignored");
+    return ignoring;
+  }
 }
 
 const SPOT = { lat: -34.6, lon: -58.4 };
@@ -95,17 +127,24 @@ const DAYS = [day("2024-05-03", 1), day("2024-05-02", 3), day("2023-12-31", 2)];
 function setUp() {
   const server = new FakeServer();
   let told = 0;
+  const ignored: number[] = [];
   const editing = startMapEditing({
     askDays: server.askDays,
     askPreview: server.askPreview,
+    ignore: server.ignore,
     onChange: () => {
       told += 1;
+    },
+    onIgnored: (points) => {
+      ignored.push(points);
     },
   });
   editing.begin();
   return {
     editing,
     server,
+    /** How many Points each ignoring done told it ignored. */
+    ignored,
     get told() {
       return told;
     },
@@ -123,7 +162,7 @@ async function withDays(days = DAYS) {
 describe("Editing the map", () => {
   test("is off until begun, and then waits for a tap on the map, asking nothing", () => {
     const server = new FakeServer();
-    const editing = startMapEditing({ askDays: server.askDays, askPreview: server.askPreview });
+    const editing = startMapEditing({ askDays: server.askDays, askPreview: server.askPreview, ignore: server.ignore });
     expect(editing.state.step).toBe("off");
 
     editing.begin();
@@ -760,5 +799,240 @@ describe("Leaving while previewing", () => {
     editing.leave();
 
     expect(editing.state.preview).toEqual({ status: "none" });
+  });
+});
+
+/** Editing with the circle around the spot, two of its days chosen, and what ignoring them would do told. */
+async function withPreview(preview = FOG_RETURNS) {
+  const set = await withChoice();
+  set.editing.askPreview();
+  await set.server.preview.answer(preview);
+  return set;
+}
+
+/** Editing at the confirmation of ignoring the Points chosen, previewed. */
+async function confirming(preview = FOG_RETURNS) {
+  const set = await withPreview(preview);
+  set.editing.confirm();
+  return set;
+}
+
+describe("The confirmation", () => {
+  test("opens once the preview of the very choice is told, with the map shown as it would be left", async () => {
+    const { editing } = await withPreview();
+
+    editing.confirm();
+
+    expect(editing.state).toMatchObject({
+      step: "confirming",
+      preview: { status: "told", told: FOG_RETURNS, asLeft: true },
+      ignoreFailure: null,
+    });
+    expect([...editing.state.chosen].sort()).toEqual(["2023-12-31", "2024-05-02"]);
+  });
+
+  test("isn't there with nothing chosen", async () => {
+    const { editing } = await withDays();
+
+    editing.confirm();
+
+    expect(editing.state.step).toBe("choosing");
+  });
+
+  test("isn't there before the preview is told, while it is worked out, nor once it failed", async () => {
+    const { editing, server } = await withChoice();
+    editing.confirm();
+    expect(editing.state.step).toBe("choosing");
+
+    editing.askPreview();
+    editing.confirm();
+    expect(editing.state.step).toBe("choosing");
+
+    await server.preview.fail(new PreviewRequestFailed({ reason: "failed", status: 500 }));
+    editing.confirm();
+    expect(editing.state.step).toBe("choosing");
+  });
+
+  test("isn't there for a preview of nothing to ignore", async () => {
+    const { editing } = await withPreview({ ...FOG_RETURNS, points: 0, changesTheMap: false });
+
+    editing.confirm();
+
+    expect(editing.state.step).toBe("choosing");
+  });
+
+  test("leaves the map as it is when ignoring changes nothing on it", async () => {
+    const unchanged: IgnoringPreview = { ...FOG_RETURNS, changesTheMap: false, areas: { type: "FeatureCollection", features: [] } };
+    const { editing } = await confirming(unchanged);
+
+    expect(editing.state).toMatchObject({ step: "confirming", preview: { status: "told", asLeft: false } });
+  });
+
+  test("going back keeps the choice and its preview", async () => {
+    const { editing, server } = await confirming();
+
+    editing.back();
+
+    expect(editing.state).toMatchObject({
+      step: "choosing",
+      circle: { centre: SPOT, radiusMeters: 500 },
+      preview: { status: "told", told: FOG_RETURNS },
+    });
+    expect([...editing.state.chosen].sort()).toEqual(["2023-12-31", "2024-05-02"]);
+    expect(server.ignorings).toEqual([]);
+  });
+
+  test.each([
+    ["choosing another day", (editing: MapEditing) => { editing.choose("2024-05-03", true); }],
+    ["choosing all", (editing: MapEditing) => { editing.chooseAll(); }],
+    ["choosing none", (editing: MapEditing) => { editing.chooseNone(); }],
+    ["moving the circle", (editing: MapEditing) => { editing.tap(ELSEWHERE, 500); }],
+    ["widening the circle", (editing: MapEditing) => { editing.resize(800); editing.rest(); }],
+  ])("keeps the choice it confirms from %s", async (_, change) => {
+    const { editing, server } = await confirming();
+
+    change(editing);
+
+    expect(editing.state).toMatchObject({ step: "confirming", circle: { centre: SPOT, radiusMeters: 500 } });
+    expect([...editing.state.chosen].sort()).toEqual(["2023-12-31", "2024-05-02"]);
+    expect(editing.state.preview).toMatchObject({ status: "told" });
+    expect(server.requests.length).toBe(1);
+  });
+
+  test("left, drops everything and ignores nothing", async () => {
+    const { editing, server } = await confirming();
+
+    editing.leave();
+
+    expect(editing.state).toMatchObject({ step: "off", circle: null, preview: { status: "none" } });
+    expect(server.ignorings).toEqual([]);
+  });
+});
+
+describe("Ignoring", () => {
+  test("isn't asked for before confirming", async () => {
+    const { editing, server } = await withPreview();
+
+    editing.ignore();
+
+    expect(editing.state.step).toBe("choosing");
+    expect(server.ignorings).toEqual([]);
+  });
+
+  test("asks to ignore the Points chosen, as many as the preview told", async () => {
+    const { editing, server } = await confirming();
+
+    editing.ignore();
+
+    expect(editing.state.step).toBe("ignoring");
+    expect(server.ignoring.choice).toEqual({ circle: { centre: SPOT, radiusMeters: 500 }, days: ["2023-12-31", "2024-05-02"] });
+    expect(server.ignoring.expectedPoints).toBe(4);
+  });
+
+  test("meanwhile, can't be confirmed twice, changed, gone back from nor left", async () => {
+    const { editing, server } = await confirming();
+    editing.ignore();
+
+    editing.ignore();
+    editing.retry();
+    editing.back();
+    editing.choose("2024-05-03", true);
+    editing.chooseNone();
+    editing.tap(ELSEWHERE, 500);
+    editing.leave();
+
+    expect(server.ignorings.length).toBe(1);
+    expect(editing.state).toMatchObject({ step: "ignoring", circle: { centre: SPOT, radiusMeters: 500 } });
+    expect([...editing.state.chosen].sort()).toEqual(["2023-12-31", "2024-05-02"]);
+  });
+
+  test("once done, ends editing and tells how many Points were ignored", async () => {
+    const { editing, server, ignored } = await confirming();
+    editing.ignore();
+    expect(ignored).toEqual([]);
+
+    await server.ignoring.answer(4);
+
+    expect(editing.state).toMatchObject({ step: "off", circle: null, days: null, preview: { status: "none" } });
+    expect(editing.state.chosen.size).toBe(0);
+    expect(ignored).toEqual([4]);
+  });
+});
+
+describe("A choice whose Points changed since the preview", () => {
+  test("ignores nothing, is told, and asks for the days again, keeping chosen what is still there", async () => {
+    const { editing, server, ignored } = await confirming();
+    editing.ignore();
+
+    await server.ignoring.fail(new IgnoreRequestFailed({ reason: "choiceChanged" }));
+
+    expect(ignored).toEqual([]);
+    expect(editing.state).toMatchObject({
+      step: "choosing",
+      ignoreFailure: { reason: "choiceChanged" },
+      preview: { status: "none" },
+      asking: true,
+    });
+    expect(server.requests.length).toBe(2);
+    expect(server.request.circle).toEqual({ centre: SPOT, radiusMeters: 500 });
+
+    await server.request.answer([day("2024-05-03", 1), day("2024-05-02", 2)]);
+
+    expect(editing.state).toMatchObject({ asking: false, chosenPoints: 2, ignoreFailure: { reason: "choiceChanged" } });
+    expect([...editing.state.chosen]).toEqual(["2024-05-02"]);
+  });
+
+  test("is no longer told once the preview is asked for again", async () => {
+    const { editing, server } = await confirming();
+    editing.ignore();
+    await server.ignoring.fail(new IgnoreRequestFailed({ reason: "choiceChanged" }));
+    await server.request.answer(DAYS);
+
+    editing.askPreview();
+
+    expect(editing.state.ignoreFailure).toBeNull();
+  });
+});
+
+describe("Any other failure to ignore", () => {
+  test("is told, keeping the choice and its confirmation, and ignores again on trying again", async () => {
+    const { editing, server, ignored } = await confirming();
+    editing.ignore();
+
+    await server.ignoring.fail(new IgnoreRequestFailed({ reason: "failed", status: 500 }));
+
+    expect(ignored).toEqual([]);
+    expect(editing.state).toMatchObject({
+      step: "confirming",
+      ignoreFailure: { reason: "failed", status: 500 },
+      preview: { status: "told", told: FOG_RETURNS },
+    });
+    expect([...editing.state.chosen].sort()).toEqual(["2023-12-31", "2024-05-02"]);
+
+    editing.ignore();
+    expect(editing.state).toMatchObject({ step: "ignoring", ignoreFailure: null });
+    expect(server.ignorings.length).toBe(2);
+    await server.ignoring.answer(4);
+    expect(ignored).toEqual([4]);
+  });
+
+  test("without a connection is told as the server unreachable", async () => {
+    const { editing, server } = await confirming();
+    editing.ignore();
+
+    await server.ignoring.fail(new TypeError("Failed to fetch"));
+
+    expect(editing.state).toMatchObject({ step: "confirming", ignoreFailure: { reason: "unreachable" } });
+  });
+
+  test("is gone going back, with the choice kept", async () => {
+    const { editing, server } = await confirming();
+    editing.ignore();
+    await server.ignoring.fail(new IgnoreRequestFailed({ reason: "failed", status: 500 }));
+
+    editing.back();
+
+    expect(editing.state).toMatchObject({ step: "choosing", ignoreFailure: null, preview: { status: "told" } });
+    expect(editing.state.chosen.size).toBe(2);
   });
 });

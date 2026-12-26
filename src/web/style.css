@@ -1050,6 +1050,46 @@ body[data-editing] #compass {
   padding-left: 1.2em;
 }
 
+/* The confirmation of ignoring: its warning, what the map shows, and its buttons, ignoring last. */
+#editing .confirmation {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+#editing .confirmation .warning strong {
+  color: var(--error-ink);
+}
+
+#editing .confirmation .shown {
+  color: var(--panel-muted);
+  font-style: italic;
+}
+
+#editing .confirmation .buttons {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+#editing .confirmation button {
+  min-width: var(--touch);
+  min-height: var(--touch);
+  padding: 0 14px;
+  border: var(--panel-border);
+  border-radius: var(--panel-radius);
+  background: var(--panel-background);
+  color: var(--panel-ink);
+  font-style: italic;
+}
+
+#editing .confirmation .ignore,
+#editing .preview .confirm {
+  background: var(--accent);
+  color: var(--accent-ink);
+}
+
 #editing button:disabled {
   opacity: 0.55;
   cursor: default;
@@ -1134,4 +1174,27 @@ body[data-editing] #compass {
 
 #editing .chips button[aria-pressed="true"] small {
   color: inherit;
+}
+
+/* A brief message at the map's foot, such as how many Points were ignored; nothing while it tells nothing. */
+#told-briefly {
+  position: fixed;
+  z-index: 11;
+  bottom: calc(24px + var(--inset-bottom));
+  left: 50%;
+  max-width: calc(100vw - 32px);
+  box-sizing: border-box;
+  padding: 10px 16px;
+  transform: translateX(-50%);
+  border: var(--panel-border);
+  border-radius: var(--panel-radius);
+  background: var(--panel-background);
+  box-shadow: 0 4px 14px rgb(0 0 0 / 0.3);
+  color: var(--panel-ink);
+  font-style: italic;
+  pointer-events: none;
+}
+
+#told-briefly:empty {
+  visibility: hidden;
 }

@@ -39,8 +39,13 @@ function textList(texts: Texts, key = ""): string[] {
   return value;
 }
 
+/** A rich text's words alone, without its marks, as a screen reader is told them. */
+export function plainText(rich: string): string {
+  return rich.replace(/[*`]/g, "");
+}
+
 /** A rich text's nodes: words in `*…*` emphasised and in `` `…` `` as code, the rest as it is. */
-function richText(document: Document, rich: string): Node[] {
+export function richText(document: Document, rich: string): Node[] {
   return rich
     .split(/(\*[^*]+\*|`[^`]+`)/)
     .filter((part) => part !== "")

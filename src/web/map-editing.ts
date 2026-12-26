@@ -78,6 +78,57 @@ export async function fetchPointsAround(circle: Circle, signal: AbortSignal): Pr
   return (await response.json()) as PointsAround;
 }
 
+/**
+ * Why ignoring the Points chosen failed: the choice no longer holds the Points previewed, so nothing was ignored; or
+ * the server couldn't be reached, or failed.
+ */
+export type IgnoreFailure = RequestFailure | { reason: "choiceChanged" };
+
+/** Ignoring the Points chosen failed, as `failure` tells. */
+export class IgnoreRequestFailed extends Error {
+  readonly failure: IgnoreFailure;
+  constructor(failure: IgnoreFailure) {
+    super(
+      failure.reason === "choiceChanged"
+        ? "The choice no longer holds the Points previewed"
+        : failure.reason === "failed"
+          ? `Ignoring the Points failed: ${String(failure.status)}`
+          : "The server can't be reached",
+    );
+    this.failure = failure;
+  }
+}
+
+/** Points chosen, as the API takes them. */
+export function choiceQuery(choice: PointChoice) {
+  return {
+    lat: choice.circle.centre.lat,
+    lon: choice.circle.centre.lon,
+    radiusMeters: choice.circle.radiusMeters,
+    days: choice.days,
+  };
+}
+
+/**
+ * Ignores the Points of `choice`, provided it still holds `expectedPoints`, as previewed; once the map and the Journal
+ * are told without them, how many were ignored.
+ */
+export async function fetchIgnoring(choice: PointChoice, expectedPoints: number): Promise<number> {
+  let response: Response;
+  try {
+    response = await fetch("/api/ignored-points", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ ...choiceQuery(choice), expectedPoints }),
+    });
+  } catch {
+    throw new IgnoreRequestFailed({ reason: "unreachable" });
+  }
+  if (response.status === 409) throw new IgnoreRequestFailed({ reason: "choiceChanged" });
+  if (!response.ok) throw new IgnoreRequestFailed({ reason: "failed", status: response.status });
+  return ((await response.json()) as { ignored: number }).ignored;
+}
+
 /** Points chosen to ignore: those within a circle, on some of its days. */
 export interface PointChoice {
   circle: Circle;
@@ -96,10 +147,12 @@ export type PreviewState =
   | { status: "failed"; failure: RequestFailure };
 
 /**
- * Where editing the map stands: off; waiting for a tap on the map to place the circle; or choosing, among the days with
- * Points within the circle placed, which to ignore.
+ * Where editing the map stands: off; waiting for a tap on the map to place the circle; choosing, among the days with
+ * Points within the circle placed, which to ignore; confirming that the Points chosen, previewed, are to be ignored,
+ * with the map shown as it would be left; or ignoring them. Neither while confirming nor while ignoring can the choice
+ * change.
  */
-export type EditingStep = "off" | "placing" | "choosing";
+export type EditingStep = "off" | "placing" | "choosing" | "confirming" | "ignoring";
 
 /** What editing the map shows. */
 export interface EditingState {
@@ -123,6 +176,11 @@ export interface EditingState {
   readonly chosenPoints: number;
   /** What ignoring the Points chosen would do, for the choice as it is now. */
   readonly preview: PreviewState;
+  /**
+   * Why ignoring the Points chosen last failed: while confirming, until trying again; or, once back to choosing as the
+   * choice no longer held the Points previewed, until the preview is asked for again.
+   */
+  readonly ignoreFailure: IgnoreFailure | null;
 }
 
 /** Editing the map: its steps, as the page and the map tell what the user does. */
@@ -149,9 +207,15 @@ export interface MapEditing {
   askPreview(): void;
   /** Shows the map as ignoring the Points chosen would leave it, or as it is, once the preview tells a change. */
   showAsLeft(asLeft: boolean): void;
+  /** Asks to confirm ignoring the Points chosen, once the preview of the choice as it is tells some. */
+  confirm(): void;
+  /** Goes back from the confirmation to choosing, with the choice as it was. */
+  back(): void;
+  /** Ignores the Points chosen, as confirmed; or tries again, once that failed. */
+  ignore(): void;
   /** Asks again for what failed: the days of the circle, or the preview. */
   retry(): void;
-  /** The user left, in any way: everything is dropped. */
+  /** The user left, in any way but while ignoring: everything is dropped. */
   leave(): void;
 }
 
@@ -177,11 +241,14 @@ const NOTHING: EditingState = {
   chosen: new Set(),
   chosenPoints: 0,
   preview: NO_PREVIEW,
+  ignoreFailure: null,
 };
 
 /**
- * Keeps the steps of editing the map, asking the server for the days around a spot with `askDays`, and tells
- * `onChange` each change of what it shows. It knows nothing of the page nor of the map.
+ * Keeps the steps of editing the map, asking the server for the days around a spot with `askDays`, for what ignoring
+ * the Points chosen would do with `askPreview`, and to ignore them with `ignore` (which resolves to how many were
+ * ignored, or fails with `IgnoreRequestFailed`). It tells `onChange` each change of what it shows, and `onIgnored` how
+ * many Points were ignored once editing ends with them ignored. It knows nothing of the page nor of the map.
  *
  * No day is chosen to begin with. An answer for a circle that has changed since is dropped, and its request cancelled.
  * Once the days of a changed circle are told, those chosen that are still among them stay chosen.
@@ -189,9 +256,11 @@ const NOTHING: EditingState = {
 export function startMapEditing(options: {
   askDays: (circle: Circle, signal: AbortSignal) => Promise<PointsAround>;
   askPreview: (choice: PointChoice, signal: AbortSignal) => Promise<IgnoringPreview>;
+  ignore: (choice: PointChoice, expectedPoints: number) => Promise<number>;
   onChange?: () => void;
+  onIgnored?: (points: number) => void;
 }): MapEditing {
-  const { askDays, askPreview, onChange = () => undefined } = options;
+  const { askDays, askPreview, ignore, onChange = () => undefined, onIgnored = () => undefined } = options;
   let state: EditingState = NOTHING;
   /** The request for the days of the circle last asked for, if it hasn't been answered. */
   let request: AbortController | null = null;
@@ -264,6 +333,9 @@ export function startMapEditing(options: {
     );
   };
 
+  /** The Points chosen, as the server takes them. */
+  const choiceOf = (circle: Circle): PointChoice => ({ circle, days: [...state.chosen].sort() });
+
   /** Asks what ignoring the Points chosen would do: the answer is taken only if the choice is still the same. */
   const previewChoice = () => {
     const { circle } = state;
@@ -271,13 +343,13 @@ export function startMapEditing(options: {
     dropPreview();
     const controller = new AbortController();
     previewRequest = controller;
-    update({ preview: { status: "asking" } });
+    update({ preview: { status: "asking" }, ignoreFailure: null });
     const stillWanted = () => {
       if (previewRequest !== controller) return false;
       previewRequest = null;
       return true;
     };
-    askPreview({ circle, days: [...state.chosen].sort() }, controller.signal).then(
+    askPreview(choiceOf(circle), controller.signal).then(
       (told) => {
         if (stillWanted()) update({ preview: { status: "told", told, asLeft: false } });
       },
@@ -285,6 +357,34 @@ export function startMapEditing(options: {
         if (!stillWanted()) return;
         const failure = reason instanceof PreviewRequestFailed ? reason.failure : { reason: "unreachable" as const };
         update({ preview: { status: "failed", failure } });
+      },
+    );
+  };
+
+  /**
+   * Ignores the Points chosen, as many as previewed. Once ignored, editing ends. If the choice no longer holds them,
+   * nothing was ignored: back to choosing, its days are asked for again. Any other failure is told in the confirmation.
+   */
+  const ignoreChoice = () => {
+    const { circle, preview } = state;
+    if (!circle || preview.status !== "told") return;
+    update({ step: "ignoring", ignoreFailure: null });
+    ignore(choiceOf(circle), preview.told.points).then(
+      (ignored) => {
+        state = NOTHING;
+        onChange();
+        onIgnored(ignored);
+      },
+      (reason: unknown) => {
+        const failure = reason instanceof IgnoreRequestFailed ? reason.failure : { reason: "unreachable" as const };
+        if (failure.reason !== "choiceChanged") {
+          update({ step: "confirming", ignoreFailure: failure });
+          return;
+        }
+        dropPreview();
+        update({ step: "choosing", preview: NO_PREVIEW, ignoreFailure: failure });
+        askedFor = null;
+        ask(circle);
       },
     );
   };
@@ -303,7 +403,7 @@ export function startMapEditing(options: {
       update({ step: "placing" });
     },
     tap(centre, startingRadiusMeters) {
-      if (state.step === "off") return;
+      if (state.step !== "placing" && state.step !== "choosing") return;
       const circle = { centre, radiusMeters: state.circle?.radiusMeters ?? startingRadiusMeters };
       update({ step: "choosing", circle });
       ask(circle);
@@ -343,12 +443,26 @@ export function startMapEditing(options: {
       if (preview.status !== "told" || !preview.told.changesTheMap || preview.asLeft === asLeft) return;
       update({ preview: { ...preview, asLeft } });
     },
+    confirm() {
+      const { preview } = state;
+      if (!canChoose() || state.chosen.size === 0 || preview.status !== "told" || preview.told.points === 0) return;
+      update({ step: "confirming", preview: { ...preview, asLeft: preview.told.changesTheMap } });
+    },
+    back() {
+      if (state.step !== "confirming") return;
+      update({ step: "choosing", ignoreFailure: null });
+    },
+    ignore() {
+      if (state.step === "confirming") ignoreChoice();
+    },
     retry() {
       if (state.step !== "choosing" || !state.circle) return;
       if (state.failure) ask(state.circle);
       else if (state.preview.status === "failed") previewChoice();
     },
     leave() {
+      // Once asked to ignore, the Points are ignored or not as the server tells, whatever the user does meanwhile.
+      if (state.step === "ignoring") return;
       cancel();
       dropPreview();
       askedFor = null;

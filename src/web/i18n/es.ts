@@ -149,6 +149,23 @@ export const es: Catalogue = {
       editAsIs: "Ver cómo está",
       editShownAsLeft: "El mapa muestra cómo quedaría.",
       editShownAsIs: "El mapa muestra cómo está.",
+      editConfirm: (points) => `Ignorar ${count(points, "punto", "puntos")}…`,
+      editCannotUndo: "No se puede deshacer desde la app.",
+      editConfirmation: (points, days) =>
+        points === 1
+          ? `Este punto deja de verse y de contar en el mapa y en *${names.journal}*, y no vuelve al importar de nuevo.`
+          : `Estos ${count(points, "punto", "puntos")}, de ${days === 1 ? "un día" : count(days, "día", "días")}, dejan de verse y de contar en el mapa y en *${names.journal}*, y no vuelven al importar de nuevo.`,
+      editConfirmShown: "El mapa ya muestra cómo queda.",
+      editBack: "Volver",
+      editIgnore: (points) => `Ignorar ${count(points, "punto", "puntos")}`,
+      editIgnoring: (points) => `Ignorando ${count(points, "punto", "puntos")}…`,
+      editIgnored: (points) => (points === 1 ? "Se ignoró 1 punto." : `Se ignoraron ${count(points, "punto", "puntos")}.`),
+      editIgnoreFailure: (failure) =>
+        failure.reason === "unreachable"
+          ? "Sin conexión con el servidor: no se pudieron ignorar los puntos."
+          : `Algo falló en el servidor (error ${String(failure.status)}): no se pudieron ignorar los puntos.`,
+      editChoiceChanged:
+        "Los puntos elegidos cambiaron desde que viste qué cambia, así que no se ignoró ninguno. Revisá los días y volvé a ver qué cambia.",
 
       importsHeading: "Importaciones",
       importsEmpty: "Todavía no se importó nada.",

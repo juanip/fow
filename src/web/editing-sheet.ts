@@ -1,7 +1,18 @@
 import type { IgnoringPreview } from "../shared/ignoring-preview.ts";
 import type { Texts } from "./i18n/texts.ts";
 import { joiningLegs } from "./ignoring-preview.ts";
-import { byYear, radiusAt, RADIUS_STEPS, stepOf, type EditingState, type MapEditing, type PreviewState, type SpotDay } from "./map-editing.ts";
+import {
+  byYear,
+  radiusAt,
+  RADIUS_STEPS,
+  stepOf,
+  type EditingState,
+  type IgnoreFailure,
+  type MapEditing,
+  type PreviewState,
+  type SpotDay,
+} from "./map-editing.ts";
+import { plainText, richText } from "./page-texts.ts";
 
 /** The sheet at the map's foot while editing it, wired. */
 export interface EditingSheet {
@@ -42,6 +53,16 @@ function previewStatus(preview: PreviewState, texts: Texts): string | null {
   return null;
 }
 
+/** Why ignoring failed, as the sheet says it. */
+function ignoreFailureText(failure: IgnoreFailure, texts: Texts): string {
+  return failure.reason === "choiceChanged" ? texts.editChoiceChanged : texts.editIgnoreFailure(failure);
+}
+
+/** How many Points the preview of the choice tells it holds, once told; else 0. */
+function previewedPoints(state: EditingState): number {
+  return state.preview.status === "told" ? state.preview.told.points : 0;
+}
+
 /** Finds an element the sheet is built with. */
 function part(sheet: HTMLElement, selector: string): HTMLElement {
   const element = sheet.querySelector<HTMLElement>(selector);
@@ -55,9 +76,11 @@ function part(sheet: HTMLElement, selector: string): HTMLElement {
  * chosen and the buttons choosing all and none (`.chosen`, `button.all`, `button.none`), what it is doing (`.status`,
  * with `button.retry` after a failure, or why a circle without Points may be cleared), what ignoring the days chosen
  * would do (`.preview`: the button asking for it, `button.ask-preview`, its figures, `.figures`, and the toggle showing
- * the map as it would be left, `button.as-left`), the days with Points in the circle grouped by year (`.days`, each
- * marked with its jump, if any), and a live region telling what changed (`.told`). It speaks with the texts `texts`
- * gives at each moment.
+ * the map as it would be left, `button.as-left`, and the button opening the confirmation, `button.confirm`), the
+ * confirmation of ignoring the Points chosen (`.confirmation`: what ignoring does, `.what`, what the map shows,
+ * `.shown`, and its buttons going back and ignoring, `button.back`, `button.ignore`), the days with Points in the circle
+ * grouped by year (`.days`, each marked with its jump, if any), and a live region telling what changed (`.told`). It
+ * speaks with the texts `texts` gives at each moment.
  *
  * The list of days is built once per answer from the server, however many days it holds, and each day's button only
  * marked chosen or not as the choice changes.
@@ -81,6 +104,13 @@ export function setUpEditingSheet(
   const askPreview = part(previewing, "button.ask-preview") as HTMLButtonElement;
   const figures = part(previewing, ".figures");
   const asLeft = part(previewing, "button.as-left") as HTMLButtonElement;
+  const confirmButton = part(previewing, "button.confirm") as HTMLButtonElement;
+  const confirmation = part(sheet, ".confirmation");
+  const confirmationText = part(confirmation, ".what");
+  const mapCaption = part(confirmation, ".shown");
+  const backButton = part(confirmation, "button.back") as HTMLButtonElement;
+  const ignoreButton = part(confirmation, "button.ignore") as HTMLButtonElement;
+  const closeButton = part(sheet, "button.close") as HTMLButtonElement;
   const status = part(sheet, ".status");
   const retry = part(sheet, "button.retry") as HTMLButtonElement;
   const list = part(sheet, ".days");
@@ -98,8 +128,10 @@ export function setUpEditingSheet(
   let shown: EditingState = editing.state;
   /** The preview whose figures the sheet shows, if any. */
   let figuresShownFor: (PreviewState & { status: "told" }) | null = null;
+  /** What the confirmation says ignoring does, as last shown. */
+  let confirmationShown = "";
 
-  part(sheet, "button.close").addEventListener("click", onLeave);
+  closeButton.addEventListener("click", onLeave);
   slider.addEventListener("input", () => {
     editing.resize(radiusAt(Number(slider.value)));
   });
@@ -126,6 +158,20 @@ export function setUpEditingSheet(
   asLeft.addEventListener("click", () => {
     const { preview } = editing.state;
     if (preview.status === "told") editing.showAsLeft(!preview.asLeft);
+  });
+  // Going back is where the focus starts in the confirmation: nothing is ignored by pressing on by mistake.
+  confirmButton.addEventListener("click", () => {
+    editing.confirm();
+    if (editing.state.step === "confirming") backButton.focus();
+  });
+  backButton.addEventListener("click", () => {
+    editing.back();
+    if (editing.state.step === "choosing") confirmButton.focus();
+  });
+  ignoreButton.addEventListener("click", () => {
+    // The buttons are disabled while ignoring: the focus goes to the sheet, rather than being lost.
+    heading.focus();
+    editing.ignore();
   });
   list.addEventListener("click", (event) => {
     const button = (event.target as Element).closest<HTMLButtonElement>("button[data-day]");
@@ -183,16 +229,26 @@ export function setUpEditingSheet(
    * shown otherwise; and all of it again when `retelling`.
    */
   const toTell = (state: EditingState, current: Texts, retelling: boolean): string => {
+    if (state.step === "ignoring") return current.editIgnoring(previewedPoints(state));
+    if (state.step === "confirming") {
+      if (state.ignoreFailure) return ignoreFailureText(state.ignoreFailure, current);
+      return `${current.editCannotUndo} ${plainText(confirmationOf(state, current))} ${mapCaptionOf(state, current)}`;
+    }
     if (state.step !== "choosing") return "";
     if (state.failure) return current.editDaysFailure(state.failure);
     if (state.asking || !state.days) return lastTold;
-    if (state.days.length === 0) return nothingThere(state, current);
+    const empty = state.days.length === 0;
+    if (state.ignoreFailure) {
+      const after = empty ? nothingThere(state, current) : current.editChosen(state.chosenPoints, state.chosen.size);
+      return `${ignoreFailureText(state.ignoreFailure, current)} ${after}`;
+    }
+    if (empty) return nothingThere(state, current);
     const { preview } = state;
     const working = previewStatus(preview, current);
     if (working !== null) return working;
     if (preview.status === "told") {
       const before = shown.preview;
-      if (retelling || before.status !== "told" || before.told !== preview.told) {
+      if (retelling || shown.step !== state.step || before.status !== "told" || before.told !== preview.told) {
         return `${figuresOf(preview.told, current).join(". ")}.`;
       }
       if (before.asLeft === preview.asLeft) return lastTold;
@@ -202,11 +258,42 @@ export function setUpEditingSheet(
     return state.days === shown.days && lastTold !== "" ? chosen : `${current.editDaysFound(state.days.length)}. ${chosen}`;
   };
 
+  /** What ignoring the Points chosen does, as the confirmation says it. */
+  const confirmationOf = (state: EditingState, current: Texts): string =>
+    current.editConfirmation(previewedPoints(state), state.chosen.size);
+
+  /** What the map shows while confirming: how ignoring would leave it, or the same, as it changes nothing. */
+  const mapCaptionOf = (state: EditingState, current: Texts): string =>
+    state.preview.status === "told" && !state.preview.told.changesTheMap ? current.editNothingChanges : current.editConfirmShown;
+
+  /** What the sheet's status line says of `state`, and whether it tells a failure. */
+  const statusOf = (state: EditingState, current: Texts): { text: string; error: boolean } => {
+    const failed = (text: string) => ({ text, error: true });
+    const said = (text: string) => ({ text, error: false });
+    switch (state.step) {
+      case "ignoring":
+        return said(current.editIgnoring(previewedPoints(state)));
+      case "confirming":
+        return state.ignoreFailure ? failed(ignoreFailureText(state.ignoreFailure, current)) : said("");
+      case "choosing": {
+        if (state.failure) return failed(current.editDaysFailure(state.failure));
+        if (state.asking) return said(current.editAsking);
+        if (state.ignoreFailure) return failed(ignoreFailureText(state.ignoreFailure, current));
+        if (state.days?.length === 0) return said(nothingThere(state, current));
+        const { preview } = state;
+        const working = previewStatus(preview, current);
+        return preview.status === "failed" ? failed(working ?? "") : said(working ?? "");
+      }
+      default:
+        return said("");
+    }
+  };
+
   const render = (state: EditingState, retelling = false) => {
     const current = texts();
     sheet.hidden = state.step === "off";
     const choosing = state.step === "choosing";
-    hint.hidden = choosing;
+    hint.hidden = state.step !== "placing";
     radius.hidden = !choosing;
     if (state.circle) {
       const meters = state.circle.radiusMeters;
@@ -247,20 +334,30 @@ export function setUpEditingSheet(
     figures.hidden = !answered;
     asLeft.hidden = !answered?.told.changesTheMap;
     asLeft.textContent = answered?.asLeft ? current.editAsIs : current.editAsLeft;
+    const points = previewedPoints(state);
+    confirmButton.hidden = points === 0;
+    if (points > 0) confirmButton.textContent = current.editConfirm(points);
 
-    sheet.setAttribute("aria-busy", String(state.asking || preview.status === "asking"));
-    const failed = state.failure !== null || preview.status === "failed";
-    retry.hidden = !choosing || !failed;
-    status.dataset.state = failed ? "error" : "";
-    status.textContent = !choosing
-      ? ""
-      : state.failure
-        ? current.editDaysFailure(state.failure)
-        : state.asking
-          ? current.editAsking
-          : state.days?.length === 0
-            ? nothingThere(state, current)
-            : (previewStatus(preview, current) ?? "");
+    const ignoring = state.step === "ignoring";
+    confirmation.hidden = state.step !== "confirming" && !ignoring;
+    if (!confirmation.hidden) {
+      const confirmationNow = confirmationOf(state, current);
+      if (confirmationNow !== confirmationShown) confirmationText.replaceChildren(...richText(document, confirmationNow));
+      confirmationShown = confirmationNow;
+      mapCaption.textContent = mapCaptionOf(state, current);
+      ignoreButton.textContent = current.editIgnore(points);
+    }
+    backButton.disabled = ignoring;
+    ignoreButton.disabled = ignoring;
+    // Once asked to ignore, the Points are ignored or not as the server tells: leaving would change nothing.
+    closeButton.disabled = ignoring;
+
+    sheet.setAttribute("aria-busy", String(state.asking || preview.status === "asking" || ignoring));
+    const retriable = state.failure !== null || preview.status === "failed";
+    retry.hidden = !choosing || !retriable;
+    const said = statusOf(state, current);
+    status.dataset.state = said.error ? "error" : "";
+    status.textContent = said.text;
 
     const telling = toTell(state, current, retelling);
     if (telling !== lastTold || (retelling && telling !== "")) told.textContent = telling;

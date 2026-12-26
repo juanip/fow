@@ -197,12 +197,23 @@
         <button type="button" class="ask-preview" data-text="editPreview"></button>
         <ul class="figures"></ul>
         <button type="button" class="as-left" hidden></button>
+        <button type="button" class="confirm" hidden></button>
+      </div>
+      <div class="confirmation" hidden>
+        <p class="warning"><strong data-text="editCannotUndo"></strong> <span class="what"></span></p>
+        <p class="shown"></p>
+        <div class="buttons">
+          <button type="button" class="back" data-text="editBack"></button>
+          <button type="button" class="ignore"></button>
+        </div>
       </div>
       <p class="status"></p>
       <button type="button" class="retry" data-text="editRetry" hidden></button>
       <div class="days" role="group" data-label="editDays" hidden></div>
       <output class="told visually-hidden" aria-live="polite"></output>
     </section>
+
+    <output id="told-briefly" aria-live="polite"></output>
 
     <script type="module" src="./main.ts"></script>
   </body>

@@ -331,6 +331,20 @@ describe("the texts of editing the map", () => {
         texts.editAsIs,
         texts.editShownAsLeft,
         texts.editShownAsIs,
+        texts.editConfirm(1),
+        texts.editConfirm(34),
+        texts.editCannotUndo,
+        texts.editConfirmation(1, 1),
+        texts.editConfirmation(34, 2),
+        texts.editConfirmShown,
+        texts.editBack,
+        texts.editIgnore(34),
+        texts.editIgnoring(34),
+        texts.editIgnored(1),
+        texts.editIgnored(34),
+        texts.editIgnoreFailure({ reason: "unreachable" }),
+        texts.editIgnoreFailure({ reason: "failed", status: 500 }),
+        texts.editChoiceChanged,
       ];
       expect(editing.join(" ")).not.toMatch(/ocult|borr|elimin|hide|delet|remov/i);
     }
@@ -391,5 +405,85 @@ describe("the texts of editing the map", () => {
     expect(english.editAsIs).toBe("See how it is");
     expect(spanish.editShownAsLeft).toBe("El mapa muestra cómo quedaría.");
     expect(english.editShownAsIs).toBe("The map shows how it is.");
+  });
+});
+
+describe("the texts of ignoring the Points chosen", () => {
+  const cartographerSpanish = textsFor("es", cartographer.thematicNames);
+  const cartographerEnglish = textsFor("en", cartographer.thematicNames);
+
+  test("the button opening the confirmation tells how many Points, in singular and plural", () => {
+    expect(spanish.editConfirm(34)).toBe("Ignorar 34 puntos…");
+    expect(spanish.editConfirm(1)).toBe("Ignorar 1 punto…");
+    expect(english.editConfirm(1_234)).toBe("Ignore 1,234 points…");
+    expect(english.editConfirm(1)).toBe("Ignore 1 point…");
+  });
+
+  test("the confirmation warns that it can't be undone from the app", () => {
+    expect(spanish.editCannotUndo).toBe("No se puede deshacer desde la app.");
+    expect(english.editCannotUndo).toBe("This can't be undone from the app.");
+  });
+
+  test("the confirmation tells the Points and days, where they stop counting, and that importing won't bring them back", () => {
+    expect(cartographerSpanish.editConfirmation(34, 2)).toBe(
+      "Estos 34 puntos, de 2 días, dejan de verse y de contar en el mapa y en *Bitácora*, y no vuelven al importar de nuevo.",
+    );
+    expect(cartographerSpanish.editConfirmation(1_200, 1)).toBe(
+      "Estos 1200 puntos, de un día, dejan de verse y de contar en el mapa y en *Bitácora*, y no vuelven al importar de nuevo.",
+    );
+    expect(cartographerSpanish.editConfirmation(1, 1)).toBe(
+      "Este punto deja de verse y de contar en el mapa y en *Bitácora*, y no vuelve al importar de nuevo.",
+    );
+    expect(cartographerEnglish.editConfirmation(34, 2)).toBe(
+      "These 34 points, from 2 days, stop showing and counting on the map and in *Logbook*, and importing them again won't bring them back.",
+    );
+    expect(cartographerEnglish.editConfirmation(5, 1)).toBe(
+      "These 5 points, from one day, stop showing and counting on the map and in *Logbook*, and importing them again won't bring them back.",
+    );
+    expect(cartographerEnglish.editConfirmation(1, 1)).toBe(
+      "This point stops showing and counting on the map and in *Logbook*, and importing it again won't bring it back.",
+    );
+  });
+
+  test("the confirmation calls the Journal by the domain's term without a Skin's name", () => {
+    expect(spanish.editConfirmation(1, 1)).toContain("en el mapa y en *Diario*");
+    expect(english.editConfirmation(1, 1)).toContain("on the map and in *Journal*");
+  });
+
+  test("the confirmation says the map shows the result, and offers going back or ignoring", () => {
+    expect(spanish.editConfirmShown).toBe("El mapa ya muestra cómo queda.");
+    expect(english.editConfirmShown).toBe("The map already shows how it will be.");
+    expect(spanish.editBack).toBe("Volver");
+    expect(english.editBack).toBe("Back");
+    expect(spanish.editIgnore(34)).toBe("Ignorar 34 puntos");
+    expect(spanish.editIgnore(1)).toBe("Ignorar 1 punto");
+    expect(english.editIgnore(1)).toBe("Ignore 1 point");
+  });
+
+  test("while ignoring, and once done, tell how many Points", () => {
+    expect(spanish.editIgnoring(34)).toBe("Ignorando 34 puntos…");
+    expect(english.editIgnoring(1)).toBe("Ignoring 1 point…");
+    expect(spanish.editIgnored(34)).toBe("Se ignoraron 34 puntos.");
+    expect(spanish.editIgnored(1)).toBe("Se ignoró 1 punto.");
+    expect(english.editIgnored(34)).toBe("34 points ignored.");
+    expect(english.editIgnored(1)).toBe("1 point ignored.");
+  });
+
+  test("a failure to ignore tells why", () => {
+    expect(spanish.editIgnoreFailure({ reason: "unreachable" })).toBe(
+      "Sin conexión con el servidor: no se pudieron ignorar los puntos.",
+    );
+    expect(english.editIgnoreFailure({ reason: "failed", status: 500 })).toBe(
+      "Something failed on the server (error 500): the points couldn't be ignored.",
+    );
+  });
+
+  test("a choice whose Points changed since the preview says nothing was ignored, and to look again", () => {
+    expect(spanish.editChoiceChanged).toBe(
+      "Los puntos elegidos cambiaron desde que viste qué cambia, así que no se ignoró ninguno. Revisá los días y volvé a ver qué cambia.",
+    );
+    expect(english.editChoiceChanged).toBe(
+      "The points chosen changed since you saw what changes, so none was ignored. Check the days and see what changes again.",
+    );
   });
 });
