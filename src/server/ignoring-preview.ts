@@ -31,7 +31,8 @@ export async function previewIgnoring(
 ): Promise<IgnoringPreview> {
   const { rows: lastPieces } = await client.query<{ id: string }>("SELECT coalesce(max(id), 0)::text AS id FROM leg");
   const lastPiece = lastPieces[0]?.id ?? "0";
-  const points = await ignoreChosenPoints(client, settings, choice, { keepPreviousZones: true });
+  // The overview of the zones is left as it was: the transaction is rolled back, and nothing here reads it.
+  const points = await ignoreChosenPoints(client, settings, choice, { keepPreviousZones: true, refreshOverview: false });
   if (points === 0) return nothingChanges(0);
 
   // Only the zones that changed (each a kind in a cell) can change what the map shows, and only where they changed:

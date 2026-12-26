@@ -88,7 +88,7 @@ export async function recomputeOutdatedZones(client: pg.ClientBase, settings: Se
 export async function recomputeZones(
   client: pg.ClientBase,
   settings: Settings,
-  { keepPreviousZones = false }: ZoneUpdate = {},
+  { keepPreviousZones = false, refreshOverview = true }: ZoneUpdate = {},
 ): Promise<void> {
   await lockExploration(client);
   await client.query("DELETE FROM exploration");
@@ -128,7 +128,7 @@ export async function recomputeZones(
   await client.query("CREATE TEMP TABLE fed (id bigint PRIMARY KEY) ON COMMIT DROP");
   await client.query("INSERT INTO fed SELECT id FROM leg");
   await addToZones(client, settings, { keepPreviousZones });
-  await refreshZoneOverview(client);
+  if (refreshOverview) await refreshZoneOverview(client);
 }
 
 /** How `updateZones` may be asked to work. */
@@ -138,6 +138,12 @@ export interface ZoneUpdate {
    * and its geometry, none for a zone it adds. The table lasts until the transaction ends.
    */
   keepPreviousZones?: boolean;
+  /**
+   * Whether to bring the overview of the zones up to date with the zones it changes: yes, unless the transaction is
+   * to be rolled back, as a preview's is. Left as it was, the overview is outdated for the cells whose zones changed,
+   * and the Fog Query brings it up to date before reading it.
+   */
+  refreshOverview?: boolean;
 }
 
 /**
@@ -148,7 +154,7 @@ export interface ZoneUpdate {
 export async function updateZones(
   client: pg.ClientBase,
   settings: Settings,
-  { keepPreviousZones = false }: ZoneUpdate = {},
+  { keepPreviousZones = false, refreshOverview = true }: ZoneUpdate = {},
 ): Promise<void> {
   await lockExploration(client);
   if (keepPreviousZones) {
@@ -164,7 +170,7 @@ export async function updateZones(
     if (keepPreviousZones) {
       await client.query("INSERT INTO previous_zone SELECT cell_x, cell_y, kind, geom FROM zone ON CONFLICT DO NOTHING");
     }
-    await recomputeZones(client, settings, { keepPreviousZones });
+    await recomputeZones(client, settings, { keepPreviousZones, refreshOverview });
     return;
   }
   // A Point that counts and brings no piece is new, or was imprecise until now; one whose pieces were derived while it
@@ -292,7 +298,7 @@ export async function updateZones(
      ON CONFLICT DO NOTHING`,
   );
   await addToZones(client, settings, { keepPreviousZones });
-  await refreshZoneOverview(client);
+  if (refreshOverview) await refreshZoneOverview(client);
   await client.query("DROP TABLE changed, relegged, reinferred, remade_cell");
 }
 

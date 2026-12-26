@@ -1,6 +1,48 @@
+import { setTimeout as sleep } from "node:timers/promises";
 import type { Rectangle } from "../../src/server/fog-query.ts";
+import { refreshZoneOverview } from "../../src/server/zone-overview.ts";
 import type { ZoneKind } from "../../src/shared/zone-kind.ts";
 import { withClient } from "./database.ts";
+
+/** How often `whileTheOverviewIsBeingRefreshed` looks for someone waiting for the overview. */
+const WAITING_POLL_MS = 20;
+
+/**
+ * Runs `work` while another connection is bringing the overview of the zones up to date, as the Fog Query does when it
+ * finds it outdated, and tells what `work` gave. Should anything wait for that overview meanwhile, the other connection
+ * lets go of it, and this throws: `work` was not to wait for the overview.
+ */
+export async function whileTheOverviewIsBeingRefreshed<T>(databaseUrl: string, work: () => Promise<T>): Promise<T> {
+  return withClient(databaseUrl, async (refreshing) => {
+    await refreshing.query("BEGIN");
+    await refreshZoneOverview(refreshing);
+    const outcome = work().then(
+      (value) => ({ value }),
+      (error: unknown) => ({ error }),
+    );
+    const someoneWaits = async () => {
+      const { rows } = await refreshing.query<{ waiting: boolean }>(
+        `SELECT EXISTS (SELECT FROM pg_locks
+                         WHERE locktype = 'advisory' AND NOT granted
+                           AND database = (SELECT oid FROM pg_database WHERE datname = current_database())) AS waiting`,
+      );
+      return rows[0]?.waiting ?? false;
+    };
+    for (;;) {
+      const settled = await Promise.race([outcome, sleep(WAITING_POLL_MS).then(() => undefined)]);
+      if (settled) {
+        await refreshing.query("ROLLBACK");
+        if ("error" in settled) throw settled.error;
+        return settled.value;
+      }
+      if (await someoneWaits()) {
+        await refreshing.query("ROLLBACK");
+        await outcome;
+        throw new Error("It waited for the overview of the zones to be brought up to date");
+      }
+    }
+  });
+}
 
 /**
  * Stores zones of a kind straight into the database, each a Sight Radius circle (100 m) around a center. For states no

@@ -17,6 +17,7 @@ import {
 } from "./support/ignored-points.ts";
 import { metersAway, metersFromSpot } from "./support/spot.ts";
 import { positionSignal, timeline } from "./support/timeline-builder.ts";
+import { whileTheOverviewIsBeingRefreshed } from "./support/zones.ts";
 
 let databaseUrl: string;
 let app: App;
@@ -60,6 +61,9 @@ function circleAt(northMeters: number, eastMeters: number, radiusMeters: number)
 const previewedAtMeters = (preview: IgnoringPreview, northMeters: number, eastMeters: number) =>
   previewedZoneAt(preview, ...metersAway(northMeters, eastMeters));
 
+/** A zoom level from which the map is seen from far: it shows the overview of the zones. */
+const FAR_ZOOM = 10;
+
 /** The zones the place this many meters north and east of the spot shows as. */
 const zonesAtMeters = (northMeters: number, eastMeters: number) => zonesAt(app, ...metersAway(northMeters, eastMeters));
 
@@ -101,6 +105,17 @@ describe("The preview of ignoring Points", () => {
     expect(await zonesAtMeters(...ASTRAY)).toEqual(["explored"]);
     expect(await zonesAtMeters(0, 0)).toEqual([]);
     expect(await pointsChosen(app, circleAt(...ASTRAY, 200))).toBe(1);
+  });
+
+  it("leaves the map seen from far as it was, without waiting for it", async () => {
+    await importPositions(...aTripWithAStrayPosition());
+
+    const preview = await whileTheOverviewIsBeingRefreshed(databaseUrl, () =>
+      previewIgnoring(app, circleAt(...ASTRAY, 200)),
+    );
+
+    expect(previewedAtMeters(preview, ...ASTRAY)).toBeNull();
+    expect(await zonesAt(app, ...metersAway(...ASTRAY), FAR_ZOOM)).toEqual(["explored"]);
   });
 
   it("says what the map shows after ignoring the same Points", async () => {

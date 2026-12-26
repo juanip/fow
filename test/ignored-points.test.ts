@@ -16,7 +16,7 @@ import { importAssets } from "./support/immich.ts";
 import { livePoint, recordLivePoints } from "./support/live-exploration.ts";
 import { metersAway } from "./support/spot.ts";
 import { positionSignal, timeline } from "./support/timeline-builder.ts";
-import { storeCircles } from "./support/zones.ts";
+import { storeCircles, whileTheOverviewIsBeingRefreshed } from "./support/zones.ts";
 
 let databaseUrl: string;
 let app: App;
@@ -59,6 +59,9 @@ async function importPositions(...rawSignals: unknown[]) {
 /** The zones the place this many meters north and east of the spot shows as. */
 const zonesAtMeters = (northMeters: number, eastMeters: number) => zonesAt(app, ...metersAway(northMeters, eastMeters));
 
+/** A zoom level from which the map is seen from far: it shows the overview of the zones. */
+const FAR_ZOOM = 10;
+
 /** Whether the place this many meters north and east of the spot shows as explored. */
 const isExploredAtMeters = (northMeters: number, eastMeters: number) =>
   isExplored(app, ...metersAway(northMeters, eastMeters));
@@ -89,6 +92,16 @@ describe("Ignoring Points", () => {
     expect(await zonesAtMeters(0, 0), "between its neighbours").toEqual(["explored"]);
     expect(await zonesAtMeters(...WEST)).toEqual(["explored"]);
     expect(await zonesAtMeters(...EAST)).toEqual(["explored"]);
+  });
+
+  it("brings the map seen from far up to date itself", async () => {
+    await importPositions(...aTripWithAStrayPosition());
+    const fromFar = () => zonesAt(app, ...metersAway(...ASTRAY), FAR_ZOOM);
+    expect(await fromFar(), "before").toEqual(["explored"]);
+
+    await ignorePoints(app, circleAt(...ASTRAY, 200), 1);
+
+    expect(await whileTheOverviewIsBeingRefreshed(databaseUrl, fromFar)).toEqual([]);
   });
 
   it("leaves cleared what other Points clear too, and the same spot on other days", async () => {
