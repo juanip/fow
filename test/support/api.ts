@@ -32,6 +32,9 @@ export async function queryFog(app: App, rectangle: Rectangle, zoom: number): Pr
   return response.json<FogQueryResult>();
 }
 
+/** A zoom level from which the map is seen from far: the Fog Query reads the overview of the zones. */
+export const FAR_ZOOM = 10;
+
 /** The zones the spot shows as on the map at the zoom level (street level unless told otherwise): none under the Fog. */
 export async function zonesAt(app: App, lat: number, lon: number, zoom = 18): Promise<ZoneKind[]> {
   // A rectangle about 1 m across: the Fog Query returns a zone for it only if the spot lies in that zone.

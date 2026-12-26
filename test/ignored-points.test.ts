@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { buildApp, type App } from "../src/server/app.ts";
 import { DEFAULT_SETTINGS } from "../src/server/settings.ts";
 import {
+  FAR_ZOOM,
   historyIsEmpty,
   importTimeline,
   isExplored,
@@ -58,9 +59,6 @@ async function importPositions(...rawSignals: unknown[]) {
 
 /** The zones the place this many meters north and east of the spot shows as. */
 const zonesAtMeters = (northMeters: number, eastMeters: number) => zonesAt(app, ...metersAway(northMeters, eastMeters));
-
-/** A zoom level from which the map is seen from far: it shows the overview of the zones. */
-const FAR_ZOOM = 10;
 
 /** Whether the place this many meters north and east of the spot shows as explored. */
 const isExploredAtMeters = (northMeters: number, eastMeters: number) =>

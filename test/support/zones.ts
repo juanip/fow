@@ -10,7 +10,8 @@ const WAITING_POLL_MS = 20;
 /**
  * Runs `work` while another connection is bringing the overview of the zones up to date, as the Fog Query does when it
  * finds it outdated, and tells what `work` gave. Should anything wait for that overview meanwhile, the other connection
- * lets go of it, and this throws: `work` was not to wait for the overview.
+ * lets go of it, and this throws: `work` was not to wait for the overview. Only that wait is told apart: `work` waiting
+ * for anything else hangs until the test times out.
  */
 export async function whileTheOverviewIsBeingRefreshed<T>(databaseUrl: string, work: () => Promise<T>): Promise<T> {
   return withClient(databaseUrl, async (refreshing) => {
@@ -22,9 +23,10 @@ export async function whileTheOverviewIsBeingRefreshed<T>(databaseUrl: string, w
     );
     const someoneWaits = async () => {
       const { rows } = await refreshing.query<{ waiting: boolean }>(
-        `SELECT EXISTS (SELECT FROM pg_locks
-                         WHERE locktype = 'advisory' AND NOT granted
-                           AND database = (SELECT oid FROM pg_database WHERE datname = current_database())) AS waiting`,
+        `SELECT EXISTS (SELECT FROM pg_locks AS held
+                           JOIN pg_locks AS waiting USING (locktype, database, classid, objid, objsubid)
+                         WHERE held.locktype = 'advisory' AND held.pid = pg_backend_pid() AND held.granted
+                           AND NOT waiting.granted) AS waiting`,
       );
       return rows[0]?.waiting ?? false;
     };

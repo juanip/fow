@@ -2,7 +2,7 @@ import pg from "pg";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { buildApp, type App } from "../src/server/app.ts";
 import { lockExploration } from "../src/server/exploration.ts";
-import { importTimeline, zonesAt } from "./support/api.ts";
+import { FAR_ZOOM, importTimeline, zonesAt } from "./support/api.ts";
 import { freshDatabase } from "./support/fresh-database.ts";
 import { syntheticAsset } from "./support/fake-immich.ts";
 import { importAssets } from "./support/immich.ts";
@@ -60,9 +60,6 @@ function circleAt(northMeters: number, eastMeters: number, radiusMeters: number)
 /** The zone the place this many meters north and east of the spot would show, as the preview tells it. */
 const previewedAtMeters = (preview: IgnoringPreview, northMeters: number, eastMeters: number) =>
   previewedZoneAt(preview, ...metersAway(northMeters, eastMeters));
-
-/** A zoom level from which the map is seen from far: it shows the overview of the zones. */
-const FAR_ZOOM = 10;
 
 /** The zones the place this many meters north and east of the spot shows as. */
 const zonesAtMeters = (northMeters: number, eastMeters: number) => zonesAt(app, ...metersAway(northMeters, eastMeters));

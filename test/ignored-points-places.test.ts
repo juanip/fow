@@ -129,36 +129,36 @@ describe("The preview of ignoring Points", () => {
     // A city on the way north, where the Leg passes from one cell of the grid into the next, so that the Explored Zones
     // of both make it known; and, around the stray position, a larger town than Corvel, a village and a neighbourhood.
     const edge = Math.ceil((metersAway(25_000, 0)[0] + 90) / CELL_DEGREES) * CELL_DEGREES - 90;
-    const brisa = { ...place(4, "Brisa", 0, 500, asCity), lat: edge };
-    const dunmore = place(5, "Dunmore", 29_500, 300, { population: 90_000 });
-    const esk = place(6, "Esk", 30_000, 200, asVillage);
-    const fenn = place(7, "Fenn", 29_900, 0, asNeighbourhood);
-    await startWith([ardencia, corvel, brisa, dunmore, esk, fenn]);
+    const brisquel = { ...place(4, "Brisquel", 0, 500, asCity), lat: edge };
+    const dunmarrow = place(5, "Dunmarrow", 29_500, 300, { population: 90_000 });
+    const eskaveth = place(6, "Eskaveth", 30_000, 200, asVillage);
+    const fenlowe = place(7, "Fenlowe", 29_900, 0, asNeighbourhood);
+    await startWith([ardencia, corvel, brisquel, dunmarrow, eskaveth, fenlowe]);
     await travel(at(0, 0, may(3)), at(30_000, 0, may(4)), at(0, 0, may(5)));
 
     const response = await sendPreview(app, circle(30_000, 0, ["2024-05-04"]));
 
     expect(response.statusCode).toBe(200);
     expect(response.json<IgnoringPreview>().knownPlacesLost.map((lost) => lost.name)).toEqual([
-      "Brisa",
-      "Dunmore",
+      "Brisquel",
+      "Dunmarrow",
       "Corvel",
-      "Esk",
-      "Fenn",
+      "Eskaveth",
+      "Fenlowe",
     ]);
   });
 
   it("leaves out a place that another trip keeps known, through an Explored Zone ignoring them leaves as it was", async () => {
     // A city 1 km east of the way north, which another trip, from the east, ends 1.5 km east of: its Legs lie in
     // other cells of the grid than the stray position's.
-    const gale = place(4, "Gale", 20_000, 1_000, asCity);
-    await startWith([ardencia, corvel, gale]);
+    const galdrin = place(4, "Galdrin", 20_000, 1_000, asCity);
+    await startWith([ardencia, corvel, galdrin]);
     await travel(at(0, 0, may(3)), at(30_000, 0, may(4)), at(0, 0, may(5)), at(0, 12_000, may(6)), at(20_000, 2_500, may(7)));
 
     const response = await sendPreview(app, circle(30_000, 0, ["2024-05-04"]));
 
     expect(response.statusCode).toBe(200);
     expect(response.json<IgnoringPreview>().knownPlacesLost.map((lost) => lost.name)).toEqual(["Corvel"]);
-    expect(await knownPlaces()).toContain("Gale");
+    expect(await knownPlaces()).toContain("Galdrin");
   });
 });

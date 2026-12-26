@@ -42,7 +42,6 @@ export async function previewIgnoring(
 ): Promise<IgnoringPreview> {
   const { rows: lastPieces } = await client.query<{ id: string }>("SELECT coalesce(max(id), 0)::text AS id FROM leg");
   const lastPiece = lastPieces[0]?.id ?? "0";
-  // The overview of the zones is left as it was: the transaction is rolled back, and nothing here reads it.
   const points = await ignoreChosenPoints(client, settings, choice, { keepPreviousZones: true, refreshOverview: false });
   if (points === 0) return nothingChanges(0);
 
@@ -63,11 +62,11 @@ export async function previewIgnoring(
               ST_Dump(ST_SymDifference(coalesce(previous.geom, ${EMPTY_POLYGON}), coalesce(now.geom, ${EMPTY_POLYGON}))) AS part
         WHERE ST_Dimension(part.geom) = 2 AND NOT ST_IsEmpty(ST_Buffer(part.geom, -$1::float8))
         GROUP BY previous.cell_x, previous.cell_y
-     ), state AS (
-       SELECT region.cell_x, region.cell_y, zones.state, zones.kind,
+     ), clipped AS (
+       SELECT region.cell_x, region.cell_y, zones.moment, zones.kind,
               ST_CollectionExtract(ST_Intersection(zones.geom, region.geom), 3) AS geom
          FROM region,
-              LATERAL (SELECT 'after' AS state, zone.kind, zone.geom FROM zone WHERE zone.geom && region.geom
+              LATERAL (SELECT 'after' AS moment, zone.kind, zone.geom FROM zone WHERE zone.geom && region.geom
                         UNION ALL
                        SELECT 'before', zone.kind, zone.geom
                          FROM zone
@@ -80,16 +79,16 @@ export async function previewIgnoring(
                          FROM previous_zone AS previous
                         WHERE previous.geom && region.geom) AS zones
      ), covered AS (
-       SELECT region.cell_x, region.cell_y, states.state,
-              coalesce(ST_Union(state.geom) FILTER (WHERE state.kind = 'explored'), ${EMPTY_POLYGON}) AS explored,
-              coalesce(ST_Union(state.geom) FILTER (WHERE state.kind = 'inferred'), ${EMPTY_POLYGON}) AS inferred,
-              coalesce(ST_Union(state.geom) FILTER (WHERE state.kind = 'transit'), ${EMPTY_POLYGON}) AS transit
+       SELECT region.cell_x, region.cell_y, moments.moment,
+              coalesce(ST_Union(clipped.geom) FILTER (WHERE clipped.kind = 'explored'), ${EMPTY_POLYGON}) AS explored,
+              coalesce(ST_Union(clipped.geom) FILTER (WHERE clipped.kind = 'inferred'), ${EMPTY_POLYGON}) AS inferred,
+              coalesce(ST_Union(clipped.geom) FILTER (WHERE clipped.kind = 'transit'), ${EMPTY_POLYGON}) AS transit
          FROM region
-              CROSS JOIN (VALUES ('before'), ('after')) AS states (state)
-              LEFT JOIN state USING (cell_x, cell_y, state)
-        GROUP BY region.cell_x, region.cell_y, states.state
+              CROSS JOIN (VALUES ('before'), ('after')) AS moments (moment)
+              LEFT JOIN clipped USING (cell_x, cell_y, moment)
+        GROUP BY region.cell_x, region.cell_y, moments.moment
      ), shown AS (
-       SELECT covered.cell_x, covered.cell_y, covered.state,
+       SELECT covered.cell_x, covered.cell_y, covered.moment,
               ${onTheGrid("covered.explored")} AS explored,
               ${onTheGrid("ST_Difference(covered.inferred, covered.explored)")} AS inferred,
               ${onTheGrid("ST_Difference(covered.transit, ST_Union(covered.explored, covered.inferred))")} AS transit,
@@ -104,7 +103,7 @@ export async function previewIgnoring(
                               ('inferred', ST_Difference(after.inferred, before.inferred)),
                               ('transit', ST_Difference(after.transit, before.transit)),
                               (NULL, ST_Difference(after.fog, before.fog))) AS of_zone (zone, geom)
-        WHERE after.state = 'after' AND before.state = 'before'
+        WHERE after.moment = 'after' AND before.moment = 'before'
         GROUP BY of_zone.zone
      ), part AS (
        SELECT became.zone, part.geom

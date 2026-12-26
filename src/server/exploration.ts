@@ -139,9 +139,9 @@ export interface ZoneUpdate {
    */
   keepPreviousZones?: boolean;
   /**
-   * Whether to bring the overview of the zones up to date with the zones it changes: yes, unless the transaction is
-   * to be rolled back, as a preview's is. Left as it was, the overview is outdated for the cells whose zones changed,
-   * and the Fog Query brings it up to date before reading it.
+   * Whether to bring the overview of the zones up to date with the zones changed: yes, unless the transaction is to be
+   * rolled back, as a preview's is. Left as it was, the overview is outdated for the cells whose zones changed, and the
+   * Fog Query brings it up to date before reading it.
    */
   refreshOverview?: boolean;
 }
