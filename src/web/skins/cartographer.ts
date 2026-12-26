@@ -211,6 +211,12 @@ export const cartographer: Skin = {
       "icon-halo-blur": byPrintAge(0, 4, 800, 0),
     },
   },
+  // Drawn with a compass in oxblood ink: a faint wash inside, a dashed edge and a pricked centre.
+  editCircle: {
+    fill: { "fill-color": OXBLOOD, "fill-opacity": 0.12 },
+    edge: { "line-color": OXBLOOD, "line-width": 2.5, "line-dasharray": [3, 1.5] },
+    centre: { "circle-color": OXBLOOD, "circle-radius": 4, "circle-stroke-color": PAPER, "circle-stroke-width": 1.5 },
+  },
   // Written in sepia italics on a paper ribbon beside the feet, half a foot high; bold, ribbon and name, while the map
   // follows the explorer.
   explorerName: {

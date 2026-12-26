@@ -7,7 +7,7 @@ import { importTimeline } from "./support/api.ts";
 import { freshDatabase } from "./support/fresh-database.ts";
 import { asCity, asTown, place, startWithGazetteer } from "./support/gazetteer-app.ts";
 import { geoNamesDirectory, type SyntheticPlace } from "./support/geonames.ts";
-import { ignorePoints, pointsChosen } from "./support/ignored-points.ts";
+import { daysAround, ignorePoints, pointsChosen } from "./support/ignored-points.ts";
 import { metersAway } from "./support/spot.ts";
 import { timelineJson, type PathStep } from "./support/timeline-builder.ts";
 
@@ -98,6 +98,11 @@ describe("Ignored Points in the places", () => {
     await startWith([{ ...ardencia, timeZone: "Pacific/Kiritimati" }]);
     await travel(at(0, 0, may(1, 9)), at(0, 0, may(1, 11)));
 
+    const { days: _all, ...around } = circle(0, 0, []);
+    expect(await daysAround(app, around)).toEqual([
+      { day: "2024-05-02", points: 1 },
+      { day: "2024-05-01", points: 1 },
+    ]);
     expect(await pointsChosen(app, circle(0, 0, ["2024-05-01"]))).toBe(1);
     expect(await ignorePoints(app, circle(0, 0, ["2024-05-02"]), 1)).toBe(1);
 

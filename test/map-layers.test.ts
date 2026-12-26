@@ -1,3 +1,4 @@
+import type { FeatureCollection } from "geojson";
 import type * as maplibregl from "maplibre-gl";
 import type { LayerSpecification } from "maplibre-gl";
 import { describe, expect, test } from "vitest";
@@ -7,6 +8,7 @@ import {
   ageFootprints,
   markerAt,
   showCurrentPosition,
+  showEditCircle,
   showFootprints,
   showZones,
   styleFor,
@@ -333,5 +335,63 @@ describe("the footprints", () => {
       [{ source, id: 7 }, { age: 1500 }],
       [{ source, id: 8 }, { age: 500 }],
     ]);
+  });
+});
+
+describe("the circle placed while editing the map", () => {
+  /** The distance between two places on the globe, in meters, as the server measures it within a hair. */
+  const metersBetween = (a: { lat: number; lon: number }, b: { lat: number; lon: number }) => {
+    const radians = (degrees: number) => (degrees * Math.PI) / 180;
+    const h =
+      Math.sin(radians(b.lat - a.lat) / 2) ** 2 +
+      Math.cos(radians(a.lat)) * Math.cos(radians(b.lat)) * Math.sin(radians(b.lon - a.lon) / 2) ** 2;
+    return 2 * 6_371_009 * Math.asin(Math.sqrt(h));
+  };
+
+  /** The circle's layers, from the bottom up, and the source they draw. */
+  const circleLayers = () => styleFor(DEFAULT_SKIN, "es").layers.filter((layer) => layer.id.startsWith("edit-circle"));
+
+  // A marker of the page, over the map, makes the map stutter while it moves on a phone: the map draws it itself.
+  test("is drawn by the map, above the Fog and the names, below the explorer, in the Skin's looks", () => {
+    const ids = layerIds();
+    const layers = circleLayers();
+
+    expect(layers.map((layer) => layer.type)).toEqual(["fill", "line", "circle"]);
+    for (const layer of layers) {
+      expect(ids.indexOf(layer.id)).toBeGreaterThan(ids.indexOf("place-names"));
+      expect(ids.indexOf(layer.id)).toBeLessThan(ids.indexOf("current-position"));
+    }
+    expect(layers.map((layer) => ("paint" in layer ? layer.paint : undefined))).toEqual([
+      DEFAULT_SKIN.editCircle.fill,
+      DEFAULT_SKIN.editCircle.edge,
+      DEFAULT_SKIN.editCircle.centre,
+    ]);
+  });
+
+  test("is drawn as wide as its radius on the globe, around its centre", () => {
+    const [fill] = circleLayers();
+    const source = fill && "source" in fill ? fill.source : "";
+    const { map, data } = recordingMap();
+
+    showEditCircle(map, { centre: { lat: 60, lon: 10 }, radiusMeters: 5000 });
+
+    const drawn = data.get(source) as FeatureCollection;
+    const ring = drawn.features.flatMap((feature) =>
+      feature.geometry.type === "Polygon" ? feature.geometry.coordinates[0] ?? [] : [],
+    );
+    expect(ring.length).toBeGreaterThan(32);
+    expect(ring[0]).toEqual(ring.at(-1));
+    for (const [lon = 0, lat = 0] of ring) expect(metersBetween({ lat: 60, lon: 10 }, { lat, lon })).toBeCloseTo(5000, -1);
+    expect(drawn.features.map((feature) => feature.geometry)).toContainEqual({ type: "Point", coordinates: [10, 60] });
+  });
+
+  test("is drawn nowhere once editing ends", () => {
+    const [fill] = circleLayers();
+    const source = fill && "source" in fill ? fill.source : "";
+    const { map, data } = recordingMap();
+
+    showEditCircle(map, null);
+
+    expect(data.get(source)).toEqual({ type: "FeatureCollection", features: [] });
   });
 });

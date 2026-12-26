@@ -1,0 +1,210 @@
+import type { Texts } from "./i18n/texts.ts";
+import { byYear, radiusAt, RADIUS_STEPS, stepOf, type EditingState, type MapEditing, type SpotDay } from "./map-editing.ts";
+
+/** The sheet at the map's foot while editing it, wired. */
+export interface EditingSheet {
+  /** Shows what editing the map shows now. */
+  show(state: EditingState): void;
+  /** Tells what is shown again, in the texts in use now. */
+  retell(): void;
+  /** Puts the focus on the sheet, as editing starts. */
+  focus(): void;
+  /**
+   * How far to move the map, in pixels, for the sheet to leave in view a spot of it (a point of the map's container,
+   * whose box `mapBox` is), or null if it does: once it lists the days, too.
+   */
+  uncovering(spot: { x: number; y: number }, mapBox: DOMRect): [number, number] | null;
+}
+
+/** How far from the sheet, in pixels, a spot must lie to be left where it is. */
+const SHEET_MARGIN = 48;
+
+/** Finds an element the sheet is built with. */
+function part(sheet: HTMLElement, selector: string): HTMLElement {
+  const element = sheet.querySelector<HTMLElement>(selector);
+  if (!element) throw new Error(`The editing sheet is missing ${selector}`);
+  return element;
+}
+
+/**
+ * Wires the sheet that edits the map to `editing`: its heading, its button leaving it (`button.close`, which calls
+ * `onLeave`), the hint to tap the map (`.hint`), the radius's slider (`.radius input`, with its `output`), the days
+ * chosen and the buttons choosing all and none (`.chosen`, `button.all`, `button.none`), what it is doing (`.status`,
+ * with `button.retry` after a failure), the days with Points in the circle grouped by year (`.days`), and a live region
+ * telling what changed (`.told`). It speaks with the texts `texts` gives at each moment.
+ *
+ * The list of days is built once per answer from the server, however many days it holds, and each day's button only
+ * marked chosen or not as the choice changes.
+ */
+export function setUpEditingSheet(
+  sheet: HTMLElement,
+  texts: () => Texts,
+  editing: MapEditing,
+  onLeave: () => void,
+): EditingSheet {
+  const heading = part(sheet, "h2");
+  const hint = part(sheet, ".hint");
+  const radius = part(sheet, ".radius");
+  const slider = part(radius, "input") as HTMLInputElement;
+  const radiusValue = part(radius, "output") as HTMLOutputElement;
+  const choice = part(sheet, ".choice");
+  const chosenText = part(choice, ".chosen");
+  const all = part(choice, "button.all") as HTMLButtonElement;
+  const none = part(choice, "button.none") as HTMLButtonElement;
+  const status = part(sheet, ".status");
+  const retry = part(sheet, "button.retry") as HTMLButtonElement;
+  const list = part(sheet, ".days");
+  const told = part(sheet, ".told");
+
+  slider.min = "0";
+  slider.max = String(RADIUS_STEPS);
+  slider.step = "1";
+
+  /** The days the list was built from, and each one's button. */
+  let listed: readonly SpotDay[] | null = null;
+  let buttons = new Map<string, HTMLButtonElement>();
+  /** What was last told in the live region, and the state it was told of. */
+  let lastTold = "";
+  let shown: EditingState = editing.state;
+
+  part(sheet, "button.close").addEventListener("click", onLeave);
+  slider.addEventListener("input", () => {
+    editing.resize(radiusAt(Number(slider.value)));
+  });
+  // Once the slider rests: let go, or a key pressed on it.
+  slider.addEventListener("change", () => {
+    editing.rest();
+  });
+  all.addEventListener("click", () => {
+    editing.chooseAll();
+  });
+  none.addEventListener("click", () => {
+    editing.chooseNone();
+  });
+  retry.addEventListener("click", () => {
+    // The button goes while the days are asked for again: the focus goes to the sheet, rather than being lost.
+    heading.focus();
+    editing.retry();
+  });
+  list.addEventListener("click", (event) => {
+    const button = (event.target as Element).closest<HTMLButtonElement>("button[data-day]");
+    const day = button?.dataset.day;
+    if (button && day) editing.choose(day, button.getAttribute("aria-pressed") !== "true");
+  });
+
+  /** Builds the list anew from `days`, grouped by year. */
+  const build = (days: readonly SpotDay[] | null) => {
+    const current = texts();
+    listed = days;
+    buttons = new Map();
+    list.replaceChildren(
+      ...byYear(days ?? []).map(({ year, days: ofYear }) => {
+        const group = document.createElement("section");
+        group.className = "year";
+        const yearHeading = document.createElement("h3");
+        yearHeading.textContent = year;
+        const chips = document.createElement("div");
+        chips.className = "chips";
+        for (const { day, points } of ofYear) {
+          const button = document.createElement("button");
+          button.type = "button";
+          button.dataset.day = day;
+          button.setAttribute("aria-pressed", "false");
+          button.setAttribute("aria-label", current.editDayLabel(day, points));
+          const date = document.createElement("time");
+          date.dateTime = day;
+          date.textContent = current.editDayDate(day);
+          const count = document.createElement("small");
+          count.textContent = current.editDayPoints(points);
+          button.append(date, count);
+          chips.append(button);
+          buttons.set(day, button);
+        }
+        group.append(yearHeading, chips);
+        return group;
+      }),
+    );
+  };
+
+  /** What the live region tells of `state`, which changes only as an answer comes, or the choice changes. */
+  const toTell = (state: EditingState, current: Texts): string => {
+    if (state.step !== "choosing") return "";
+    if (state.failure) return current.editDaysFailure(state.failure);
+    if (state.asking || !state.days) return lastTold;
+    if (state.days.length === 0) return current.editNoPoints;
+    const chosen = current.editChosen(state.chosenPoints, state.chosen.size);
+    return state.days === shown.days && lastTold !== "" ? chosen : `${current.editDaysFound(state.days.length)}. ${chosen}`;
+  };
+
+  const render = (state: EditingState, retelling = false) => {
+    const current = texts();
+    sheet.hidden = state.step === "off";
+    const choosing = state.step === "choosing";
+    hint.hidden = choosing;
+    radius.hidden = !choosing;
+    if (state.circle) {
+      const meters = state.circle.radiusMeters;
+      // Moving the slider gives the circle the radius at its step: the slider is moved only by a radius given otherwise.
+      if (radiusAt(Number(slider.value)) !== meters) slider.value = String(stepOf(meters));
+      radiusValue.textContent = current.editRadiusValue(meters);
+      slider.setAttribute("aria-valuetext", current.editRadiusValue(meters));
+    }
+
+    if (state.days !== listed || retelling) build(state.days);
+    for (const [day, button] of buttons) {
+      const pressed = String(state.chosen.has(day));
+      if (button.getAttribute("aria-pressed") !== pressed) button.setAttribute("aria-pressed", pressed);
+    }
+    const hasDays = choosing && state.days !== null && state.days.length > 0;
+    list.hidden = !hasDays;
+    list.inert = state.asking;
+    choice.hidden = !hasDays;
+    chosenText.textContent = current.editChosen(state.chosenPoints, state.chosen.size);
+    all.disabled = state.asking || state.chosen.size === state.days?.length;
+    none.disabled = state.asking || state.chosen.size === 0;
+
+    sheet.setAttribute("aria-busy", String(state.asking));
+    retry.hidden = !choosing || !state.failure;
+    status.dataset.state = state.failure ? "error" : "";
+    status.textContent = !choosing
+      ? ""
+      : state.failure
+        ? current.editDaysFailure(state.failure)
+        : state.asking
+          ? current.editAsking
+          : state.days?.length === 0
+            ? current.editNoPoints
+            : "";
+
+    const telling = toTell(state, current);
+    if (telling !== lastTold || (retelling && telling !== "")) told.textContent = telling;
+    lastTold = state.step === "off" ? "" : telling;
+    if (state.step === "off") told.textContent = "";
+    shown = state;
+  };
+
+  return {
+    show(state) {
+      render(state);
+    },
+    retell() {
+      render(shown, true);
+    },
+    focus() {
+      heading.focus();
+    },
+    // The spot is put in the middle of what the sheet leaves in view: above it at the map's foot, beside it at a side.
+    uncovering(spot, mapBox) {
+      const sheetBox = sheet.getBoundingClientRect();
+      const tallest = Number.parseFloat(getComputedStyle(sheet).maxHeight) || sheetBox.height;
+      const top = Math.min(sheetBox.top, sheetBox.bottom - tallest);
+      const x = mapBox.left + spot.x;
+      const y = mapBox.top + spot.y;
+      if (sheetBox.width >= mapBox.width * 0.6) {
+        return y < top - SHEET_MARGIN ? null : [0, y - (mapBox.top + top) / 2];
+      }
+      if (x > sheetBox.right + SHEET_MARGIN || y < top - SHEET_MARGIN) return null;
+      return [x - (sheetBox.right + mapBox.right) / 2, 0];
+    },
+  };
+}

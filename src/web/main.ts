@@ -20,6 +20,7 @@ import {
 import { watchCompass } from "./compass.ts";
 import { ConnectorRequestFailed, sendLivePoints, setUpConnectorsSection, type LiveValues } from "./connectors.ts";
 import { locateCurrentPosition, positionAvailable, watchCurrentPosition } from "./current-position.ts";
+import { setUpEditingSheet } from "./editing-sheet.ts";
 import { ExplorerRequestFailed, fetchExplorer, saveExplorer, sameExplorerName, setUpExplorerSection, type ExplorerValues } from "./explorer.ts";
 import { emptyTrail, heard, nextTrail, settled, stanceOf, type Stance } from "./footprints.ts";
 import type { FogQueryResult } from "./fog.ts";
@@ -36,11 +37,13 @@ import { fetchImports, showImports } from "./imports-list.ts";
 import { fetchJournal, setUpJournalList } from "./journal.ts";
 import { setUpLanguageSelector, type LanguageValues } from "./language-selector.ts";
 import { setUpMapControls } from "./map-controls.ts";
+import { fetchDaysAround, startingRadius, startMapEditing } from "./map-editing.ts";
 import {
   ageFootprints,
   markerAt,
   provideImages,
   showCurrentPosition,
+  showEditCircle,
   showFootprints,
   showKnownPlaces,
   showNamesIn,
@@ -205,7 +208,7 @@ map.on("moveend", () => {
   });
 });
 map.on("click", (event) => {
-  if (markerAt(map, event.point)) duringFollowing("markerTapped");
+  if (!editingMap() && markerAt(map, event.point)) duringFollowing("markerTapped");
 });
 
 // The Current Position, drawn where it is known for as long as the app is open, turned to where the explorer faces:
@@ -416,7 +419,8 @@ const journalList = setUpJournalList(
   },
 );
 
-/** Whether the History is empty, as the server tells, and whether the Journal has entries. */
+/** Whether the History is empty, as the server tells, once it has told; and whether the Journal has entries. */
+let historyKnown = false;
 let historyEmpty = false;
 /** The last Point of the History, as the server last told it: null while it is empty or untold. */
 let lastPoint: LatLon | null = null;
@@ -426,6 +430,8 @@ let journalHasEntries = false;
 function showJournalOrGuide(): void {
   guide.hidden = !historyEmpty;
   entriesSection.hidden = historyEmpty && !journalHasEntries;
+  // Editing an empty History's map would have no effect.
+  editMapButton.hidden = !historyKnown || historyEmpty;
 }
 
 let inFlightJournal: AbortController | undefined;
@@ -460,6 +466,7 @@ async function refreshImports(): Promise<void> {
  */
 async function learnHistory(): Promise<HistorySummary> {
   const history = await fetchHistory();
+  historyKnown = true;
   historyEmpty = history.empty;
   lastPoint = history.lastPoint;
   showJournalOrGuide();
@@ -471,6 +478,54 @@ function redrawFromHistory(): void {
   refreshMap();
   void refreshJournal();
 }
+
+// Editing the map: "Edit map", in the Journal, closes the panel and asks for a tap on the map, which places a circle
+// there, or moves it, and does nothing else it usually does; the map can still be moved and zoomed. The days with Points
+// within the circle are then chosen in a sheet at the map's foot, which the panels, their flaps and the compass give way
+// to. The circle is one of the map's layers. Leaving, in any way, drops it all, and gives the map back as it was.
+const editMapButton = required("#journal .edit-map");
+const editing = startMapEditing({
+  askDays: fetchDaysAround,
+  onChange() {
+    const { state } = editing;
+    document.body.toggleAttribute("data-editing", state.step !== "off");
+    editingSheet.show(state);
+    showEditCircle(map, state.circle);
+  },
+});
+const editingSheet = setUpEditingSheet(required("#editing"), () => texts, editing, leaveEditing);
+
+/** Whether the map is being edited: a tap on it places the circle, and does nothing else. */
+function editingMap(): boolean {
+  return editing.state.step !== "off";
+}
+
+/** Leaves editing the map, dropping everything, with the focus back on the Journal's flap. */
+function leaveEditing(): void {
+  editing.leave();
+  required('#drawer .flap[data-panel="journal"]').focus();
+}
+
+editMapButton.addEventListener("click", () => {
+  panels.dispatch("close");
+  // The user is about to choose a place: the Current Position mustn't take the map away from it.
+  duringOpening("userMoved");
+  duringFollowing("movedAway");
+  editing.begin();
+  editingSheet.focus();
+});
+map.on("click", (event) => {
+  if (!editingMap()) return;
+  const { lng, lat } = event.lngLat.wrap();
+  const metersPerPixel = event.lngLat.distanceTo(map.unproject([event.point.x + 1, event.point.y]));
+  editing.tap({ lat, lon: lng }, startingRadius(metersPerPixel));
+  // On a phone, the sheet at the map's foot leaves the circle in view.
+  const shift = editingSheet.uncovering(event.point, map.getContainer().getBoundingClientRect());
+  if (shift) map.panBy(shift);
+});
+document.addEventListener("keydown", (event) => {
+  if (event.key === "Escape" && editingMap()) leaveEditing();
+});
 
 const importAction = setUpImportAction(
   required("#journal .import"),
@@ -774,6 +829,7 @@ function switchLanguage(chosen: Language): void {
   showImports(importsSection, imports, texts);
   importAction.retell();
   journalList.retell();
+  editingSheet.retell();
   // The bar and the marks are told anew as the Pending Changes are shown once the language is in force.
   settingSliders.retell();
   explorerSection.retell();

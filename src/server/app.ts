@@ -9,9 +9,11 @@ import { NAME_LANGUAGES, type NameLanguage } from "./geonames/dump.ts";
 import { addToHistory, followSourceKinds, historyIsEmpty, lastPoint } from "./history.ts";
 import {
   ChoiceChangedError,
+  daysAround,
   ignoreChosenPoints,
   MAX_CHOSEN_DAYS,
   MAX_CIRCLE_RADIUS_METERS,
+  type Circle,
   type PointChoice,
 } from "./ignored-points.ts";
 import { listImports, recordImport, type ImportRange } from "./imports.ts";
@@ -188,14 +190,23 @@ function importRangeOf({ from, to }: { from?: string; to?: string }): ImportRang
   return { from, to };
 }
 
+/** A circle around a spot, measured on the globe. */
+const circleProperties = {
+  lat: { type: "number", minimum: -90, maximum: 90 },
+  lon: { type: "number", minimum: -180, maximum: 180 },
+  radiusMeters: { type: "number", exclusiveMinimum: 0, maximum: MAX_CIRCLE_RADIUS_METERS },
+} as const;
+
+const pointsAroundSchema = {
+  querystring: { type: "object", required: ["lat", "lon", "radiusMeters"], properties: circleProperties },
+} as const;
+
 const ignorePointsSchema = {
   body: {
     type: "object",
     required: ["lat", "lon", "radiusMeters", "days", "expectedPoints"],
     properties: {
-      lat: { type: "number", minimum: -90, maximum: 90 },
-      lon: { type: "number", minimum: -180, maximum: 180 },
-      radiusMeters: { type: "number", exclusiveMinimum: 0, maximum: MAX_CIRCLE_RADIUS_METERS },
+      ...circleProperties,
       days: { type: "array", minItems: 1, maxItems: MAX_CHOSEN_DAYS, items: dayProperty },
       // A choice without Points has nothing to ignore.
       expectedPoints: { type: "integer", minimum: 1 },
@@ -562,6 +573,11 @@ export async function buildApp(options: AppOptions): Promise<App> {
     const [empty, latest] = await Promise.all([historyIsEmpty(pool), lastPoint(pool)]);
     return { empty, lastPoint: latest };
   });
+
+  // The days with Points around a spot, newest first, with how many each has there: what the user chooses Points by.
+  app.get<{ Querystring: Circle }>("/api/points-around", { schema: pointsAroundSchema }, async (request) => ({
+    days: await daysAround(pool, request.query),
+  }));
 
   // Ignores the Points the choice holds, if they are as many as expected (as many as it was shown to hold), and answers
   // once the zones and the Journal are up to date without them. Otherwise it changes nothing, and answers with how many

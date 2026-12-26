@@ -21,6 +21,13 @@ export interface PointChoice extends Circle {
   days: string[];
 }
 
+/** A local day with Points around a spot, and how many it has there. */
+export interface SpotDay {
+  /** As `YYYY-MM-DD` (see `withLocalDays`). */
+  day: string;
+  points: number;
+}
+
 /** A choice that doesn't hold the number of Points expected: what it was shown to hold has changed since. */
 export class ChoiceChangedError extends Error {
   /** How many Points the choice holds now. */
@@ -49,6 +56,21 @@ export function pointsInCircle(circle: { lat: string; lon: string; radiusMeters:
                          ${circle.radiusMeters})
      )
      SELECT id, recorded_at, day FROM (${withLocalDays("circled")}) AS dated`;
+}
+
+/**
+ * The local days with Points within a circle, newest first, each with how many it has there: as many as ignoring the
+ * Points of that day within that circle would take, Imprecise Points included and Ignored Points left out.
+ */
+export async function daysAround(db: pg.ClientBase | pg.Pool, circle: Circle): Promise<SpotDay[]> {
+  const { rows } = await db.query<SpotDay>(
+    `SELECT to_char(day, 'YYYY-MM-DD') AS day, count(*)::int AS points
+       FROM (${pointsInCircle({ lat: "$1", lon: "$2", radiusMeters: "$3" })}) AS circled
+      GROUP BY circled.day
+      ORDER BY circled.day DESC`,
+    [circle.lat, circle.lon, circle.radiusMeters],
+  );
+  return rows;
 }
 
 /**

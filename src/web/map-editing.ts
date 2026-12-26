@@ -1,0 +1,287 @@
+import type { LatLon } from "./lat-lon.ts";
+
+/** A circle around a spot, measured on the globe, within which Points are chosen. */
+export interface Circle {
+  centre: LatLon;
+  radiusMeters: number;
+}
+
+/** A local day with Points within a circle, as the API tells it, and how many it has there. */
+export interface SpotDay {
+  /** As `YYYY-MM-DD`. */
+  day: string;
+  points: number;
+}
+
+/** Why the days around a spot couldn't be asked for: the server couldn't be reached, or failed with an HTTP status. */
+export type DaysFailure = { reason: "unreachable" } | { reason: "failed"; status: number };
+
+/** Asking for the days around a spot failed, as `failure` tells. */
+export class DaysRequestFailed extends Error {
+  readonly failure: DaysFailure;
+  constructor(failure: DaysFailure) {
+    super(failure.reason === "failed" ? `Asking for the days failed: ${String(failure.status)}` : "The server can't be reached");
+    this.failure = failure;
+  }
+}
+
+/** The days with Points within `circle`, newest first, each with its number of Points there. */
+export async function fetchDaysAround(circle: Circle, signal: AbortSignal): Promise<SpotDay[]> {
+  const query = new URLSearchParams({
+    lat: String(circle.centre.lat),
+    lon: String(circle.centre.lon),
+    radiusMeters: String(circle.radiusMeters),
+  });
+  let response: Response;
+  try {
+    response = await fetch(`/api/points-around?${query.toString()}`, { signal });
+  } catch (error) {
+    if (signal.aborted) throw error;
+    throw new DaysRequestFailed({ reason: "unreachable" });
+  }
+  if (!response.ok) throw new DaysRequestFailed({ reason: "failed", status: response.status });
+  return ((await response.json()) as { days: SpotDay[] }).days;
+}
+
+/**
+ * Where editing the map stands: off; waiting for a tap on the map to place the circle; or choosing, among the days with
+ * Points within the circle placed, which to ignore.
+ */
+export type EditingStep = "off" | "placing" | "choosing";
+
+/** What editing the map shows. */
+export interface EditingState {
+  readonly step: EditingStep;
+  /** The circle placed, as it is drawn now; null until the map is tapped. */
+  readonly circle: Circle | null;
+  /**
+   * The days with Points within the circle, newest first, as last told: while the days of a circle changed since are
+   * asked for, those of the circle before. Null until the first are told.
+   */
+  readonly days: readonly SpotDay[] | null;
+  /** Whether the days of the circle placed are being asked for: meanwhile, no day can be chosen or unchosen. */
+  readonly asking: boolean;
+  /** Why asking for the days of the circle placed failed, until asked again. */
+  readonly failure: DaysFailure | null;
+  /** The days chosen, all of them among `days`. */
+  readonly chosen: ReadonlySet<string>;
+  /** How many Points the days chosen have within the circle. */
+  readonly chosenPoints: number;
+}
+
+/** Editing the map: its steps, as the page and the map tell what the user does. */
+export interface MapEditing {
+  readonly state: EditingState;
+  /** The user asked to edit the map: it waits for a tap on it. */
+  begin(): void;
+  /**
+   * The map was tapped at `centre`: the circle is placed there, as wide as `startingRadiusMeters` if none was placed
+   * yet, else as wide as it was, and its days are asked for.
+   */
+  tap(centre: LatLon, startingRadiusMeters: number): void;
+  /** The slider moved: the circle is as wide as `radiusMeters`, and its days are asked for only once the slider rests. */
+  resize(radiusMeters: number): void;
+  /** The slider rests: the days of the circle as it is now are asked for, unless they already are. */
+  rest(): void;
+  /** Chooses a day within the circle, or unchooses it. */
+  choose(day: string, chosen: boolean): void;
+  /** Chooses every day within the circle. */
+  chooseAll(): void;
+  /** Unchooses every day. */
+  chooseNone(): void;
+  /** Asks again for the days of the circle, after a failure. */
+  retry(): void;
+  /** The user left, in any way: everything is dropped. */
+  leave(): void;
+}
+
+/** Whether two circles, either maybe none, are the same: around the same spot, as wide. */
+function sameCircle(a: Circle | null, b: Circle | null): boolean {
+  return a === b || (a !== null && b !== null && a.centre === b.centre && a.radiusMeters === b.radiusMeters);
+}
+
+const NOTHING: EditingState = {
+  step: "off",
+  circle: null,
+  days: null,
+  asking: false,
+  failure: null,
+  chosen: new Set(),
+  chosenPoints: 0,
+};
+
+/**
+ * Keeps the steps of editing the map, asking the server for the days around a spot with `askDays`, and tells
+ * `onChange` each change of what it shows. It knows nothing of the page nor of the map.
+ *
+ * No day is chosen to begin with. An answer for a circle that has changed since is dropped, and its request cancelled.
+ * Once the days of a changed circle are told, those chosen that are still among them stay chosen.
+ */
+export function startMapEditing(options: {
+  askDays: (circle: Circle, signal: AbortSignal) => Promise<SpotDay[]>;
+  onChange?: () => void;
+}): MapEditing {
+  const { askDays, onChange = () => undefined } = options;
+  let state: EditingState = NOTHING;
+  /** The request for the days of the circle last asked for, if it hasn't been answered. */
+  let request: AbortController | null = null;
+  /** The circle whose days were last asked for. */
+  let askedFor: Circle | null = null;
+
+  const update = (changes: Partial<EditingState>) => {
+    state = { ...state, ...changes };
+    onChange();
+  };
+
+  /** The days chosen, as `chosen`, kept to those among `days`, and how many Points they have. */
+  const keptChoice = (chosen: Iterable<string>, days: readonly SpotDay[] | null) => {
+    const points = new Map((days ?? []).map(({ day, points }) => [day, points]));
+    const kept = new Set([...chosen].filter((day) => points.has(day)));
+    let chosenPoints = 0;
+    for (const day of kept) chosenPoints += points.get(day) ?? 0;
+    return { chosen: kept, chosenPoints };
+  };
+
+  const cancel = () => {
+    request?.abort();
+    request = null;
+  };
+
+  /** Asks for the days of `circle`, the one placed now: the answer is taken only if it still is. */
+  const ask = (circle: Circle) => {
+    cancel();
+    const controller = new AbortController();
+    request = controller;
+    askedFor = circle;
+    update({ asking: true, failure: null });
+    /**
+     * Whether an answer to this request is still for the circle drawn: once taken, it is answered. One that the slider
+     * has moved away from since, before it rests, is dropped, and its circle asked for again once the slider rests.
+     */
+    const stillWanted = () => {
+      if (request !== controller) return false;
+      request = null;
+      if (sameCircle(state.circle, circle)) return true;
+      askedFor = null;
+      return false;
+    };
+    askDays(circle, controller.signal).then(
+      (days) => {
+        if (!stillWanted()) return;
+        update({ days, asking: false, ...keptChoice(state.chosen, days) });
+      },
+      (reason: unknown) => {
+        if (!stillWanted()) return;
+        const failure = reason instanceof DaysRequestFailed ? reason.failure : { reason: "unreachable" as const };
+        update({ asking: false, failure });
+      },
+    );
+  };
+
+  /** Whether days can be chosen now: those told are the circle's. */
+  const canChoose = () => state.step === "choosing" && !state.asking && state.days !== null;
+
+  return {
+    get state() {
+      return state;
+    },
+    begin() {
+      cancel();
+      askedFor = null;
+      state = NOTHING;
+      update({ step: "placing" });
+    },
+    tap(centre, startingRadiusMeters) {
+      if (state.step === "off") return;
+      const circle = { centre, radiusMeters: state.circle?.radiusMeters ?? startingRadiusMeters };
+      update({ step: "choosing", circle });
+      ask(circle);
+    },
+    resize(radiusMeters) {
+      if (state.step !== "choosing" || !state.circle) return;
+      update({ circle: { ...state.circle, radiusMeters } });
+    },
+    rest() {
+      const { circle } = state;
+      if (state.step !== "choosing" || !circle) return;
+      // Back where it was asked for, what was asked, or told, is the circle's.
+      if (sameCircle(askedFor, circle)) return;
+      ask(circle);
+    },
+    choose(day, chosen) {
+      if (!canChoose()) return;
+      const next = new Set(state.chosen);
+      if (chosen) next.add(day);
+      else next.delete(day);
+      update(keptChoice(next, state.days));
+    },
+    chooseAll() {
+      if (!canChoose()) return;
+      update(keptChoice((state.days ?? []).map(({ day }) => day), state.days));
+    },
+    chooseNone() {
+      if (!canChoose()) return;
+      update(keptChoice([], state.days));
+    },
+    retry() {
+      if (state.step !== "choosing" || !state.circle || !state.failure) return;
+      ask(state.circle);
+    },
+    leave() {
+      cancel();
+      askedFor = null;
+      state = NOTHING;
+      onChange();
+    },
+  };
+}
+
+/** The smallest circle: about a house. */
+export const MIN_RADIUS_METERS = 50;
+/** The widest circle: a whole region, as the API takes it. */
+export const MAX_RADIUS_METERS = 300_000;
+/** How many steps the radius's slider has, from the smallest circle to the widest. */
+export const RADIUS_STEPS = 1000;
+/** How wide the circle starts on the screen, in pixels: about a fingertip and a half. */
+const STARTING_RADIUS_PIXELS = 32;
+
+/** A radius kept within the smallest circle and the widest, rounded to two significant figures. */
+function roundedRadius(meters: number): number {
+  const within = Math.min(Math.max(meters, MIN_RADIUS_METERS), MAX_RADIUS_METERS);
+  const unit = 10 ** (Math.floor(Math.log10(within)) - 1);
+  return Math.round(within / unit) * unit;
+}
+
+/** The radius a circle starts with where a pixel of the screen spans `metersPerPixel`. */
+export function startingRadius(metersPerPixel: number): number {
+  return roundedRadius(STARTING_RADIUS_PIXELS * metersPerPixel);
+}
+
+/** The radius at a step of the slider, which grows by the same factor at every step. */
+export function radiusAt(step: number): number {
+  return roundedRadius(MIN_RADIUS_METERS * (MAX_RADIUS_METERS / MIN_RADIUS_METERS) ** (step / RADIUS_STEPS));
+}
+
+/** The step of the slider nearest to a radius. */
+export function stepOf(radiusMeters: number): number {
+  const step = (RADIUS_STEPS * Math.log(radiusMeters / MIN_RADIUS_METERS)) / Math.log(MAX_RADIUS_METERS / MIN_RADIUS_METERS);
+  return Math.min(Math.max(Math.round(step), 0), RADIUS_STEPS);
+}
+
+/** The days of a year, newest first. */
+export interface YearOfDays {
+  year: string;
+  days: SpotDay[];
+}
+
+/** Days told newest first, grouped by their year, newest first. */
+export function byYear(days: readonly SpotDay[]): YearOfDays[] {
+  const years: YearOfDays[] = [];
+  for (const spotDay of days) {
+    const year = spotDay.day.slice(0, 4);
+    const last = years.at(-1);
+    if (last?.year === year) last.days.push(spotDay);
+    else years.push({ year, days: [spotDay] });
+  }
+  return years;
+}

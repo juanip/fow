@@ -1,6 +1,6 @@
 import { ANDROID_TIMELINE_SOURCE } from "../../shared/android-timeline.ts";
 import type { ConnectionOutcome, LinkableConnector, SourceKind } from "../connectors.ts";
-import { ago, counter, dayRange, importRangeText, listed, percent, settingValue, sourceName, type Catalogue } from "./messages.ts";
+import { ago, counter, dateOf, dayRange, importRangeText, listed, percent, radiusValue, settingValue, sourceName, type Catalogue } from "./messages.ts";
 
 const nameOf = sourceName({ [ANDROID_TIMELINE_SOURCE]: "Cronología de Android" });
 
@@ -96,6 +96,33 @@ export const es: Catalogue = {
       journalVia: (names) => `vía ${listed(locale, names)}`,
       journalEmpty: "Ningún lugar conocido todavía.",
       journalShow: "Ver en el mapa",
+
+      editMap: "Editar mapa",
+      editSheet: "Edición del mapa",
+      editTapHint: "Tocá en el mapa donde están los puntos que querés ignorar.",
+      editLeave: "Dejar de editar el mapa",
+      editRadius: "Radio",
+      editRadiusValue: radiusValue(locale),
+      editAsking: "Buscando los días con puntos…",
+      editNoPoints: "No hay ningún punto en el círculo.",
+      editDaysFound: (days) => `${count(days, "día", "días")} con puntos en el círculo`,
+      editDays: "Días con puntos en el círculo",
+      editDayDate: (day) => dateOf(locale, day, { day: "numeric", month: "short" }),
+      editDayPoints: (points) => count(points, "punto", "puntos"),
+      editDayLabel: (day, points) => `${dateOf(locale, day, { dateStyle: "long" })}: ${count(points, "punto", "puntos")}`,
+      editChooseAll: "Todos",
+      editChooseAllLabel: "Elegir todos los días",
+      editChooseNone: "Ninguno",
+      editChooseNoneLabel: "No elegir ningún día",
+      editChosen: (points, days) =>
+        days === 0
+          ? "Ningún día elegido"
+          : `${count(days, "día elegido", "días elegidos")}, con ${count(points, "punto", "puntos")}`,
+      editDaysFailure: (failure) =>
+        failure.reason === "unreachable"
+          ? "Sin conexión con el servidor: no se pudieron buscar los días."
+          : `Algo falló en el servidor (error ${String(failure.status)}): no se pudieron buscar los días.`,
+      editRetry: "Reintentar",
 
       importsHeading: "Importaciones",
       importsEmpty: "Todavía no se importó nada.",

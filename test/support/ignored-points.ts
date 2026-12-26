@@ -1,8 +1,24 @@
 import { expect } from "vitest";
 import type { App } from "../../src/server/app.ts";
-import type { PointChoice } from "../../src/server/ignored-points.ts";
+import type { Circle, PointChoice, SpotDay } from "../../src/server/ignored-points.ts";
 
-export type { PointChoice };
+export type { Circle, PointChoice, SpotDay };
+
+/** Asks the API for the days with Points around a spot, sending whatever the query holds, and gives the answer as it is. */
+export function sendDaysAround(app: App, query: Record<string, unknown>) {
+  return app.inject({
+    method: "GET",
+    url: "/api/points-around",
+    query: Object.fromEntries(Object.entries(query).map(([key, value]) => [key, String(value)])),
+  });
+}
+
+/** The days with Points within a circle, newest first, each with its number of Points, as the API tells them. */
+export async function daysAround(app: App, circle: Circle): Promise<SpotDay[]> {
+  const response = await sendDaysAround(app, { ...circle });
+  expect(response.statusCode, response.body).toBe(200);
+  return response.json<{ days: SpotDay[] }>().days;
+}
 
 /**
  * Asks the API to ignore Points, sending whatever the body holds (a choice and the number of Points expected, or values
@@ -19,14 +35,12 @@ export async function ignorePoints(app: App, choice: PointChoice, expectedPoints
   return response.json<{ ignored: number }>().ignored;
 }
 
-/**
- * How many Points a choice holds now, as the API tells when refusing to ignore them for a count that doesn't match.
- * Until the API lists the days around a spot, the only way to ask it.
- */
+/** How many Points a choice holds now: those the API tells within its circle on its days. */
 export async function pointsChosen(app: App, choice: PointChoice): Promise<number> {
-  const response = await sendIgnore(app, { ...choice, expectedPoints: Number.MAX_SAFE_INTEGER });
-  expect(response.statusCode, response.body).toBe(409);
-  return response.json<{ points: number }>().points;
+  const { days, ...circle } = choice;
+  return (await daysAround(app, circle))
+    .filter(({ day }) => days.includes(day))
+    .reduce((sum, { points }) => sum + points, 0);
 }
 
 /** Ignores every Point a choice holds now, whatever their number, and tells how many it ignored. */

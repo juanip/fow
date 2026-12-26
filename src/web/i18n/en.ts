@@ -1,6 +1,6 @@
 import { ANDROID_TIMELINE_SOURCE } from "../../shared/android-timeline.ts";
 import type { ConnectionOutcome, LinkableConnector, SourceKind } from "../connectors.ts";
-import { ago, counter, dayRange, importRangeText, listed, percent, settingValue, sourceName, type Catalogue } from "./messages.ts";
+import { ago, counter, dateOf, dayRange, importRangeText, listed, percent, radiusValue, settingValue, sourceName, type Catalogue } from "./messages.ts";
 
 const nameOf = sourceName({ [ANDROID_TIMELINE_SOURCE]: "Android Timeline" });
 
@@ -96,6 +96,31 @@ export const en: Catalogue = {
       journalVia: (names) => `via ${listed(locale, names)}`,
       journalEmpty: "No known places yet.",
       journalShow: "Show on the map",
+
+      editMap: "Edit map",
+      editSheet: "Map editing",
+      editTapHint: "Tap the map where the points you want to ignore are.",
+      editLeave: "Stop editing the map",
+      editRadius: "Radius",
+      editRadiusValue: radiusValue(locale),
+      editAsking: "Looking for the days with points…",
+      editNoPoints: "There are no points in the circle.",
+      editDaysFound: (days) => `${count(days, "day", "days")} with points in the circle`,
+      editDays: "Days with points in the circle",
+      editDayDate: (day) => dateOf(locale, day, { day: "numeric", month: "short" }),
+      editDayPoints: (points) => count(points, "point", "points"),
+      editDayLabel: (day, points) => `${dateOf(locale, day, { dateStyle: "long" })}: ${count(points, "point", "points")}`,
+      editChooseAll: "All",
+      editChooseAllLabel: "Choose every day",
+      editChooseNone: "None",
+      editChooseNoneLabel: "Choose no day",
+      editChosen: (points, days) =>
+        days === 0 ? "No day chosen" : `${count(days, "day chosen", "days chosen")}, with ${count(points, "point", "points")}`,
+      editDaysFailure: (failure) =>
+        failure.reason === "unreachable"
+          ? "No connection to the server: the days couldn't be looked for."
+          : `Something failed on the server (error ${String(failure.status)}): the days couldn't be looked for.`,
+      editRetry: "Try again",
 
       importsHeading: "Imports",
       importsEmpty: "Nothing has been imported yet.",

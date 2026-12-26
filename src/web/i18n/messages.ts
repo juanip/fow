@@ -1,6 +1,7 @@
 import type { ConnectionOutcome, Link, LinkFailure, LiveExploration, SourceKind } from "../connectors.ts";
 import type { GazetteerFailure } from "../gazetteer.ts";
 import type { Import, ImportFailure } from "../imports.ts";
+import type { DaysFailure } from "../map-editing.ts";
 import type { SettingName } from "../settings.ts";
 import type { Language, Locale } from "./locale.ts";
 import type { ConceptNames } from "./thematic-names.ts";
@@ -60,6 +61,44 @@ export interface Messages {
   journalEmpty: string;
   /** What tapping a Journal Entry does. */
   journalShow: string;
+
+  /** The Journal's button that starts editing the map. */
+  editMap: string;
+  /** The sheet at the map's foot while editing it, as a whole. */
+  editSheet: string;
+  /** Once editing starts: to tap the map where the Points to ignore are. */
+  editTapHint: string;
+  /** The accessible name of the button that leaves editing, dropping everything. */
+  editLeave: string;
+  /** Over the slider of the circle's radius. */
+  editRadius: string;
+  /** The circle's radius, with its unit. */
+  editRadiusValue: (meters: number) => string;
+  /** While the days with Points in the circle are looked for. */
+  editAsking: string;
+  /** The circle has no Points. */
+  editNoPoints: string;
+  /** How many days have Points in the circle, as a screen reader is told once they are known. */
+  editDaysFound: (days: number) => string;
+  /** The list of the days with Points in the circle, as a whole. */
+  editDays: string;
+  /** A day's date without its year, which heads its group: a local date, as `YYYY-MM-DD`. */
+  editDayDate: (day: string) => string;
+  /** How many Points a day has in the circle. */
+  editDayPoints: (points: number) => string;
+  /** A day's accessible name: its whole date, and how many Points it has in the circle. */
+  editDayLabel: (day: string, points: number) => string;
+  /** The buttons that choose every day in the circle, and none, and their accessible names. */
+  editChooseAll: string;
+  editChooseAllLabel: string;
+  editChooseNone: string;
+  editChooseNoneLabel: string;
+  /** How many days are chosen, and how many Points they have in the circle. */
+  editChosen: (points: number, days: number) => string;
+  /** Looking for the days failed. */
+  editDaysFailure: (failure: DaysFailure) => string;
+  /** The button that looks for the days again. */
+  editRetry: string;
 
   importsHeading: string;
   importsEmpty: string;
@@ -259,6 +298,18 @@ export const settingValue =
   (locale: Locale) =>
   (name: SettingName, value: number): string =>
     `${value.toLocaleString(locale)}\u00a0${SETTING_UNITS[name]}`;
+
+/** A circle's radius in `locale`'s numerals: in meters below a kilometer, else in kilometers, on the same line. */
+export const radiusValue =
+  (locale: Locale) =>
+  (meters: number): string =>
+    meters < 1000
+      ? `${Math.round(meters).toLocaleString(locale)}\u00a0m`
+      : `${(meters / 1000).toLocaleString(locale, { maximumFractionDigits: 1 })}\u00a0km`;
+
+/** A local date (`YYYY-MM-DD`) in `locale`'s words, as `options` tell it, read and told in UTC. */
+export const dateOf = (locale: Locale, day: string, options: Intl.DateTimeFormatOptions): string =>
+  new Intl.DateTimeFormat(locale, { ...options, timeZone: "UTC" }).format(new Date(`${day}T00:00:00Z`));
 
 /** How long ago `then` was, as of `now`, in the largest unit that fits, rounded down: at least this minute. */
 function elapsed(then: Date, now: Date): { value: number; unit: Intl.RelativeTimeFormatUnit } {

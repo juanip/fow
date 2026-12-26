@@ -1,4 +1,5 @@
 import type {
+  CircleLayerSpecification,
   ExpressionSpecification,
   FillLayerSpecification,
   LineLayerSpecification,
@@ -9,6 +10,7 @@ import type { ThematicNames } from "../i18n/thematic-names.ts";
 
 export type FillPaint = NonNullable<FillLayerSpecification["paint"]>;
 export type LinePaint = NonNullable<LineLayerSpecification["paint"]>;
+export type CirclePaint = NonNullable<CircleLayerSpecification["paint"]>;
 export type TextPaint = NonNullable<SymbolLayerSpecification["paint"]>;
 export type IconPaint = NonNullable<SymbolLayerSpecification["paint"]>;
 export type TextSize = NonNullable<SymbolLayerSpecification["layout"]>["text-size"];
@@ -181,6 +183,11 @@ export interface Skin {
   footprints: FootprintsLook;
   /** How the Explorer's Name shows beside the Current Position; null where this Skin doesn't show it. */
   explorerName: ExplorerNameLook | null;
+  /**
+   * The circle the user places while editing the map, within which Points are chosen, above the Fog and the names: its
+   * inside, its edge, and its centre where the map was tapped.
+   */
+  editCircle: { fill: FillPaint; edge: LinePaint; centre: CirclePaint };
   /** The compass, bottom left. */
   compass: CompassLook;
   interface: InterfaceProperties;

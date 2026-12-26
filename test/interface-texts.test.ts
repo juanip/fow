@@ -207,3 +207,76 @@ describe("the texts of the Pending Changes", () => {
     expect(spanish.explorerNameFailure(500)).toBe("Algo falló en el servidor (error 500): el nombre no se guardó.");
   });
 });
+
+describe("the texts of editing the map", () => {
+  test("the circle's radius is told with its unit, in meters up to a kilometer", () => {
+    expect(spanish.editRadiusValue(50)).toBe("50 m");
+    expect(spanish.editRadiusValue(990)).toBe("990 m");
+    expect(spanish.editRadiusValue(1500)).toBe("1,5 km");
+    expect(english.editRadiusValue(1500)).toBe("1.5 km");
+    expect(english.editRadiusValue(77_000)).toBe("77 km");
+    expect(spanish.editRadiusValue(300_000)).toBe("300 km");
+  });
+
+  test("a day tells its date, and its Points in the singular for one", () => {
+    expect(spanish.editDayDate("2024-05-03")).toBe("3 may");
+    expect(english.editDayDate("2024-05-03")).toBe("May 3");
+    expect(spanish.editDayPoints(1)).toBe("1 punto");
+    expect(english.editDayPoints(1_234)).toBe("1,234 points");
+  });
+
+  test("a day's accessible name tells its whole date and its Points", () => {
+    expect(spanish.editDayLabel("2024-05-03", 12)).toBe("3 de mayo de 2024: 12 puntos");
+    expect(english.editDayLabel("2023-12-31", 1)).toBe("December 31, 2023: 1 point");
+  });
+
+  test("what is chosen tells its Points and days, in the singular for one", () => {
+    expect(spanish.editChosen(0, 0)).toBe("Ningún día elegido");
+    expect(english.editChosen(0, 0)).toBe("No day chosen");
+    expect(spanish.editChosen(1, 1)).toBe("1 día elegido, con 1 punto");
+    expect(spanish.editChosen(12_000, 3)).toBe("3 días elegidos, con 12.000 puntos");
+    expect(english.editChosen(5, 1)).toBe("1 day chosen, with 5 points");
+    expect(english.editChosen(1, 1)).toBe("1 day chosen, with 1 point");
+  });
+
+  test("the days found are counted, in the singular for one", () => {
+    expect(spanish.editDaysFound(1)).toBe("1 día con puntos en el círculo");
+    expect(english.editDaysFound(2_000)).toBe("2,000 days with points in the circle");
+    expect(spanish.editNoPoints).toBe("No hay ningún punto en el círculo.");
+    expect(english.editNoPoints).toBe("There are no points in the circle.");
+  });
+
+  test("the map is to be tapped where the Points to ignore are", () => {
+    expect(spanish.editMap).toBe("Editar mapa");
+    expect(english.editMap).toBe("Edit map");
+    expect(spanish.editTapHint).toBe("Tocá en el mapa donde están los puntos que querés ignorar.");
+    expect(english.editTapHint).toBe("Tap the map where the points you want to ignore are.");
+  });
+
+  test("a failure to look for the days tells why", () => {
+    expect(spanish.editDaysFailure({ reason: "unreachable" })).toBe(
+      "Sin conexión con el servidor: no se pudieron buscar los días.",
+    );
+    expect(english.editDaysFailure({ reason: "failed", status: 500 })).toBe(
+      "Something failed on the server (error 500): the days couldn't be looked for.",
+    );
+  });
+
+  test("never speaks of hiding or deleting", () => {
+    for (const texts of [spanish, english]) {
+      const editing = [
+        texts.editMap,
+        texts.editSheet,
+        texts.editTapHint,
+        texts.editLeave,
+        texts.editAsking,
+        texts.editNoPoints,
+        texts.editDays,
+        texts.editChooseAllLabel,
+        texts.editChooseNoneLabel,
+        texts.editChosen(2, 1),
+      ];
+      expect(editing.join(" ")).not.toMatch(/ocult|borr|elimin|hide|delet|remov/i);
+    }
+  });
+});

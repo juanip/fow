@@ -78,6 +78,8 @@
           <output aria-live="polite"></output>
         </section>
 
+        <button type="button" class="edit-map" data-text="editMap" hidden></button>
+
         <section class="entries" data-label="journal" hidden>
           <p class="empty" data-text="journalEmpty" hidden></p>
           <ol></ol>
@@ -172,6 +174,30 @@
         <output class="pending-told visually-hidden" aria-live="polite"></output>
       </aside>
     </div>
+
+    <section id="editing" aria-labelledby="editing-heading" hidden>
+      <header>
+        <h2 id="editing-heading" data-text="editSheet" tabindex="-1"></h2>
+        <button type="button" class="close" data-label="editLeave">×</button>
+      </header>
+      <p class="hint" data-text="editTapHint"></p>
+      <div class="radius" hidden>
+        <label for="editing-radius" data-text="editRadius"></label>
+        <input id="editing-radius" type="range" />
+        <output for="editing-radius"></output>
+      </div>
+      <div class="choice" hidden>
+        <p class="chosen"></p>
+        <div class="buttons">
+          <button type="button" class="all" data-text="editChooseAll" data-label="editChooseAllLabel"></button>
+          <button type="button" class="none" data-text="editChooseNone" data-label="editChooseNoneLabel"></button>
+        </div>
+      </div>
+      <p class="status"></p>
+      <button type="button" class="retry" data-text="editRetry" hidden></button>
+      <div class="days" role="group" data-label="editDays" hidden></div>
+      <output class="told visually-hidden" aria-live="polite"></output>
+    </section>
 
     <script type="module" src="./main.ts"></script>
   </body>

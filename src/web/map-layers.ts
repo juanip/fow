@@ -1,4 +1,4 @@
-import type { Feature, FeatureCollection, Point } from "geojson";
+import type { Feature, FeatureCollection, Point, Polygon, Position } from "geojson";
 import type * as maplibregl from "maplibre-gl";
 import type {
   ExpressionSpecification,
@@ -11,6 +11,7 @@ import { exploredFrom, fogFrom, inferredFogFrom, transitFogFrom, type FogQueryRe
 import type { Language } from "./i18n/locale.ts";
 import type { KnownPlaces } from "./known-places.ts";
 import type { LatLon } from "./lat-lon.ts";
+import type { Circle } from "./map-editing.ts";
 import type { ExplorerNameLook, LinePaint, Skin, StretchableImage } from "./skins/skin.ts";
 
 /** Vector tiles in the OpenMapTiles schema (ADR 0005). Any source in that schema can replace it. */
@@ -33,6 +34,8 @@ const EXPLORER_NAME = "explorer-name";
 const EXPLORER_NAME_RIBBON = "explorer-name-ribbon";
 const EXPLORER_NAME_RIBBON_FOLLOWING = "explorer-name-ribbon-following";
 const FOOTPRINTS = "footprints";
+/** The circle placed while editing the map: its outline and its centre. */
+const EDIT_CIRCLE = "edit-circle";
 /** The Skin's images of a footprint, one for each foot, by the names the map knows them. */
 const FOOTPRINT_IMAGE_PREFIX = "footprint-";
 
@@ -55,9 +58,9 @@ const nowhere: FeatureCollection<Point> = { type: "FeatureCollection", features:
  * The map's layers in the Skin's looks, their names in `language` where the base map has them. From the bottom up: the
  * base map, the wash on the Explored Zone, the Inferred Zone, the Transit Zone, the Fog and its frontier, the land's
  * silhouette through the Fog, the names: the streets' where `showZones` finds them explored, and the Known Places'
- * (`showKnownPlaces`), whole; the footprints the explorer leaves as they move (`showFootprints`); the Skin's marker
- * of the Current Position above everything (`showCurrentPosition`); and beside it, where the Skin shows it, the
- * Explorer's Name.
+ * (`showKnownPlaces`), whole; the circle placed while editing the map (`showEditCircle`); the footprints the explorer
+ * leaves as they move (`showFootprints`); the Skin's marker of the Current Position above everything
+ * (`showCurrentPosition`); and beside it, where the Skin shows it, the Explorer's Name.
  * The base map's own place names aren't shown.
  */
 export function styleFor(skin: Skin, language: Language): StyleSpecification {
@@ -149,6 +152,28 @@ export function styleFor(skin: Skin, language: Language): StyleSpecification {
       paint: look.names.paint,
     },
     {
+      id: `${EDIT_CIRCLE}-fill`,
+      type: "fill",
+      source: EDIT_CIRCLE,
+      filter: ["==", ["geometry-type"], "Polygon"],
+      paint: skin.editCircle.fill,
+    },
+    {
+      id: `${EDIT_CIRCLE}-edge`,
+      type: "line",
+      source: EDIT_CIRCLE,
+      filter: ["==", ["geometry-type"], "Polygon"],
+      layout: { "line-join": "round" },
+      paint: skin.editCircle.edge,
+    },
+    {
+      id: `${EDIT_CIRCLE}-centre`,
+      type: "circle",
+      source: EDIT_CIRCLE,
+      filter: ["==", ["geometry-type"], "Point"],
+      paint: skin.editCircle.centre,
+    },
+    {
       id: FOOTPRINTS,
       type: "symbol",
       source: FOOTPRINTS,
@@ -205,6 +230,7 @@ export function styleFor(skin: Skin, language: Language): StyleSpecification {
       [TRANSIT_FOG]: { type: "geojson", data: transitFogFrom(empty) },
       [EXPLORED]: { type: "geojson", data: exploredFrom(empty) },
       [KNOWN_PLACES]: { type: "geojson", data: noPlaces },
+      [EDIT_CIRCLE]: { type: "geojson", data: nowhere },
       [FOOTPRINTS]: { type: "geojson", data: nowhere },
       [CURRENT_POSITION]: { type: "geojson", data: nowhere },
     },
@@ -296,6 +322,59 @@ export function showCurrentPosition(map: maplibregl.Map, explorer: ExplorerOnMap
       }
     : nowhere;
   void map.getSource<maplibregl.GeoJSONSource>(CURRENT_POSITION)?.setData(data);
+}
+
+/** How many sides the polygon drawing a circle has: enough to look round on a phone at any size. */
+const CIRCLE_SIDES = 128;
+/** The Earth's mean radius, as the server's distances on the globe take it within a hair. */
+const EARTH_RADIUS_METERS = 6_371_009;
+
+/**
+ * The outline of a circle on the globe: the places at its radius from its centre, all around, the last one the first
+ * again. Its longitudes run on past ±180° rather than jumping back, so that it stays one ring.
+ */
+function circleOutline({ centre, radiusMeters }: Circle): Position[] {
+  const radians = (degrees: number) => (degrees * Math.PI) / 180;
+  const degrees = (angle: number) => (angle * 180) / Math.PI;
+  const lat = radians(centre.lat);
+  const lon = radians(centre.lon);
+  const angular = radiusMeters / EARTH_RADIUS_METERS;
+  const ring: Position[] = [];
+  for (let side = 0; side < CIRCLE_SIDES; side++) {
+    const bearing = (2 * Math.PI * side) / CIRCLE_SIDES;
+    const toLat = Math.asin(Math.sin(lat) * Math.cos(angular) + Math.cos(lat) * Math.sin(angular) * Math.cos(bearing));
+    const toLon =
+      lon +
+      Math.atan2(
+        Math.sin(bearing) * Math.sin(angular) * Math.cos(lat),
+        Math.cos(angular) - Math.sin(lat) * Math.sin(toLat),
+      );
+    ring.push([degrees(toLon), degrees(toLat)]);
+  }
+  const [first] = ring;
+  if (first) ring.push(first);
+  return ring;
+}
+
+/**
+ * Draws the circle placed while editing the map, as wide as its radius on the globe, and its centre; or nowhere once
+ * editing ends. The map draws it itself, as its layers: a page element over the map makes it stutter on a phone.
+ */
+export function showEditCircle(map: maplibregl.Map, circle: Circle | null): void {
+  const data: FeatureCollection<Polygon | Point> = circle
+    ? {
+        type: "FeatureCollection",
+        features: [
+          { type: "Feature", properties: {}, geometry: { type: "Polygon", coordinates: [circleOutline(circle)] } },
+          {
+            type: "Feature",
+            properties: {},
+            geometry: { type: "Point", coordinates: [circle.centre.lon, circle.centre.lat] },
+          },
+        ],
+      }
+    : nowhere;
+  void map.getSource<maplibregl.GeoJSONSource>(EDIT_CIRCLE)?.setData(data);
 }
 
 /** How far around a tap, in pixels of the screen, it still finds the explorer: about a fingertip. */
