@@ -1,3 +1,4 @@
+import type { IgnoringPreview } from "../shared/ignoring-preview.ts";
 import type { LatLon } from "./lat-lon.ts";
 
 /** A circle around a spot, measured on the globe, within which Points are chosen. */
@@ -32,14 +33,26 @@ export interface PointsAround {
   legs?: number;
 }
 
-/** Why the days around a spot couldn't be asked for: the server couldn't be reached, or failed with an HTTP status. */
-export type DaysFailure = { reason: "unreachable" } | { reason: "failed"; status: number };
+/** Why something couldn't be asked of the server: it couldn't be reached, or failed with an HTTP status. */
+export type RequestFailure = { reason: "unreachable" } | { reason: "failed"; status: number };
+
+/** Why the days around a spot couldn't be asked for. */
+export type DaysFailure = RequestFailure;
 
 /** Asking for the days around a spot failed, as `failure` tells. */
 export class DaysRequestFailed extends Error {
   readonly failure: DaysFailure;
   constructor(failure: DaysFailure) {
     super(failure.reason === "failed" ? `Asking for the days failed: ${String(failure.status)}` : "The server can't be reached");
+    this.failure = failure;
+  }
+}
+
+/** Asking what ignoring Points would do failed, as `failure` tells. */
+export class PreviewRequestFailed extends Error {
+  readonly failure: RequestFailure;
+  constructor(failure: RequestFailure) {
+    super(failure.reason === "failed" ? `Asking for the preview failed: ${String(failure.status)}` : "The server can't be reached");
     this.failure = failure;
   }
 }
@@ -64,6 +77,23 @@ export async function fetchPointsAround(circle: Circle, signal: AbortSignal): Pr
   if (!response.ok) throw new DaysRequestFailed({ reason: "failed", status: response.status });
   return (await response.json()) as PointsAround;
 }
+
+/** Points chosen to ignore: those within a circle, on some of its days. */
+export interface PointChoice {
+  circle: Circle;
+  /** As `YYYY-MM-DD`, oldest first. */
+  days: string[];
+}
+
+/**
+ * What ignoring the Points chosen would do, as asked for with a button: not asked for the choice as it is; being asked
+ * for; told, and whether the map is shown as it would be left rather than as it is; or failed.
+ */
+export type PreviewState =
+  | { status: "none" }
+  | { status: "asking" }
+  | { status: "told"; told: IgnoringPreview; asLeft: boolean }
+  | { status: "failed"; failure: RequestFailure };
 
 /**
  * Where editing the map stands: off; waiting for a tap on the map to place the circle; or choosing, among the days with
@@ -91,6 +121,8 @@ export interface EditingState {
   readonly chosen: ReadonlySet<string>;
   /** How many Points the days chosen have within the circle. */
   readonly chosenPoints: number;
+  /** What ignoring the Points chosen would do, for the choice as it is now. */
+  readonly preview: PreviewState;
 }
 
 /** Editing the map: its steps, as the page and the map tell what the user does. */
@@ -113,7 +145,11 @@ export interface MapEditing {
   chooseAll(): void;
   /** Unchooses every day. */
   chooseNone(): void;
-  /** Asks again for the days of the circle, after a failure. */
+  /** Asks what ignoring the Points chosen would do, if any are chosen. */
+  askPreview(): void;
+  /** Shows the map as ignoring the Points chosen would leave it, or as it is, once the preview tells a change. */
+  showAsLeft(asLeft: boolean): void;
+  /** Asks again for what failed: the days of the circle, or the preview. */
   retry(): void;
   /** The user left, in any way: everything is dropped. */
   leave(): void;
@@ -124,6 +160,13 @@ function sameCircle(a: Circle | null, b: Circle | null): boolean {
   return a === b || (a !== null && b !== null && a.centre === b.centre && a.radiusMeters === b.radiusMeters);
 }
 
+/** Whether two sets of days hold the same. */
+function sameDays(a: ReadonlySet<string>, b: ReadonlySet<string>): boolean {
+  return a.size === b.size && [...a].every((day) => b.has(day));
+}
+
+const NO_PREVIEW: PreviewState = { status: "none" };
+
 const NOTHING: EditingState = {
   step: "off",
   circle: null,
@@ -133,6 +176,7 @@ const NOTHING: EditingState = {
   failure: null,
   chosen: new Set(),
   chosenPoints: 0,
+  preview: NO_PREVIEW,
 };
 
 /**
@@ -144,16 +188,33 @@ const NOTHING: EditingState = {
  */
 export function startMapEditing(options: {
   askDays: (circle: Circle, signal: AbortSignal) => Promise<PointsAround>;
+  askPreview: (choice: PointChoice, signal: AbortSignal) => Promise<IgnoringPreview>;
   onChange?: () => void;
 }): MapEditing {
-  const { askDays, onChange = () => undefined } = options;
+  const { askDays, askPreview, onChange = () => undefined } = options;
   let state: EditingState = NOTHING;
   /** The request for the days of the circle last asked for, if it hasn't been answered. */
   let request: AbortController | null = null;
   /** The circle whose days were last asked for. */
   let askedFor: Circle | null = null;
+  /** The request for the preview of the choice as it is, if it hasn't been answered. */
+  let previewRequest: AbortController | null = null;
 
+  /** Drops the preview, cancelling its request if it hasn't been answered. */
+  const dropPreview = () => {
+    previewRequest?.abort();
+    previewRequest = null;
+  };
+
+  /** Tells `changes`: one to the choice, its circle or its days, drops the preview of the choice before. */
   const update = (changes: Partial<EditingState>) => {
+    const { circle, chosen } = changes;
+    const choiceChanged =
+      (circle !== undefined && !sameCircle(circle, state.circle)) || (chosen !== undefined && !sameDays(chosen, state.chosen));
+    if (choiceChanged && state.preview.status !== "none") {
+      dropPreview();
+      changes = { ...changes, preview: NO_PREVIEW };
+    }
     state = { ...state, ...changes };
     onChange();
   };
@@ -203,6 +264,31 @@ export function startMapEditing(options: {
     );
   };
 
+  /** Asks what ignoring the Points chosen would do: the answer is taken only if the choice is still the same. */
+  const previewChoice = () => {
+    const { circle } = state;
+    if (!circle) return;
+    dropPreview();
+    const controller = new AbortController();
+    previewRequest = controller;
+    update({ preview: { status: "asking" } });
+    const stillWanted = () => {
+      if (previewRequest !== controller) return false;
+      previewRequest = null;
+      return true;
+    };
+    askPreview({ circle, days: [...state.chosen].sort() }, controller.signal).then(
+      (told) => {
+        if (stillWanted()) update({ preview: { status: "told", told, asLeft: false } });
+      },
+      (reason: unknown) => {
+        if (!stillWanted()) return;
+        const failure = reason instanceof PreviewRequestFailed ? reason.failure : { reason: "unreachable" as const };
+        update({ preview: { status: "failed", failure } });
+      },
+    );
+  };
+
   /** Whether days can be chosen now: those told are the circle's. */
   const canChoose = () => state.step === "choosing" && !state.asking && state.days !== null;
 
@@ -248,12 +334,23 @@ export function startMapEditing(options: {
       if (!canChoose()) return;
       update(keptChoice([], state.days));
     },
+    askPreview() {
+      if (!canChoose() || state.chosen.size === 0) return;
+      previewChoice();
+    },
+    showAsLeft(asLeft) {
+      const { preview } = state;
+      if (preview.status !== "told" || !preview.told.changesTheMap || preview.asLeft === asLeft) return;
+      update({ preview: { ...preview, asLeft } });
+    },
     retry() {
-      if (state.step !== "choosing" || !state.circle || !state.failure) return;
-      ask(state.circle);
+      if (state.step !== "choosing" || !state.circle) return;
+      if (state.failure) ask(state.circle);
+      else if (state.preview.status === "failed") previewChoice();
     },
     leave() {
       cancel();
+      dropPreview();
       askedFor = null;
       state = NOTHING;
       onChange();

@@ -1,7 +1,7 @@
 import { ANDROID_TIMELINE_SOURCE } from "../../shared/android-timeline.ts";
 import type { ConnectionOutcome, LinkableConnector, SourceKind } from "../connectors.ts";
 import type { Jump } from "../map-editing.ts";
-import { ago, counter, dateOf, dayRange, importRangeText, jumpDistance, jumpTime, listed, percent, radiusValue, settingValue, sourceName, type Catalogue } from "./messages.ts";
+import { ago, areaValue, counter, dateOf, dayRange, importRangeText, jumpDistance, jumpTime, listed, percent, radiusValue, settingValue, someListed, sourceName, type Catalogue } from "./messages.ts";
 
 const nameOf = sourceName({ [ANDROID_TIMELINE_SOURCE]: "Android Timeline" });
 
@@ -128,6 +128,25 @@ export const en: Catalogue = {
           ? "No connection to the server: the days couldn't be looked for."
           : `Something failed on the server (error ${String(failure.status)}): the days couldn't be looked for.`,
       editRetry: "Try again",
+      editPreview: "See what changes",
+      editPreviewing: "Working out what would change on the map…",
+      editPreviewFailure: (failure) =>
+        failure.reason === "unreachable"
+          ? "No connection to the server: what would change couldn't be worked out."
+          : `Something failed on the server (error ${String(failure.status)}): what would change couldn't be worked out.`,
+      editFogReturns: (squareMeters) => `The fog returns over about ${areaValue(locale)(squareMeters)}`,
+      editJoiningLegs: (legs, meters) =>
+        legs === 1
+          ? `What is left joins up by a straight leg of ${distance(meters)}, which still clears fog`
+          : `What is left joins up by ${count(legs, "straight leg", "straight legs")}, which still clear fog`,
+      editPlacesLost: (names) =>
+        `You no longer know ${someListed(locale, names, (more) => count(more, "more place", "more places"))}`,
+      editNothingChanges: "The map stays the same: other points clear that area too.",
+      editMapChanges: "The map changes there, but the fog doesn't return.",
+      editAsLeft: "See how it would be",
+      editAsIs: "See how it is",
+      editShownAsLeft: "The map shows how it would be.",
+      editShownAsIs: "The map shows how it is.",
 
       importsHeading: "Imports",
       importsEmpty: "Nothing has been imported yet.",

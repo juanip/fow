@@ -18,7 +18,8 @@ export type FogQueryResult = FeatureCollection<Polygon | MultiPolygon, { zone: Z
   outline?: Polygon | MultiPolygon;
 };
 
-const polygonsOf = (geometry: Polygon | MultiPolygon) =>
+/** The polygons of a geometry, one or many. */
+export const polygonsOf = (geometry: Polygon | MultiPolygon): Position[][][] =>
   geometry.type === "Polygon" ? [geometry.coordinates] : geometry.coordinates;
 
 function polygonsOfZone(zones: FogQueryResult, kind: ZoneKind): Position[][][] {
@@ -50,12 +51,17 @@ function zoneFrom(zones: FogQueryResult, kind: ZoneKind): Feature<MultiPolygon> 
   };
 }
 
+/** What the zones uncover of the Fog: their outline, or the Explored Zone while there is no other. */
+export function uncoveredBy(zones: FogQueryResult): Position[][][] {
+  return zones.outline ? polygonsOf(zones.outline) : polygonsOfZone(zones, "explored");
+}
+
 /**
  * The opaque Fog: the whole world minus the Explored, Inferred and Transit Zones. That is the world with a hole for each
  * polygon of those zones, plus a patch of Fog for each area that a polygon encloses (its inner rings).
  */
 export function fogFrom(zones: FogQueryResult): Feature<MultiPolygon> {
-  const uncovered = zones.outline ? polygonsOf(zones.outline) : polygonsOfZone(zones, "explored");
+  const uncovered = uncoveredBy(zones);
   const world = { outer: WORLD_RING, holes: [] as Position[][] };
   const enclosed = uncovered.flatMap((polygon) => polygon.slice(1).map((ring) => ({ outer: ring, holes: [] as Position[][] })));
 

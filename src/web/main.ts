@@ -37,6 +37,8 @@ import { fetchImports, showImports } from "./imports-list.ts";
 import { fetchJournal, setUpJournalList } from "./journal.ts";
 import { setUpLanguageSelector, type LanguageValues } from "./language-selector.ts";
 import { setUpMapControls } from "./map-controls.ts";
+import type { IgnoringPreview } from "../shared/ignoring-preview.ts";
+import { fetchIgnoringPreview, zonesAsLeft } from "./ignoring-preview.ts";
 import { fetchPointsAround, startingRadius, startMapEditing } from "./map-editing.ts";
 import {
   ageFootprints,
@@ -44,6 +46,7 @@ import {
   provideImages,
   showCurrentPosition,
   showEditCircle,
+  showIgnoringPreview,
   showFootprints,
   showKnownPlaces,
   showNamesIn,
@@ -349,6 +352,29 @@ function currentView(): View {
 }
 
 let inFlightFogQuery: AbortController | undefined;
+/** The zones in view, as the Fog Query last told them. */
+let fogZones: FogQueryResult | null = null;
+
+/**
+ * Shows the zones in view: as they are, or, while editing the map shows it so, as ignoring the Points chosen would
+ * leave them.
+ */
+function drawZones(): void {
+  if (!fogZones) return;
+  const { preview } = editing.state;
+  let shown = fogZones;
+  if (preview.status === "told" && preview.asLeft) {
+    try {
+      shown = zonesAsLeft(fogZones, preview.told);
+    } catch (error) {
+      // Geometry the clipping can't take: the map is shown as it is, and told so, rather than showing something wrong.
+      console.error(error);
+      editing.showAsLeft(false);
+      return;
+    }
+  }
+  showZones(map, shown);
+}
 
 async function refreshFog(): Promise<void> {
   inFlightFogQuery?.abort();
@@ -358,8 +384,8 @@ async function refreshFog(): Promise<void> {
   try {
     const response = await fetch(`/api/fog?${viewQuery(currentView()).toString()}`, { signal: controller.signal });
     if (!response.ok) throw new Error(`Fog Query failed: ${String(response.status)}`);
-    const zones = (await response.json()) as FogQueryResult;
-    showZones(map, zones);
+    fogZones = (await response.json()) as FogQueryResult;
+    drawZones();
   } catch (error) {
     if (!controller.signal.aborted) console.error(error);
   }
@@ -484,13 +510,24 @@ function redrawFromHistory(): void {
 // within the circle are then chosen in a sheet at the map's foot, which the panels, their flaps and the compass give way
 // to. The circle is one of the map's layers. Leaving, in any way, drops it all, and gives the map back as it was.
 const editMapButton = required("#journal .edit-map");
+/** The preview of ignoring the Points chosen that the map shows the zones as left by, if any. */
+let zonesLeftBy: IgnoringPreview | null = null;
 const editing = startMapEditing({
   askDays: fetchPointsAround,
+  askPreview: (choice, signal) => fetchIgnoringPreview(choice, language, signal),
   onChange() {
     const { state } = editing;
     document.body.toggleAttribute("data-editing", state.step !== "off");
     editingSheet.show(state);
     showEditCircle(map, state.circle);
+    const { preview } = state;
+    showIgnoringPreview(map, preview.status === "told" ? { preview: preview.told, asLeft: preview.asLeft } : null);
+    // The zones are worked out again only as the map shows them otherwise: as left, by another preview, or as they are.
+    const leftBy = preview.status === "told" && preview.asLeft ? preview.told : null;
+    if (leftBy !== zonesLeftBy) {
+      zonesLeftBy = leftBy;
+      drawZones();
+    }
   },
 });
 const editingSheet = setUpEditingSheet(required("#editing"), () => texts, editing, leaveEditing);

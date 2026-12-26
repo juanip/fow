@@ -318,8 +318,78 @@ describe("the texts of editing the map", () => {
         texts.editChooseAllLabel,
         texts.editChooseNoneLabel,
         texts.editChosen(2, 1),
+        texts.editPreview,
+        texts.editPreviewing,
+        texts.editPreviewFailure({ reason: "unreachable" }),
+        texts.editFogReturns(17_000_000),
+        texts.editJoiningLegs(1, 867),
+        texts.editJoiningLegs(7, 9_000),
+        texts.editPlacesLost(["Corvel"]),
+        texts.editNothingChanges,
+        texts.editMapChanges,
+        texts.editAsLeft,
+        texts.editAsIs,
+        texts.editShownAsLeft,
+        texts.editShownAsIs,
       ];
       expect(editing.join(" ")).not.toMatch(/ocult|borr|elimin|hide|delet|remov/i);
     }
+  });
+
+  test("the preview is asked for with a button, and told while it is worked out", () => {
+    expect(spanish.editPreview).toBe("Ver qué cambia");
+    expect(english.editPreview).toBe("See what changes");
+    expect(spanish.editPreviewing).toBe("Calculando qué cambiaría en el mapa…");
+    expect(english.editPreviewing).toBe("Working out what would change on the map…");
+  });
+
+  test("a failure to preview tells why", () => {
+    expect(spanish.editPreviewFailure({ reason: "unreachable" })).toBe(
+      "Sin conexión con el servidor: no se pudo calcular qué cambiaría.",
+    );
+    expect(english.editPreviewFailure({ reason: "failed", status: 500 })).toBe(
+      "Something failed on the server (error 500): what would change couldn't be worked out.",
+    );
+  });
+
+  test("the Fog that returns is told roughly: in whole km² from 10, with two decimals under", () => {
+    expect(spanish.editFogReturns(17_300_000)).toBe("Vuelve la niebla sobre unos 17\u00a0km²");
+    expect(english.editFogReturns(1_234_000_000)).toBe("The fog returns over about 1,234\u00a0km²");
+    expect(spanish.editFogReturns(2_345_000)).toBe("Vuelve la niebla sobre unos 2,35\u00a0km²");
+    expect(english.editFogReturns(50_000)).toBe("The fog returns over about 0.05\u00a0km²");
+  });
+
+  test("the Fog that returns over less than a hundredth of a km² is told in m², to two figures", () => {
+    expect(spanish.editFogReturns(3_456)).toBe("Vuelve la niebla sobre unos 3500\u00a0m²");
+    expect(english.editFogReturns(812)).toBe("The fog returns over about 810\u00a0m²");
+  });
+
+  test("the Legs joining what is left tell the length of one, and how many otherwise", () => {
+    expect(spanish.editJoiningLegs(1, 867)).toBe("Lo que queda se une con un tramo recto de 867\u00a0m, que sigue despejando niebla");
+    expect(english.editJoiningLegs(1, 2_430)).toBe("What is left joins up by a straight leg of 2.4\u00a0km, which still clears fog");
+    expect(spanish.editJoiningLegs(7, 12_000)).toBe("Lo que queda se une con 7 tramos rectos, que siguen despejando niebla");
+    expect(english.editJoiningLegs(2, 900)).toBe("What is left joins up by 2 straight legs, which still clear fog");
+  });
+
+  test("the Known Places lost are named, the first three and how many more", () => {
+    expect(spanish.editPlacesLost(["Corvel"])).toBe("Dejás de conocer Corvel");
+    expect(english.editPlacesLost(["Corvel", "Ardencia"])).toBe("You no longer know Corvel and Ardencia");
+    expect(spanish.editPlacesLost(["A", "B", "C"])).toBe("Dejás de conocer A, B y C");
+    expect(spanish.editPlacesLost(["A", "B", "C", "D"])).toBe("Dejás de conocer A, B, C y 1 lugar más");
+    expect(english.editPlacesLost(["A", "B", "C", "D", "E"])).toBe("You no longer know A, B, C, and 2 more places");
+  });
+
+  test("a choice that changes nothing on the map says so", () => {
+    expect(spanish.editNothingChanges).toBe("El mapa queda igual: esa zona también la despejan otros puntos.");
+    expect(english.editNothingChanges).toBe("The map stays the same: other points clear that area too.");
+  });
+
+  test("the toggle shows the map as it would be left, and as it is", () => {
+    expect(spanish.editAsLeft).toBe("Ver cómo queda");
+    expect(spanish.editAsIs).toBe("Ver cómo está");
+    expect(english.editAsLeft).toBe("See how it would be");
+    expect(english.editAsIs).toBe("See how it is");
+    expect(spanish.editShownAsLeft).toBe("El mapa muestra cómo quedaría.");
+    expect(english.editShownAsIs).toBe("The map shows how it is.");
   });
 });

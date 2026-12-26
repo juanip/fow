@@ -1,7 +1,9 @@
 import { describe, expect, test } from "vitest";
+import type { IgnoringPreview } from "../src/shared/ignoring-preview.ts";
 import {
   byYear,
   DaysRequestFailed,
+  PreviewRequestFailed,
   MAX_RADIUS_METERS,
   MIN_RADIUS_METERS,
   radiusAt,
@@ -10,6 +12,8 @@ import {
   startMapEditing,
   stepOf,
   type Circle,
+  type MapEditing,
+  type PointChoice,
   type PointsAround,
   type SpotDay,
 } from "../src/web/map-editing.ts";
@@ -49,6 +53,36 @@ class FakeServer {
     if (!request) throw new Error("Nothing was asked");
     return request;
   }
+
+  readonly previews: {
+    choice: PointChoice;
+    signal: AbortSignal;
+    answer: (preview: IgnoringPreview) => Promise<void>;
+    fail: (reason: Error) => Promise<void>;
+  }[] = [];
+
+  askPreview = (choice: PointChoice, signal: AbortSignal) =>
+    new Promise<IgnoringPreview>((resolve, reject) => {
+      this.previews.push({
+        choice,
+        signal,
+        answer: async (preview) => {
+          resolve(preview);
+          await settle();
+        },
+        fail: async (reason) => {
+          reject(reason);
+          await settle();
+        },
+      });
+    });
+
+  /** The latest request for a preview. */
+  get preview() {
+    const preview = this.previews.at(-1);
+    if (!preview) throw new Error("No preview was asked for");
+    return preview;
+  }
 }
 
 const SPOT = { lat: -34.6, lon: -58.4 };
@@ -63,6 +97,7 @@ function setUp() {
   let told = 0;
   const editing = startMapEditing({
     askDays: server.askDays,
+    askPreview: server.askPreview,
     onChange: () => {
       told += 1;
     },
@@ -88,7 +123,7 @@ async function withDays(days = DAYS) {
 describe("Editing the map", () => {
   test("is off until begun, and then waits for a tap on the map, asking nothing", () => {
     const server = new FakeServer();
-    const editing = startMapEditing({ askDays: server.askDays });
+    const editing = startMapEditing({ askDays: server.askDays, askPreview: server.askPreview });
     expect(editing.state.step).toBe("off");
 
     editing.begin();
@@ -487,5 +522,243 @@ describe("The days, by year", () => {
 
   test("are no groups when there are none", () => {
     expect(byYear([])).toEqual([]);
+  });
+});
+
+/** What ignoring Points that clear the Fog over a square would do: it returns there. */
+const FOG_RETURNS: IgnoringPreview = {
+  points: 4,
+  changesTheMap: true,
+  areas: {
+    type: "FeatureCollection",
+    features: [
+      {
+        type: "Feature",
+        properties: { zone: null },
+        geometry: {
+          type: "Polygon",
+          coordinates: [
+            [
+              [-58.41, -34.61],
+              [-58.39, -34.61],
+              [-58.39, -34.59],
+              [-58.41, -34.59],
+              [-58.41, -34.61],
+            ],
+          ],
+        },
+      },
+    ],
+  },
+  legs: { type: "FeatureCollection", features: [] },
+  fogReturnsSquareMeters: 4_000_000,
+  knownPlacesLost: [],
+};
+
+/** Editing with the circle around the spot, two of its days chosen. */
+async function withChoice() {
+  const set = await withDays();
+  set.editing.choose("2024-05-02", true);
+  set.editing.choose("2023-12-31", true);
+  return set;
+}
+
+describe("Previewing", () => {
+  test("asks, with the button, what ignoring the days chosen would do, and tells it", async () => {
+    const { editing, server } = await withChoice();
+    expect(editing.state.preview).toEqual({ status: "none" });
+    expect(server.previews).toEqual([]);
+
+    editing.askPreview();
+    expect(editing.state.preview).toEqual({ status: "asking" });
+    expect(server.preview.choice).toEqual({
+      circle: { centre: SPOT, radiusMeters: 500 },
+      days: ["2023-12-31", "2024-05-02"],
+    });
+
+    await server.preview.answer(FOG_RETURNS);
+    expect(editing.state.preview).toEqual({ status: "told", told: FOG_RETURNS, asLeft: false });
+  });
+
+  test("asks nothing with no day chosen, nor while the days are asked for", async () => {
+    const { editing, server } = await withDays();
+    editing.askPreview();
+    expect(editing.state.preview).toEqual({ status: "none" });
+
+    editing.choose("2024-05-02", true);
+    editing.resize(800);
+    editing.rest();
+    editing.askPreview();
+
+    expect(server.previews).toEqual([]);
+  });
+
+  test.each([
+    ["choosing another day", (editing: MapEditing) => { editing.choose("2024-05-03", true); }],
+    ["unchoosing one", (editing: MapEditing) => { editing.choose("2024-05-02", false); }],
+    ["choosing all", (editing: MapEditing) => { editing.chooseAll(); }],
+    ["choosing none", (editing: MapEditing) => { editing.chooseNone(); }],
+    ["moving the circle", (editing: MapEditing) => { editing.tap(ELSEWHERE, 500); }],
+    ["widening the circle", (editing: MapEditing) => { editing.resize(800); }],
+  ])("is dropped on %s, its request cancelled and its answer dropped", async (_, change) => {
+    const { editing, server } = await withChoice();
+    editing.askPreview();
+    const asked = server.preview;
+
+    change(editing);
+    expect(editing.state.preview).toEqual({ status: "none" });
+    expect(asked.signal.aborted).toBe(true);
+
+    await asked.answer(FOG_RETURNS);
+    expect(editing.state.preview).toEqual({ status: "none" });
+  });
+
+  test("once told, is dropped as the choice changes", async () => {
+    const { editing, server } = await withChoice();
+    editing.askPreview();
+    await server.preview.answer(FOG_RETURNS);
+
+    editing.choose("2024-05-03", true);
+
+    expect(editing.state.preview).toEqual({ status: "none" });
+  });
+
+  test("stays when choosing changes nothing", async () => {
+    const { editing, server } = await withChoice();
+    editing.askPreview();
+    await server.preview.answer(FOG_RETURNS);
+
+    editing.choose("2024-05-02", true);
+    editing.choose("2024-05-03", false);
+    editing.resize(500);
+
+    expect(editing.state.preview).toMatchObject({ status: "told" });
+  });
+
+  test("asked for again, shows the answer to the latest request only", async () => {
+    const { editing, server } = await withChoice();
+    editing.askPreview();
+    const first = server.preview;
+    editing.chooseAll();
+    editing.chooseNone();
+    editing.choose("2024-05-02", true);
+    editing.choose("2023-12-31", true);
+    editing.askPreview();
+
+    await first.answer({ ...FOG_RETURNS, points: 99 });
+    expect(editing.state.preview).toEqual({ status: "asking" });
+
+    await server.preview.answer(FOG_RETURNS);
+    expect(editing.state.preview).toEqual({ status: "told", told: FOG_RETURNS, asLeft: false });
+  });
+});
+
+describe("A failure to preview", () => {
+  test("is told, keeping the choice, and asked again on retrying", async () => {
+    const { editing, server } = await withChoice();
+    editing.askPreview();
+
+    await server.preview.fail(new PreviewRequestFailed({ reason: "failed", status: 500 }));
+    expect(editing.state.preview).toEqual({ status: "failed", failure: { reason: "failed", status: 500 } });
+    expect([...editing.state.chosen].sort()).toEqual(["2023-12-31", "2024-05-02"]);
+    expect(editing.state.circle).toEqual({ centre: SPOT, radiusMeters: 500 });
+
+    editing.retry();
+    expect(editing.state.preview).toEqual({ status: "asking" });
+    expect(server.previews.length).toBe(2);
+    await server.preview.answer(FOG_RETURNS);
+    expect(editing.state.preview).toMatchObject({ status: "told", told: FOG_RETURNS });
+  });
+
+  test("without a connection is told as the server unreachable", async () => {
+    const { editing, server } = await withChoice();
+    editing.askPreview();
+
+    await server.preview.fail(new TypeError("Failed to fetch"));
+
+    expect(editing.state.preview).toEqual({ status: "failed", failure: { reason: "unreachable" } });
+  });
+
+  test("for a choice that has changed since is dropped", async () => {
+    const { editing, server } = await withChoice();
+    editing.askPreview();
+    editing.choose("2024-05-03", true);
+
+    await server.preview.fail(new PreviewRequestFailed({ reason: "failed", status: 500 }));
+
+    expect(editing.state.preview).toEqual({ status: "none" });
+  });
+
+  test("is gone once the choice changes", async () => {
+    const { editing, server } = await withChoice();
+    editing.askPreview();
+    await server.preview.fail(new PreviewRequestFailed({ reason: "failed", status: 500 }));
+
+    editing.choose("2024-05-03", true);
+
+    expect(editing.state.preview).toEqual({ status: "none" });
+  });
+});
+
+describe("The map as it would be left", () => {
+  test("is shown once the preview is told, and back as it is", async () => {
+    const { editing, server } = await withChoice();
+    editing.askPreview();
+    editing.showAsLeft(true);
+    expect(editing.state.preview).toEqual({ status: "asking" });
+    await server.preview.answer(FOG_RETURNS);
+
+    editing.showAsLeft(true);
+    expect(editing.state.preview).toEqual({ status: "told", told: FOG_RETURNS, asLeft: true });
+
+    editing.showAsLeft(false);
+    expect(editing.state.preview).toEqual({ status: "told", told: FOG_RETURNS, asLeft: false });
+  });
+
+  test("isn't shown when ignoring changes nothing on the map", async () => {
+    const { editing, server } = await withChoice();
+    editing.askPreview();
+    const unchanged: IgnoringPreview = { ...FOG_RETURNS, changesTheMap: false, areas: { type: "FeatureCollection", features: [] }, fogReturnsSquareMeters: 0 };
+    await server.preview.answer(unchanged);
+
+    editing.showAsLeft(true);
+
+    expect(editing.state.preview).toEqual({ status: "told", told: unchanged, asLeft: false });
+  });
+
+  test("is gone with the preview once the choice changes", async () => {
+    const { editing, server } = await withChoice();
+    editing.askPreview();
+    await server.preview.answer(FOG_RETURNS);
+    editing.showAsLeft(true);
+
+    editing.chooseNone();
+
+    expect(editing.state.preview).toEqual({ status: "none" });
+  });
+});
+
+describe("Leaving while previewing", () => {
+  test("drops the preview and cancels its request", async () => {
+    const { editing, server } = await withChoice();
+    editing.askPreview();
+    const asked = server.preview;
+
+    editing.leave();
+    expect(asked.signal.aborted).toBe(true);
+    await asked.answer(FOG_RETURNS);
+
+    expect(editing.state).toMatchObject({ step: "off", preview: { status: "none" } });
+  });
+
+  test("drops the map as it would be left", async () => {
+    const { editing, server } = await withChoice();
+    editing.askPreview();
+    await server.preview.answer(FOG_RETURNS);
+    editing.showAsLeft(true);
+
+    editing.leave();
+
+    expect(editing.state.preview).toEqual({ status: "none" });
   });
 });

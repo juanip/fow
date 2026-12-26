@@ -112,14 +112,14 @@ describe("Ignored Points in the places", () => {
 });
 
 describe("The preview of ignoring Points", () => {
-  it("names the Known Places that would be lost, in the language asked for, and changes nothing", async () => {
+  it("names the Known Places that would be lost, in the language asked for, as the map knows them, and changes nothing", async () => {
     await startWith([ardencia, corvel], [{ placeId: corvel.id, language: "es", name: "Corvelia" }]);
     await travel(at(0, 0, may(3)), at(30_000, 0, may(4)), at(0, 0, may(5)));
 
     const response = await sendPreview(app, { ...circle(30_000, 0, ["2024-05-04"]), lang: "es" });
 
     expect(response.statusCode).toBe(200);
-    expect(response.json<IgnoringPreview>().knownPlacesLost).toEqual([{ name: "Corvelia", kind: "town" }]);
+    expect(response.json<IgnoringPreview>().knownPlacesLost).toEqual([{ id: corvel.id, name: "Corvelia", kind: "town" }]);
     expect(await knownPlaces()).toEqual(["Ardencia", "Corvel"]);
     expect(await told()).toHaveLength(3);
   });

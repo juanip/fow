@@ -120,7 +120,7 @@ export async function previewIgnoring(
 
   const distances = knownPlaceDistances(settings);
   const { rows: places } = await client.query<LostKnownPlace>(
-    `SELECT ${placeName("place", "$2")} AS name, place.kind
+    `SELECT place.id, ${placeName("place", "$2")} AS name, place.kind
        FROM gazetteer_place AS place
       WHERE EXISTS (SELECT FROM previous_zone AS previous
                      WHERE previous.kind = 'explored'

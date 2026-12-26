@@ -188,6 +188,11 @@ export interface Skin {
    * inside, its edge, and its centre where the map was tapped.
    */
   editCircle: { fill: FillPaint; edge: LinePaint; centre: CirclePaint };
+  /**
+   * What ignoring the Points chosen would do, before it is done: the tint over where the Fog would return, above the
+   * Fog and under the water's silhouette, and the dotted Legs that would join the Points left.
+   */
+  ignoringPreview: { returningFog: FillPaint; joiningLegs: LinePaint };
   /** The compass, bottom left. */
   compass: CompassLook;
   interface: InterfaceProperties;

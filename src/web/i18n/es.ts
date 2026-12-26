@@ -1,7 +1,7 @@
 import { ANDROID_TIMELINE_SOURCE } from "../../shared/android-timeline.ts";
 import type { ConnectionOutcome, LinkableConnector, SourceKind } from "../connectors.ts";
 import type { Jump } from "../map-editing.ts";
-import { ago, counter, dateOf, dayRange, importRangeText, jumpDistance, jumpTime, listed, percent, radiusValue, settingValue, sourceName, type Catalogue } from "./messages.ts";
+import { ago, areaValue, counter, dateOf, dayRange, importRangeText, jumpDistance, jumpTime, listed, percent, radiusValue, settingValue, someListed, sourceName, type Catalogue } from "./messages.ts";
 
 const nameOf = sourceName({ [ANDROID_TIMELINE_SOURCE]: "Cronología de Android" });
 
@@ -130,6 +130,25 @@ export const es: Catalogue = {
           ? "Sin conexión con el servidor: no se pudieron buscar los días."
           : `Algo falló en el servidor (error ${String(failure.status)}): no se pudieron buscar los días.`,
       editRetry: "Reintentar",
+      editPreview: "Ver qué cambia",
+      editPreviewing: "Calculando qué cambiaría en el mapa…",
+      editPreviewFailure: (failure) =>
+        failure.reason === "unreachable"
+          ? "Sin conexión con el servidor: no se pudo calcular qué cambiaría."
+          : `Algo falló en el servidor (error ${String(failure.status)}): no se pudo calcular qué cambiaría.`,
+      editFogReturns: (squareMeters) => `Vuelve la niebla sobre unos ${areaValue(locale)(squareMeters)}`,
+      editJoiningLegs: (legs, meters) =>
+        legs === 1
+          ? `Lo que queda se une con un tramo recto de ${distance(meters)}, que sigue despejando niebla`
+          : `Lo que queda se une con ${count(legs, "tramo recto", "tramos rectos")}, que siguen despejando niebla`,
+      editPlacesLost: (names) =>
+        `Dejás de conocer ${someListed(locale, names, (more) => count(more, "lugar más", "lugares más"))}`,
+      editNothingChanges: "El mapa queda igual: esa zona también la despejan otros puntos.",
+      editMapChanges: "El mapa cambia en esa zona, pero no vuelve la niebla.",
+      editAsLeft: "Ver cómo queda",
+      editAsIs: "Ver cómo está",
+      editShownAsLeft: "El mapa muestra cómo quedaría.",
+      editShownAsIs: "El mapa muestra cómo está.",
 
       importsHeading: "Importaciones",
       importsEmpty: "Todavía no se importó nada.",

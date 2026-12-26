@@ -7,8 +7,10 @@ import type {
   StyleSpecification,
 } from "maplibre-gl";
 import { ageOf, type Print, type Stance } from "./footprints.ts";
+import type { IgnoringPreview } from "../shared/ignoring-preview.ts";
 import { exploredFrom, fogFrom, inferredFogFrom, transitFogFrom, type FogQueryResult } from "./fog.ts";
 import type { Language } from "./i18n/locale.ts";
+import { joiningLegs } from "./ignoring-preview.ts";
 import type { KnownPlaces } from "./known-places.ts";
 import type { LatLon } from "./lat-lon.ts";
 import type { Circle } from "./map-editing.ts";
@@ -36,6 +38,10 @@ const EXPLORER_NAME_RIBBON_FOLLOWING = "explorer-name-ribbon-following";
 const FOOTPRINTS = "footprints";
 /** The circle placed while editing the map: its outline and its centre. */
 const EDIT_CIRCLE = "edit-circle";
+/** What ignoring the Points chosen would do: the tint where the Fog would return, and the Legs joining what is left. */
+const IGNORING_PREVIEW = "ignoring-preview";
+const RETURNING_FOG = "returning-fog";
+const JOINING_LEGS = "joining-legs";
 /** The Skin's images of a footprint, one for each foot, by the names the map knows them. */
 const FOOTPRINT_IMAGE_PREFIX = "footprint-";
 
@@ -56,8 +62,9 @@ const nowhere: FeatureCollection<Point> = { type: "FeatureCollection", features:
 
 /**
  * The map's layers in the Skin's looks, their names in `language` where the base map has them. From the bottom up: the
- * base map, the wash on the Explored Zone, the Inferred Zone, the Transit Zone, the Fog and its frontier, the land's
- * silhouette through the Fog, the names: the streets' where `showZones` finds them explored, and the Known Places'
+ * base map, the wash on the Explored Zone, the Inferred Zone, the Transit Zone, the Fog and its frontier, the tint where
+ * ignoring the Points chosen would bring the Fog back (`showIgnoringPreview`), the land's silhouette through the Fog, the
+ * Legs that would join the Points left, the names: the streets' where `showZones` finds them explored, and the Known Places'
  * (`showKnownPlaces`), whole; the circle placed while editing the map (`showEditCircle`); the footprints the explorer
  * leaves as they move (`showFootprints`); the Skin's marker of the Current Position above everything
  * (`showCurrentPosition`); and beside it, where the Skin shows it, the Explorer's Name.
@@ -114,6 +121,13 @@ export function styleFor(skin: Skin, language: Language): StyleSpecification {
         paint,
       }),
     ),
+    {
+      id: RETURNING_FOG,
+      type: "fill",
+      source: IGNORING_PREVIEW,
+      filter: ["in", ["geometry-type"], ["literal", ["Polygon", "MultiPolygon"]]],
+      paint: skin.ignoringPreview.returningFog,
+    },
     { id: "silhouette-water", type: "fill", source: BASE_MAP, "source-layer": "water", paint: skin.silhouette.water },
     {
       id: "silhouette-borders",
@@ -122,6 +136,14 @@ export function styleFor(skin: Skin, language: Language): StyleSpecification {
       "source-layer": "boundary",
       filter: ["all", ["==", ["get", "admin_level"], 2], ["!=", ["get", "maritime"], 1]],
       paint: skin.silhouette.borders,
+    },
+    {
+      id: JOINING_LEGS,
+      type: "line",
+      source: IGNORING_PREVIEW,
+      filter: ["in", ["geometry-type"], ["literal", ["LineString", "MultiLineString"]]],
+      layout: { "line-cap": "round", "line-join": "round" },
+      paint: skin.ignoringPreview.joiningLegs,
     },
     {
       id: STREET_NAMES,
@@ -230,6 +252,7 @@ export function styleFor(skin: Skin, language: Language): StyleSpecification {
       [TRANSIT_FOG]: { type: "geojson", data: transitFogFrom(empty) },
       [EXPLORED]: { type: "geojson", data: exploredFrom(empty) },
       [KNOWN_PLACES]: { type: "geojson", data: noPlaces },
+      [IGNORING_PREVIEW]: { type: "geojson", data: nowhere },
       [EDIT_CIRCLE]: { type: "geojson", data: nowhere },
       [FOOTPRINTS]: { type: "geojson", data: nowhere },
       [CURRENT_POSITION]: { type: "geojson", data: nowhere },
@@ -375,6 +398,23 @@ export function showEditCircle(map: maplibregl.Map, circle: Circle | null): void
       }
     : nowhere;
   void map.getSource<maplibregl.GeoJSONSource>(EDIT_CIRCLE)?.setData(data);
+}
+
+/**
+ * Draws what ignoring the Points chosen would do, as `shown.preview` tells it: over the map as it is, the tint where
+ * the Fog would return; over the map as it would be left (`shown.asLeft`), without the names of the Known Places it
+ * would lose; and over either, the Legs that would join the Points left, but those too short to tell. Nothing once
+ * there is no preview, and every Known Place's name again. The map draws them itself, as its layers.
+ */
+export function showIgnoringPreview(map: maplibregl.Map, shown: { preview: IgnoringPreview; asLeft: boolean } | null): void {
+  const features: Feature[] = [];
+  if (shown) {
+    if (!shown.asLeft) features.push(...shown.preview.areas.features.filter((area) => area.properties.zone === null));
+    features.push(...joiningLegs(shown.preview).features);
+  }
+  void map.getSource<maplibregl.GeoJSONSource>(IGNORING_PREVIEW)?.setData({ type: "FeatureCollection", features });
+  const lost = shown?.asLeft ? shown.preview.knownPlacesLost.map((place) => place.id) : [];
+  map.setFilter(PLACE_NAMES, lost.length > 0 ? ["!", ["in", ["get", "id"], ["literal", lost]]] : null);
 }
 
 /** How far around a tap, in pixels of the screen, it still finds the explorer: about a fingertip. */

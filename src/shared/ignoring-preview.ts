@@ -1,8 +1,9 @@
 import type { FeatureCollection, LineString, MultiLineString, MultiPolygon, Polygon } from "geojson";
 import type { ZoneKind } from "./zone-kind.ts";
 
-/** A Known Place, by its name in the language asked for and its kind. */
+/** A Known Place, by its id as the map's Known Places tell it, its name in the language asked for, and its kind. */
 export interface LostKnownPlace {
+  id: number;
   name: string;
   kind: "city" | "town" | "village" | "neighbourhood";
 }

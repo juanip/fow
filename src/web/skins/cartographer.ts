@@ -217,6 +217,11 @@ export const cartographer: Skin = {
     edge: { "line-color": OXBLOOD, "line-width": 2.5, "line-dasharray": [3, 1.5] },
     centre: { "circle-color": OXBLOOD, "circle-radius": 4, "circle-stroke-color": PAPER, "circle-stroke-width": 1.5 },
   },
+  // The Fog that would return washed in the oxblood of the compass, and the Legs that would join what is left pricked in ink.
+  ignoringPreview: {
+    returningFog: { "fill-color": OXBLOOD, "fill-opacity": 0.45 },
+    joiningLegs: { "line-color": INK, "line-width": 3, "line-dasharray": [0, 2] },
+  },
   // Written in sepia italics on a paper ribbon beside the feet, half a foot high; bold, ribbon and name, while the map
   // follows the explorer.
   explorerName: {

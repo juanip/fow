@@ -2,6 +2,7 @@ import type { FeatureCollection } from "geojson";
 import type * as maplibregl from "maplibre-gl";
 import type { LayerSpecification } from "maplibre-gl";
 import { describe, expect, test } from "vitest";
+import type { IgnoringPreview } from "../src/shared/ignoring-preview.ts";
 import type { FogQueryResult } from "../src/web/fog.ts";
 import type { Print } from "../src/web/footprints.ts";
 import {
@@ -9,6 +10,7 @@ import {
   markerAt,
   showCurrentPosition,
   showEditCircle,
+  showIgnoringPreview,
   showFootprints,
   showZones,
   styleFor,
@@ -393,5 +395,104 @@ describe("the circle placed while editing the map", () => {
     showEditCircle(map, null);
 
     expect(data.get(source)).toEqual({ type: "FeatureCollection", features: [] });
+  });
+});
+
+describe("the preview of ignoring Points", () => {
+  /** A preview bringing the Fog back over a square and making an area Inferred Zone, a long Leg and a short one joining what is left, and a place lost. */
+  const preview: IgnoringPreview = {
+    points: 3,
+    changesTheMap: true,
+    areas: {
+      type: "FeatureCollection",
+      features: [
+        {
+          type: "Feature",
+          properties: { zone: null },
+          geometry: { type: "Polygon", coordinates: [[[10, 0], [10.01, 0], [10.01, 0.01], [10, 0.01], [10, 0]]] },
+        },
+        {
+          type: "Feature",
+          properties: { zone: "inferred" },
+          geometry: { type: "Polygon", coordinates: [[[10.02, 0], [10.03, 0], [10.03, 0.01], [10.02, 0.01], [10.02, 0]]] },
+        },
+      ],
+    },
+    legs: {
+      type: "FeatureCollection",
+      features: [
+        { type: "Feature", properties: { zone: "explored" }, geometry: { type: "LineString", coordinates: [[10, 0], [10.02, 0]] } },
+        { type: "Feature", properties: { zone: "explored" }, geometry: { type: "LineString", coordinates: [[10, 0], [10.0001, 0]] } },
+      ],
+    },
+    fogReturnsSquareMeters: 1_234_000,
+    knownPlacesLost: [{ id: 7, name: "Corvel", kind: "town" }],
+  };
+
+  /** A map recording the data of its sources, and the filter of each layer. */
+  function recordingFilters() {
+    const { map, data } = recordingMap();
+    const filters = new Map<string, unknown>();
+    Object.assign(map, { setFilter: (layer: string, filter: unknown) => filters.set(layer, filter) });
+    return { map, data, filters };
+  }
+
+  const tint = () => layerOf("returning-fog");
+  const legs = () => layerOf("joining-legs");
+
+  test("tints the Fog that would return above the Fog and its frontier, below the water's silhouette, in the Skin's look", () => {
+    const ids = layerIds();
+    const { layer } = tint();
+
+    expect(layer?.type).toBe("fill");
+    expect(layer && "paint" in layer ? layer.paint : undefined).toEqual(DEFAULT_SKIN.ignoringPreview.returningFog);
+    for (const fogLayer of ids.filter((id) => id === "fog" || id.startsWith("fog-edge"))) {
+      expect(ids.indexOf("returning-fog")).toBeGreaterThan(ids.indexOf(fogLayer));
+    }
+    expect(ids.indexOf("returning-fog")).toBeLessThan(ids.indexOf("silhouette-water"));
+  });
+
+  test("draws the Legs that would join what is left above the silhouette, below the names, in the Skin's look", () => {
+    const ids = layerIds();
+    const { layer } = legs();
+
+    expect(layer?.type).toBe("line");
+    expect(layer && "paint" in layer ? layer.paint : undefined).toEqual(DEFAULT_SKIN.ignoringPreview.joiningLegs);
+    expect(ids.indexOf("joining-legs")).toBeGreaterThan(ids.indexOf("silhouette-borders"));
+    expect(ids.indexOf("joining-legs")).toBeLessThan(ids.indexOf("place-names"));
+  });
+
+  test("shows where the Fog would return, and the Legs but those shorter than 150 m, over the map as it is", () => {
+    const { map, data, filters } = recordingFilters();
+
+    showIgnoringPreview(map, { preview, asLeft: false });
+
+    const tinted = data.get(tint().source ?? "") as FeatureCollection;
+    expect(tinted.features.filter((feature) => feature.geometry.type === "Polygon").map((feature) => feature.properties)).toEqual([
+      { zone: null },
+    ]);
+    const drawn = data.get(legs().source ?? "") as FeatureCollection;
+    expect(drawn.features.filter((feature) => feature.geometry.type === "LineString")).toHaveLength(1);
+    expect(filters.get("place-names") ?? null).toBeNull();
+  });
+
+  test("over the map as it would be left, shows the Legs, no tint, and not the Known Places lost", () => {
+    const { map, data, filters } = recordingFilters();
+
+    showIgnoringPreview(map, { preview, asLeft: true });
+
+    const drawn = data.get(tint().source ?? "") as FeatureCollection;
+    expect(drawn.features.map((feature) => feature.geometry.type)).toEqual(["LineString"]);
+    expect(filters.get("place-names")).toEqual(["!", ["in", ["get", "id"], ["literal", [7]]]]);
+  });
+
+  test("shows nothing once there is no preview, and every Known Place again", () => {
+    const { map, data, filters } = recordingFilters();
+    showIgnoringPreview(map, { preview, asLeft: true });
+
+    showIgnoringPreview(map, null);
+
+    expect(data.get(tint().source ?? "")).toEqual({ type: "FeatureCollection", features: [] });
+    expect(filters.get("place-names")).toBeNull();
   });
 });

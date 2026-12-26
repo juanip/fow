@@ -1020,6 +1020,7 @@ body[data-editing] #compass {
 }
 
 #editing .choice button,
+#editing .preview button,
 #editing .retry {
   min-width: var(--touch);
   min-height: var(--touch);
@@ -1033,6 +1034,20 @@ body[data-editing] #compass {
 
 #editing .retry {
   align-self: flex-start;
+}
+
+/* What ignoring the days chosen would do: its button, then its figures and the toggle of the map as it would be left. */
+#editing .preview {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+}
+
+#editing .preview .figures {
+  flex: 1 1 100%;
+  margin: 0;
+  padding-left: 1.2em;
 }
 
 #editing button:disabled {

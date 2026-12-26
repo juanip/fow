@@ -1,7 +1,7 @@
 import type { ConnectionOutcome, Link, LinkFailure, LiveExploration, SourceKind } from "../connectors.ts";
 import type { GazetteerFailure } from "../gazetteer.ts";
 import type { Import, ImportFailure } from "../imports.ts";
-import type { DaysFailure, Jump } from "../map-editing.ts";
+import type { DaysFailure, Jump, RequestFailure } from "../map-editing.ts";
 import type { SettingName } from "../settings.ts";
 import type { Language, Locale } from "./locale.ts";
 import type { ConceptNames } from "./thematic-names.ts";
@@ -104,8 +104,30 @@ export interface Messages {
   editChosen: (points: number, days: number) => string;
   /** Looking for the days failed. */
   editDaysFailure: (failure: DaysFailure) => string;
-  /** The button that looks for the days again. */
+  /** The button that looks for the days again, or asks again for what ignoring the days chosen would do. */
   editRetry: string;
+  /** The button asking what ignoring the days chosen would do to the map. */
+  editPreview: string;
+  /** While what ignoring them would do is worked out. */
+  editPreviewing: string;
+  /** Working out what ignoring them would do failed. */
+  editPreviewFailure: (failure: RequestFailure) => string;
+  /** Roughly over how many square meters the Fog would return. */
+  editFogReturns: (squareMeters: number) => string;
+  /** How the Points left would be joined, by how many Legs that still clear Fog, and how long the one is. */
+  editJoiningLegs: (legs: number, meters: number) => string;
+  /** The Known Places that would be lost, by their names. */
+  editPlacesLost: (names: readonly string[]) => string;
+  /** Ignoring the days chosen would change nothing on the map. */
+  editNothingChanges: string;
+  /** Ignoring them would change the map, but neither bring the Fog back, nor join Legs, nor lose a place. */
+  editMapChanges: string;
+  /** The toggle showing the map as ignoring would leave it, and back as it is. */
+  editAsLeft: string;
+  editAsIs: string;
+  /** As a screen reader is told once the toggle is used. */
+  editShownAsLeft: string;
+  editShownAsIs: string;
 
   importsHeading: string;
   importsEmpty: string;
@@ -333,6 +355,25 @@ export const jumpTime = (seconds: number): string => {
   if (hours === 0) return `${String(minutes)}\u00a0min`;
   return left === 0 ? `${String(hours)}\u00a0h` : `${String(hours)}\u00a0h ${String(left)}\u00a0min`;
 };
+
+/**
+ * Roughly how wide an area is, in `locale`'s numerals, on the same line as its unit: in whole km² from 10, with up to
+ * two decimals under, and in m² to two significant figures under a hundredth of a km².
+ */
+export const areaValue =
+  (locale: Locale) =>
+  (squareMeters: number): string => {
+    const squareKilometers = squareMeters / 1_000_000;
+    if (squareKilometers >= 0.01) {
+      const digits = squareKilometers < 10 ? 2 : 0;
+      return `${squareKilometers.toLocaleString(locale, { maximumFractionDigits: digits })}\u00a0km²`;
+    }
+    return `${squareMeters.toLocaleString(locale, { maximumSignificantDigits: 2 })}\u00a0m²`;
+  };
+
+/** Names listed in `locale`'s way, the first three, and the rest told by how many as `more` says. */
+export const someListed = (locale: Locale, names: readonly string[], more: (count: number) => string): string =>
+  listed(locale, names.length > 3 ? [...names.slice(0, 3), more(names.length - 3)] : names);
 
 /** A local date (`YYYY-MM-DD`) in `locale`'s words, as `options` tell it, read and told in UTC. */
 export const dateOf = (locale: Locale, day: string, options: Intl.DateTimeFormatOptions): string =>
