@@ -1,5 +1,5 @@
 import type pg from "pg";
-import { lockExploration, notIgnored, updateZones } from "./exploration.ts";
+import { lockExploration, notIgnored, updateZones, type ZoneUpdate } from "./exploration.ts";
 import type { LatLon } from "./history.ts";
 import { withLocalDays } from "./local-day.ts";
 import type { Settings } from "./settings.ts";
@@ -79,13 +79,14 @@ export async function daysAround(db: pg.ClientBase | pg.Pool, circle: Circle): P
  * everything as it was, which a preview may do. The Journal is left to the caller.
  *
  * With `expectedPoints`, a choice that holds another number of Points throws a `ChoiceChangedError` before anything is
- * derived, and the transaction must be rolled back.
+ * derived, and the transaction must be rolled back. With `keepPreviousZones`, the zones it changes are kept as they
+ * were (see `updateZones`).
  */
 export async function ignoreChosenPoints(
   client: pg.ClientBase,
   settings: Settings,
   choice: PointChoice,
-  expectedPoints?: number,
+  { expectedPoints, keepPreviousZones }: { expectedPoints?: number } & ZoneUpdate = {},
 ): Promise<number> {
   await lockExploration(client);
   const { rowCount } = await client.query(
@@ -97,6 +98,6 @@ export async function ignoreChosenPoints(
   );
   const ignored = rowCount ?? 0;
   if (expectedPoints !== undefined && ignored !== expectedPoints) throw new ChoiceChangedError(ignored);
-  if (ignored > 0) await updateZones(client, settings);
+  if (ignored > 0) await updateZones(client, settings, { keepPreviousZones });
   return ignored;
 }

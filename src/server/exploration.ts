@@ -82,9 +82,14 @@ export async function recomputeOutdatedZones(client: pg.ClientBase, settings: Se
 
 /**
  * Recomputes the stored Legs and Inferred Legs, and the Explored, Inferred and Transit Zones, from the whole History.
- * Run it inside a transaction.
+ * Run it inside a transaction. With `keepPreviousZones`, the zones it adds are kept in `previous_zone` as none, unless
+ * kept there already (see `updateZones`), which must have made the table.
  */
-export async function recomputeZones(client: pg.ClientBase, settings: Settings): Promise<void> {
+export async function recomputeZones(
+  client: pg.ClientBase,
+  settings: Settings,
+  { keepPreviousZones = false }: ZoneUpdate = {},
+): Promise<void> {
   await lockExploration(client);
   await client.query("DELETE FROM exploration");
   await client.query(
@@ -122,8 +127,17 @@ export async function recomputeZones(client: pg.ClientBase, settings: Settings):
   );
   await client.query("CREATE TEMP TABLE fed (id bigint PRIMARY KEY) ON COMMIT DROP");
   await client.query("INSERT INTO fed SELECT id FROM leg");
-  await addToZones(client, settings);
+  await addToZones(client, settings, { keepPreviousZones });
   await refreshZoneOverview(client);
+}
+
+/** How `updateZones` may be asked to work. */
+export interface ZoneUpdate {
+  /**
+   * Whether to keep, in the temporary table `previous_zone`, each zone it changes as it was before: its cell, its kind,
+   * and its geometry, none for a zone it adds. The table lasts until the transaction ends.
+   */
+  keepPreviousZones?: boolean;
 }
 
 /**
@@ -131,12 +145,26 @@ export async function recomputeZones(client: pg.ClientBase, settings: Settings):
  * to take part in Legs or not, or ignored, since they were computed: only the cells those Points change are touched.
  * The result is the same as `recomputeZones`'s. Run it inside a transaction.
  */
-export async function updateZones(client: pg.ClientBase, settings: Settings): Promise<void> {
+export async function updateZones(
+  client: pg.ClientBase,
+  settings: Settings,
+  { keepPreviousZones = false }: ZoneUpdate = {},
+): Promise<void> {
   await lockExploration(client);
+  if (keepPreviousZones) {
+    await client.query(
+      `CREATE TEMP TABLE previous_zone (
+         cell_x integer, cell_y integer, kind text, geom geometry, PRIMARY KEY (cell_x, cell_y, kind)
+       ) ON COMMIT DROP`,
+    );
+  }
   // With no Legs yet, the whole History is new: deriving all of its Legs at once is faster.
   const { rowCount } = await client.query("SELECT FROM leg LIMIT 1");
   if (rowCount === 0) {
-    await recomputeZones(client, settings);
+    if (keepPreviousZones) {
+      await client.query("INSERT INTO previous_zone SELECT cell_x, cell_y, kind, geom FROM zone ON CONFLICT DO NOTHING");
+    }
+    await recomputeZones(client, settings, { keepPreviousZones });
     return;
   }
   // A Point that counts and brings no piece is new, or was imprecise until now; one whose pieces were derived while it
@@ -248,6 +276,13 @@ export async function updateZones(client: pg.ClientBase, settings: Settings): Pr
      INSERT INTO fed SELECT id FROM added`,
     inferredLegParameters(settings),
   );
+  if (keepPreviousZones) {
+    await client.query(
+      `INSERT INTO previous_zone
+       SELECT zone.cell_x, zone.cell_y, zone.kind, zone.geom FROM zone JOIN remade_cell USING (cell_x, cell_y)
+       ON CONFLICT DO NOTHING`,
+    );
+  }
   await client.query(
     "DELETE FROM zone USING remade_cell WHERE (zone.cell_x, zone.cell_y) = (remade_cell.cell_x, remade_cell.cell_y)",
   );
@@ -256,7 +291,7 @@ export async function updateZones(client: pg.ClientBase, settings: Settings): Pr
      SELECT id FROM leg JOIN remade_cell USING (cell_x, cell_y)
      ON CONFLICT DO NOTHING`,
   );
-  await addToZones(client, settings);
+  await addToZones(client, settings, { keepPreviousZones });
   await refreshZoneOverview(client);
   await client.query("DROP TABLE changed, relegged, reinferred, remade_cell");
 }
@@ -397,8 +432,15 @@ function insertInferredLegPieces(consecutive: string): string {
  * Whether a piece of Inferred Legs is skipped depends on what of the Explored Zone was there when it was added, so
  * Imports in another order may leave more of the Inferred Zone under the Explored Zone. That part never shows; merging
  * zones closer than the Merge Distance before the Explored Zone is taken out can let it show, by well under a pixel.
+ *
+ * With `keepPreviousZones`, the first time it changes a zone it keeps it as it was in `previous_zone` (see
+ * `updateZones`), unless kept there already.
  */
-async function addToZones(client: pg.ClientBase, settings: Settings): Promise<void> {
+async function addToZones(
+  client: pg.ClientBase,
+  settings: Settings,
+  { keepPreviousZones = false }: ZoneUpdate = {},
+): Promise<void> {
   // How many degrees of latitude, or of longitude on the equator, the Sight Radius reaches at most.
   const reach = (settings.sightRadiusMeters * 1.02 + 1) / MIN_METERS_PER_DEGREE;
   let after = "0";
@@ -467,7 +509,13 @@ async function addToZones(client: pg.ClientBase, settings: Settings): Promise<vo
                 ST_Multi(ST_CollectionExtract(coalesce(ST_Union(zone.geom, joined.geom), joined.geom), 3)) AS geom
            FROM joined
            LEFT JOIN zone USING (cell_x, cell_y, kind)
-       ), replaced AS (
+       ), ${keepPreviousZones ? `kept AS (
+         INSERT INTO previous_zone
+         SELECT joined.cell_x, joined.cell_y, joined.kind, zone.geom
+           FROM joined
+           LEFT JOIN zone USING (cell_x, cell_y, kind)
+         ON CONFLICT DO NOTHING
+       ), ` : ""}replaced AS (
          DELETE FROM zone USING joined
           WHERE (zone.cell_x, zone.cell_y, zone.kind) = (joined.cell_x, joined.cell_y, joined.kind)
        ), stored AS (

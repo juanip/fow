@@ -71,6 +71,24 @@ Recomputing every zone after each Import, and merging and growing every zone und
 | city (8–12) | 3 ms | 1107 ms | 1548 ms |
 | street (13–18) | 5 ms | 55 ms | 162 ms |
 
+### Previewing what ignoring Points would do
+
+The preview ignores the chosen Points in a transaction that is rolled back, so it takes about as long as ignoring them, less the Journal, and holds the exploration lock meanwhile. Timed through the API on the six-year History above, with the machine shared with test runs (load 2–9 on 4 cores), each twice or three times:
+
+| Choice | Points | Time |
+|---|---|---|
+| An isolated spot (300 m), its days | 10 | 4.4–8.0 s |
+| Home (200 m), its busiest day | 769 | 53–65 s |
+| A dense stretch (2 km) around home, its busiest day | 939 | 54–60 s |
+| The same stretch, its ten busiest days | 9,154 | 67–85 s |
+| Home (200 m), every day | 1,006,593 | over 6 minutes (stopped) |
+
+- Every preview first finds the Points that changed by going through the whole History, as any update of the zones does: about 4 s of the isolated spot's time.
+- Around home the time goes on remaking the cells that lost pieces from all of theirs, years of them, and on deriving again the Legs arriving after each ignored Point: each looks for the next Point that counts past the ignored ones, so a long run of them takes time that grows with its square.
+- Comparing the zones before and after, and naming the Known Places lost, takes under 0.3 s in each of these.
+
+So the interface asks for the preview with a button, not after each change of the choice.
+
 ## Where the time goes
 
 - **Import**: reading the file takes about 15 µs a Point, and storing it in the History about 60 µs (checking it against the History for a Duplicate Point, and keeping what each Source said about it). Exploration then adds only what the new Points clear; most of the pieces of their Legs lie where earlier ones already were, and are never buffered. An export that repeats the whole History spends most of its time finding that its Points are Duplicate Points.

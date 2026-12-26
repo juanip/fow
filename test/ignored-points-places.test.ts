@@ -6,8 +6,9 @@ import type { KnownPlaceCollection } from "../src/server/known-places.ts";
 import { importTimeline } from "./support/api.ts";
 import { freshDatabase } from "./support/fresh-database.ts";
 import { asCity, asTown, place, startWithGazetteer } from "./support/gazetteer-app.ts";
-import { geoNamesDirectory, type SyntheticPlace } from "./support/geonames.ts";
-import { daysAround, ignorePoints, pointsChosen } from "./support/ignored-points.ts";
+import { geoNamesDirectory, type SyntheticName, type SyntheticPlace } from "./support/geonames.ts";
+import { daysAround, ignorePoints, pointsChosen, sendPreview } from "./support/ignored-points.ts";
+import type { IgnoringPreview } from "../src/shared/ignoring-preview.ts";
 import { metersAway } from "./support/spot.ts";
 import { timelineJson, type PathStep } from "./support/timeline-builder.ts";
 
@@ -25,8 +26,8 @@ afterEach(async () => {
   await rm(geoNames, { recursive: true, force: true });
 });
 
-async function startWith(places: SyntheticPlace[]): Promise<void> {
-  app = await startWithGazetteer(databaseUrl, geoNames, places);
+async function startWith(places: SyntheticPlace[], names: SyntheticName[] = []): Promise<void> {
+  app = await startWithGazetteer(databaseUrl, geoNames, places, names);
 }
 
 /** The instant of a day of May 2024 at an hour, in UTC. */
@@ -107,5 +108,19 @@ describe("Ignored Points in the places", () => {
     expect(await ignorePoints(app, circle(0, 0, ["2024-05-02"]), 1)).toBe(1);
 
     expect(await told()).toEqual(["2024-05-01…2024-05-01: Ardencia"]);
+  });
+});
+
+describe("The preview of ignoring Points", () => {
+  it("names the Known Places that would be lost, in the language asked for, and changes nothing", async () => {
+    await startWith([ardencia, corvel], [{ placeId: corvel.id, language: "es", name: "Corvelia" }]);
+    await travel(at(0, 0, may(3)), at(30_000, 0, may(4)), at(0, 0, may(5)));
+
+    const response = await sendPreview(app, { ...circle(30_000, 0, ["2024-05-04"]), lang: "es" });
+
+    expect(response.statusCode).toBe(200);
+    expect(response.json<IgnoringPreview>().knownPlacesLost).toEqual([{ name: "Corvelia", kind: "town" }]);
+    expect(await knownPlaces()).toEqual(["Ardencia", "Corvel"]);
+    expect(await told()).toHaveLength(3);
   });
 });

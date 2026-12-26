@@ -40,12 +40,30 @@ const POLAR_LATITUDE = 89;
  */
 export function knownPlaceMatch(place: string, explored: string, distances: string, sight = "0"): string {
   const distanceMeters = `((${distances}::jsonb ->> ${place}.kind)::float8 + ${sight})`;
-  const reachDegrees = `${distanceMeters} / ${String(MIN_METERS_PER_DEGREE)}`;
-  const farthestLatitude = `abs(ST_Y(${place}.position)) + ${reachDegrees}`;
+  return `${explored} && ${boxAround(`${place}.position`, `abs(ST_Y(${place}.position))`, distanceMeters)}
+          AND ST_DWithin(${explored}::geography, ${place}.position::geography, ${distanceMeters})`;
+}
+
+/**
+ * Whether the Gazetteer place `place` lies near enough the geometry `explored` (in WGS 84) to be a Known Place through
+ * it, as a SQL condition that an index on the places' positions can answer: true wherever `knownPlaceMatch` is, and
+ * somewhat beyond. `farthest` is the SQL of the largest distance of `knownPlaceDistances`, in meters.
+ */
+export function nearEnoughToBeKnown(place: string, explored: string, farthest: string): string {
+  const latitude = `GREATEST(abs(ST_YMin(${explored})), abs(ST_YMax(${explored})))`;
+  return `${place}.position && ${boxAround(explored, latitude, farthest)}`;
+}
+
+/**
+ * The box, in degrees, around a geometry (SQL) that holds everything within some meters of it (SQL), as SQL. `latitude`
+ * is the SQL of the geometry's latitude furthest from the equator, where a degree of longitude spans the least.
+ */
+function boxAround(geometry: string, latitude: string, meters: string): string {
+  const reachDegrees = `${meters} / ${String(MIN_METERS_PER_DEGREE)}`;
+  const farthestLatitude = `${latitude} + ${reachDegrees}`;
   const reachLongitude = `CASE WHEN ${farthestLatitude} >= ${String(POLAR_LATITUDE)} THEN 360
                                ELSE ${reachDegrees} / cos(radians(${farthestLatitude})) END`;
-  return `${explored} && ST_Expand(${place}.position, ${reachLongitude}, ${reachDegrees})
-          AND ST_DWithin(${explored}::geography, ${place}.position::geography, ${distanceMeters})`;
+  return `ST_Expand(${geometry}, ${reachLongitude}, ${reachDegrees})`;
 }
 
 /**
@@ -54,6 +72,14 @@ export function knownPlaceMatch(place: string, explored: string, distances: stri
  */
 export function knownPlaceCondition(place: string, explored: string, distances: string): string {
   return `EXISTS (SELECT FROM ${explored} AS explored WHERE ${knownPlaceMatch(place, "explored.geom", distances)})`;
+}
+
+/**
+ * The name of the Gazetteer place `place` (a row of `gazetteer_place`) in a language (the SQL of its code), or
+ * GeoNames' name where it has none in it, as SQL.
+ */
+export function placeName(place: string, language: string): string {
+  return `coalesce(CASE ${language} WHEN 'es' THEN ${place}.name_es WHEN 'en' THEN ${place}.name_en END, ${place}.name)`;
 }
 
 /**
@@ -84,7 +110,7 @@ export async function knownPlacesIn(
   const kinds = kindsShownAt(zoom);
   const { rows } = await pool.query<{ id: number; kind: PlaceKind; lon: number; lat: number; name: string }>(
     `SELECT place.id, place.kind, ST_X(place.position) AS lon, ST_Y(place.position) AS lat,
-            coalesce(CASE $6 WHEN 'es' THEN place.name_es WHEN 'en' THEN place.name_en END, place.name) AS name
+            ${placeName("place", "$6")} AS name
        FROM gazetteer_place AS place
       WHERE place.position && ST_MakeEnvelope($1, $2, $3, $4, 4326)
         AND place.kind = ANY ($5::text[])

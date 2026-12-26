@@ -16,6 +16,7 @@ import {
   type Circle,
   type PointChoice,
 } from "./ignored-points.ts";
+import { previewIgnoring } from "./ignoring-preview.ts";
 import { listImports, recordImport, type ImportRange } from "./imports.ts";
 import { ImmichError, readImmichLibrary, testImmichConnection } from "./connectors/immich.ts";
 import {
@@ -68,7 +69,7 @@ import {
   type SourceReader,
   UnrecognizedFormatError,
 } from "./sources/source-reader.ts";
-import { inTransaction } from "./transaction.ts";
+import { inRolledBackTransaction, inTransaction } from "./transaction.ts";
 
 const sourceReaders = new Map<string, SourceReader>([androidTimeline].map((reader) => [reader.source, reader]));
 
@@ -201,13 +202,27 @@ const pointsAroundSchema = {
   querystring: { type: "object", required: ["lat", "lon", "radiusMeters"], properties: circleProperties },
 } as const;
 
+/** A choice of Points: those within a circle, on some days. */
+const pointChoiceSchema = {
+  required: ["lat", "lon", "radiusMeters", "days"],
+  properties: {
+    ...circleProperties,
+    days: { type: "array", minItems: 1, maxItems: MAX_CHOSEN_DAYS, items: dayProperty },
+  },
+} as const;
+
+/** A choice of Points as kept, with each day once, or why it can't be: an error to answer with 400. */
+function cleanChoice({ lat, lon, radiusMeters, days }: PointChoice): PointChoice | { error: string } {
+  if (!days.every(isDay)) return { error: "The days must be days of the calendar" };
+  return { lat, lon, radiusMeters, days: [...new Set(days)] };
+}
+
 const ignorePointsSchema = {
   body: {
     type: "object",
-    required: ["lat", "lon", "radiusMeters", "days", "expectedPoints"],
+    required: [...pointChoiceSchema.required, "expectedPoints"],
     properties: {
-      ...circleProperties,
-      days: { type: "array", minItems: 1, maxItems: MAX_CHOSEN_DAYS, items: dayProperty },
+      ...pointChoiceSchema.properties,
       // A choice without Points has nothing to ignore.
       expectedPoints: { type: "integer", minimum: 1 },
     },
@@ -215,6 +230,16 @@ const ignorePointsSchema = {
 } as const;
 
 type IgnorePointsBody = PointChoice & { expectedPoints: number };
+
+const previewIgnoringSchema = {
+  body: {
+    type: "object",
+    required: [...pointChoiceSchema.required, "lang"],
+    properties: { ...pointChoiceSchema.properties, lang: languageProperty },
+  },
+} as const;
+
+type PreviewIgnoringBody = PointChoice & { lang: NameLanguage };
 
 const linkFields = {
   connector: { type: "string", enum: [...LINKABLE_CONNECTORS] },
@@ -586,13 +611,13 @@ export async function buildApp(options: AppOptions): Promise<App> {
     "/api/ignored-points",
     { schema: ignorePointsSchema },
     async (request, reply) => {
-      const { expectedPoints, days, ...circle } = request.body;
-      if (!days.every(isDay)) return reply.code(400).send({ error: "The days must be days of the calendar" });
-      const choice = { ...circle, days: [...new Set(days)] };
+      const { expectedPoints } = request.body;
+      const choice = cleanChoice(request.body);
+      if ("error" in choice) return reply.code(400).send(choice);
       try {
         const ignored = await inTransaction(pool, async (client) => {
           const current = await lockAndReadSettings(client);
-          const count = await ignoreChosenPoints(client, current, choice, expectedPoints);
+          const count = await ignoreChosenPoints(client, current, choice, { expectedPoints });
           await recomputeJournal(client, current);
           return count;
         });
@@ -600,6 +625,32 @@ export async function buildApp(options: AppOptions): Promise<App> {
       } catch (error) {
         if (!(error instanceof ChoiceChangedError)) throw error;
         return reply.code(409).send({ error: error.message, points: error.points });
+      }
+    },
+  );
+
+  // Tells what ignoring the Points the choice holds would do, by ignoring them in a transaction rolled back afterwards.
+  // It holds the exploration lock meanwhile, so a client that goes away cancels it: the next preview, or an Import,
+  // doesn't wait for it.
+  app.post<{ Body: PreviewIgnoringBody }>(
+    "/api/ignored-points/preview",
+    { schema: previewIgnoringSchema },
+    async (request, reply) => {
+      const choice = cleanChoice(request.body);
+      if ("error" in choice) return reply.code(400).send(choice);
+      const abandoned = new AbortController();
+      reply.raw.on("close", () => {
+        if (!reply.raw.writableFinished) abandoned.abort(new Error("The client went away"));
+      });
+      try {
+        const preview = await inRolledBackTransaction(pool, abandoned.signal, async (client) =>
+          previewIgnoring(client, await lockAndReadSettings(client), choice, request.body.lang),
+        );
+        return await reply.send(preview);
+      } catch (error) {
+        if (!abandoned.signal.aborted) throw error;
+        // Nobody is left to read it.
+        return reply.code(499).send();
       }
     },
   );
