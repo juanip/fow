@@ -37,6 +37,20 @@ export async function lockExploration(client: pg.ClientBase): Promise<void> {
   await client.query("SELECT pg_advisory_xact_lock($1)", [RECOMPUTE_LOCK]);
 }
 
+/** Whether a Point (a SQL alias of a `point` row) is no Ignored Point, as a SQL condition. */
+export function notIgnored(point: string): string {
+  return `NOT ${point}.ignored`;
+}
+
+/**
+ * Whether a Point (a SQL alias of a `point` row) counts on the map, as a SQL condition: it is neither an Imprecise
+ * Point, by the accuracy threshold `threshold` (the SQL of a number), nor an Ignored Point. Only Points that count take
+ * part in Legs and Inferred Legs, clear Fog and are told in the Journal.
+ */
+export function countsOnTheMap(point: string, threshold: string): string {
+  return `(${point}.best_accuracy_m <= ${threshold} AND ${notIgnored(point)})`;
+}
+
 /** What the stored zones depend on besides the History, in the order of the `exploration` table's columns. */
 function computedWith(settings: Settings): number[] {
   return [
@@ -88,7 +102,7 @@ export async function recomputeZones(client: pg.ClientBase, settings: Settings):
               CASE WHEN continuous THEN lag(recorded_at) OVER history END AS previous_at,
               CASE WHEN continuous THEN lag(live_session) OVER history END AS previous_live_session
          FROM point
-        WHERE best_accuracy_m <= $1
+        WHERE ${countsOnTheMap("point", "$1")}
        WINDOW history AS (PARTITION BY continuous ORDER BY recorded_at, id)`,
     ),
     legParameters(settings),
@@ -101,7 +115,7 @@ export async function recomputeZones(client: pg.ClientBase, settings: Settings):
               lag(continuous) OVER history AS previous_continuous,
               lag(live_session) OVER history AS previous_live_session
          FROM point
-        WHERE best_accuracy_m <= $1
+        WHERE ${countsOnTheMap("point", "$1")}
        WINDOW history AS (ORDER BY recorded_at, id)`,
     ),
     inferredLegParameters(settings),
@@ -113,9 +127,9 @@ export async function recomputeZones(client: pg.ClientBase, settings: Settings):
 }
 
 /**
- * Brings the stored Legs, Inferred Legs and zones up to date with the Points added to the History, made precise, or
- * made to take part in Legs or not, since they were computed: only the cells those Points change are touched. Run it
- * inside a transaction.
+ * Brings the stored Legs, Inferred Legs and zones up to date with the Points added to the History, made precise, made
+ * to take part in Legs or not, or ignored, since they were computed: only the cells those Points change are touched.
+ * The result is the same as `recomputeZones`'s. Run it inside a transaction.
  */
 export async function updateZones(client: pg.ClientBase, settings: Settings): Promise<void> {
   await lockExploration(client);
@@ -125,49 +139,53 @@ export async function updateZones(client: pg.ClientBase, settings: Settings): Pr
     await recomputeZones(client, settings);
     return;
   }
-  // A precise Point that brings no piece is new, or was imprecise until now; one whose pieces were derived while it
-  // took part in Legs or not, or in another Live Session, has since changed. Its own pieces are derived anew. If it
-  // takes part in Legs, or did, so is the Leg leaving it, which takes the place of the Leg that arrived at the next
-  // precise continuous Point.
+  // A Point that counts and brings no piece is new, or was imprecise until now; one whose pieces were derived while it
+  // took part in Legs or not, or in another Live Session, has since changed; one that brings pieces but no longer
+  // counts has been ignored. Its own pieces are derived anew, and none for a Point that no longer counts. If it takes
+  // part in Legs, or did, so is the Leg leaving it, which takes the place of the Leg that arrived at the next
+  // continuous Point that counts.
   await client.query(
-    `CREATE TEMP TABLE arrived ON COMMIT DROP AS
+    `CREATE TEMP TABLE changed ON COMMIT DROP AS
      SELECT id, recorded_at,
-            continuous OR EXISTS (SELECT FROM leg WHERE leg.point_id = point.id AND leg.point_continuous)
-              AS in_legs_now_or_before
+            (${countsOnTheMap("point", "$1")} AND continuous)
+            OR EXISTS (SELECT FROM leg WHERE leg.point_id = point.id AND leg.point_continuous) AS in_legs_now_or_before
        FROM point
-      WHERE best_accuracy_m <= $1
-        AND NOT EXISTS (SELECT FROM leg
-                         WHERE leg.point_id = point.id
-                           AND leg.point_continuous = point.continuous
-                           AND leg.point_live_session IS NOT DISTINCT FROM point.live_session)`,
+      WHERE CASE WHEN ${countsOnTheMap("point", "$1")}
+                 THEN NOT EXISTS (SELECT FROM leg
+                                   WHERE leg.point_id = point.id
+                                     AND leg.point_continuous = point.continuous
+                                     AND leg.point_live_session IS NOT DISTINCT FROM point.live_session)
+                 ELSE EXISTS (SELECT FROM leg WHERE leg.point_id = point.id)
+            END`,
     [settings.accuracyThresholdMeters],
   );
   await client.query(
     `CREATE TEMP TABLE relegged ON COMMIT DROP AS
-     SELECT id FROM arrived
+     SELECT id FROM changed
       UNION
      SELECT next.id
-       FROM arrived,
+       FROM changed,
             LATERAL (SELECT id FROM point AS later
-                      WHERE later.best_accuracy_m <= $1
+                      WHERE ${countsOnTheMap("later", "$1")}
                         AND later.continuous
-                        AND (later.recorded_at, later.id) > (arrived.recorded_at, arrived.id)
+                        AND (later.recorded_at, later.id) > (changed.recorded_at, changed.id)
                       ORDER BY later.recorded_at, later.id
                       LIMIT 1) AS next
-      WHERE arrived.in_legs_now_or_before`,
+      WHERE changed.in_legs_now_or_before`,
     [settings.accuracyThresholdMeters],
   );
-  // Inferred Legs join precise Points of any kind: whatever the Point, the Inferred Leg arriving at it is derived anew,
-  // and so is the one leaving it, which takes the place of the Inferred Leg that arrived at the next precise Point.
+  // Inferred Legs join Points of any kind that count: whatever the Point, the Inferred Leg arriving at it is derived
+  // anew, and so is the one leaving it, which takes the place of the Inferred Leg that arrived at the next Point that
+  // counts.
   await client.query(
     `CREATE TEMP TABLE reinferred ON COMMIT DROP AS
-     SELECT id FROM arrived
+     SELECT id FROM changed
       UNION
      SELECT next.id
-       FROM arrived,
+       FROM changed,
             LATERAL (SELECT id FROM point AS later
-                      WHERE later.best_accuracy_m <= $1
-                        AND (later.recorded_at, later.id) > (arrived.recorded_at, arrived.id)
+                      WHERE ${countsOnTheMap("later", "$1")}
+                        AND (later.recorded_at, later.id) > (changed.recorded_at, changed.id)
                       ORDER BY later.recorded_at, later.id
                       LIMIT 1) AS next`,
     [settings.accuracyThresholdMeters],
@@ -198,11 +216,12 @@ export async function updateZones(client: pg.ClientBase, settings: Settings): Pr
             FROM relegged
             JOIN point USING (id)
             LEFT JOIN LATERAL (SELECT geom, recorded_at, live_session FROM point AS earlier
-                                WHERE earlier.best_accuracy_m <= $1
+                                WHERE ${countsOnTheMap("earlier", "$1")}
                                   AND earlier.continuous
                                   AND (earlier.recorded_at, earlier.id) < (point.recorded_at, point.id)
                                 ORDER BY earlier.recorded_at DESC, earlier.id DESC
-                                LIMIT 1) AS before ON point.continuous`,
+                                LIMIT 1) AS before ON point.continuous
+           WHERE ${countsOnTheMap("point", "$1")}`,
        )}
        RETURNING id
      )
@@ -218,10 +237,11 @@ export async function updateZones(client: pg.ClientBase, settings: Settings): Pr
             FROM reinferred
             JOIN point USING (id)
             LEFT JOIN LATERAL (SELECT geom, recorded_at, continuous, live_session FROM point AS earlier
-                                WHERE earlier.best_accuracy_m <= $1
+                                WHERE ${countsOnTheMap("earlier", "$1")}
                                   AND (earlier.recorded_at, earlier.id) < (point.recorded_at, point.id)
                                 ORDER BY earlier.recorded_at DESC, earlier.id DESC
-                                LIMIT 1) AS before ON true`,
+                                LIMIT 1) AS before ON true
+           WHERE ${countsOnTheMap("point", "$1")}`,
        )}
        RETURNING id
      )
@@ -238,7 +258,7 @@ export async function updateZones(client: pg.ClientBase, settings: Settings): Pr
   );
   await addToZones(client, settings);
   await refreshZoneOverview(client);
-  await client.query("DROP TABLE arrived, relegged, reinferred, remade_cell");
+  await client.query("DROP TABLE changed, relegged, reinferred, remade_cell");
 }
 
 /** The parameters of `insertLegPieces`'s statement: the accuracy threshold, the Exploration Speed, a piece's length. */
@@ -267,7 +287,7 @@ const IN_DIFFERENT_LIVE_SESSIONS = "coalesce(live_session <> previous_live_sessi
 
 /**
  * The statement that stores the pieces of the Legs arriving at the Points `consecutive` gives (each with whether it is
- * continuous, its Live Session and, if it is continuous, the precise continuous Point before it in the History, if
+ * continuous, its Live Session and, if it is continuous, the continuous Point that counts before it in the History, if
  * any, with its Live Session), in the order they were recorded. Its parameters are the accuracy threshold, the
  * Exploration Speed and the length of a piece.
  *
@@ -324,12 +344,12 @@ function joinable(from: string, to: string): string {
 }
 
 /**
- * The statement that stores the pieces of the Inferred Legs arriving at the precise Points `consecutive` gives (each
- * with the precise Point of any kind before it in the History, if any, and whether each is continuous, and its Live
- * Session), in the order they were recorded. Its parameters are the accuracy threshold, the Inference Window in
- * minutes, the Inference Speed and the length of a piece.
+ * The statement that stores the pieces of the Inferred Legs arriving at the Points that count `consecutive` gives
+ * (each with the Point of any kind that counts before it in the History, if any, and whether each is continuous, and
+ * its Live Session), in the order they were recorded. Its parameters are the accuracy threshold, the Inference Window
+ * in minutes, the Inference Speed and the length of a piece.
  *
- * Consecutive precise Points of the History, whatever their Sources, are joined by an Inferred Leg when at least one
+ * Consecutive Points of the History that count, whatever their Sources, are joined by an Inferred Leg when at least one
  * of them is not continuous or both were recorded by no Continuous Source but Live Exploration, in different Live
  * Sessions (any other two continuous ones are joined by their Leg), when the time between them is more than none and
  * at most the Inference Window, and when covering their great-circle distance in that time takes at most the

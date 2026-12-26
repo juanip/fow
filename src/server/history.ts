@@ -1,4 +1,5 @@
 import type pg from "pg";
+import { notIgnored } from "./exploration.ts";
 import { isImprecise } from "./imprecise-point.ts";
 import type { Settings } from "./settings.ts";
 import { SOURCE_NAME } from "./sources.ts";
@@ -28,7 +29,8 @@ const IMPORT_LOCK = 4_242_003;
 /**
  * Adds the Points of a Source, known by its id, to the History, counting the Invalid Entries skipped. A Duplicate
  * Point is not added again: the Point it repeats remembers this Source too, and takes part in Legs if this Source is
- * continuous. Run it inside a transaction, so that a failure adds nothing.
+ * continuous. An Ignored Point is matched like any other, and stays ignored. Run it inside a transaction, so that a
+ * failure adds nothing.
  */
 export async function addToHistory(
   client: pg.ClientBase,
@@ -209,11 +211,11 @@ export async function readHistory(client: pg.ClientBase): Promise<StoredPoint[]>
 }
 
 /**
- * Whether the History has no Points. Told by the Points themselves, not by the Imports recorded: the Points imported
- * before Imports were recorded count too.
+ * Whether the History has no Points, as the map shows it: Ignored Points aren't counted. Told by the Points themselves,
+ * not by the Imports recorded: the Points imported before Imports were recorded count too.
  */
 export async function historyIsEmpty(client: pg.ClientBase | pg.Pool): Promise<boolean> {
-  const { rows } = await client.query<{ empty: boolean }>("SELECT NOT EXISTS (SELECT FROM point) AS empty");
+  const { rows } = await client.query<{ empty: boolean }>(`SELECT NOT EXISTS (SELECT FROM point WHERE ${notIgnored("point")}) AS empty`);
   return rows[0]?.empty ?? true;
 }
 
@@ -223,10 +225,17 @@ export interface LatLon {
   lon: number;
 }
 
-/** Where the latest Point of the History lies, by the moment it was recorded: none in an empty History. */
+/**
+ * Where the latest Point of the History lies, by the moment it was recorded, Ignored Points aside: none in an empty
+ * History. It may be an Imprecise Point.
+ */
 export async function lastPoint(client: pg.ClientBase | pg.Pool): Promise<LatLon | null> {
   const { rows } = await client.query<LatLon>(
-    "SELECT ST_Y(geom) AS lat, ST_X(geom) AS lon FROM point ORDER BY recorded_at DESC, id DESC LIMIT 1",
+    `SELECT ST_Y(geom) AS lat, ST_X(geom) AS lon
+       FROM point
+      WHERE ${notIgnored("point")}
+      ORDER BY recorded_at DESC, id DESC
+      LIMIT 1`,
   );
   return rows[0] ?? null;
 }

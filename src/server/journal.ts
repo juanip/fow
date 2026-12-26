@@ -1,8 +1,9 @@
 import type pg from "pg";
-import { lockExploration } from "./exploration.ts";
+import { countsOnTheMap, lockExploration } from "./exploration.ts";
 import type { PlaceKind } from "./gazetteer.ts";
 import type { NameLanguage } from "./geonames/dump.ts";
 import { knownPlaceDistances, knownPlaceMatch } from "./known-places.ts";
+import { NEAREST_PLACE_CANDIDATES, withLocalDays } from "./local-day.ts";
 import type { Settings } from "./settings.ts";
 
 /** Raise it whenever the same History, Gazetteer and Settings give other days, so that the stored ones are derived again. */
@@ -11,16 +12,6 @@ const JOURNAL_VERSION = 1;
 /** The kinds of place the Journal tells: not neighbourhoods. */
 export const JOURNAL_KINDS = ["city", "town", "village"] as const satisfies readonly PlaceKind[];
 export type JournalKind = (typeof JOURNAL_KINDS)[number];
-
-/**
- * How many degrees apart the spots are whose time zone is looked up: each Point takes the time zone of the place
- * nearest to the spot of its area, about a kilometer across, rather than to itself. Few places lie within a kilometer
- * of a border between time zones, and a History has far fewer areas than Points.
- */
-const TIME_ZONE_AREA_DEGREES = 0.01;
-
-/** How many of the places nearest by degrees are measured on the globe, to find the nearest of them there. */
-const NEAREST_CANDIDATES = 16;
 
 /** A place as the Journal tells it: named as it was when it first entered the Journal, and where it was then. */
 export interface JournalPlace {
@@ -88,12 +79,12 @@ export async function markJournalOutdated(client: pg.ClientBase): Promise<void> 
  * Derives the Journal's days again from the History, the Gazetteer and the stored Legs, which must be up to date with
  * the Settings. Run it inside a transaction.
  *
- * A Point counts in the local day it was recorded in, in the time zone of the nearest place. Imprecise Points don't
- * count, nor Points in flight: those both arrived at and left by a Leg faster than the Exploration Speed (a Point of
- * Sporadic Sources, in no Leg, never is). A day's places are the cities, towns and villages its Points make Known
- * Places, with the Sight Radius around each and the Legs between two of them: a Leg from one day to another is left out, so that a phone that stopped recording in one
- * city and started again in another doesn't put either city in the other's day. A day with Points but no Known Place
- * was near the place closest to its Points.
+ * A Point counts in its local day (see `withLocalDays`). Imprecise and Ignored Points don't count, nor Points in
+ * flight: those both arrived at and left by a Leg faster than the Exploration Speed (a Point of Sporadic Sources, in no
+ * Leg, never is). A day's places are the cities, towns and villages its Points make Known Places, with the Sight Radius
+ * around each and the Legs between two of them: a Leg from one day to another is left out, so that a phone that stopped
+ * recording in one city and started again in another doesn't put either city in the other's day. A day with Points
+ * but no Known Place was near the place closest to its Points.
  *
  * Each place a day tells for the first time enters the Journal with the names and position it has now.
  */
@@ -101,31 +92,13 @@ export async function recomputeJournal(client: pg.ClientBase, settings: Settings
   await lockExploration(client);
   await client.query(
     `CREATE TEMP TABLE journal_point ON COMMIT DROP AS
-     WITH precise AS (
+     WITH precise AS MATERIALIZED (
        SELECT id, geom, recorded_at, continuous,
-              EXISTS (SELECT FROM leg WHERE leg.point_id = point.id AND leg.kind = 'transit') AS arrived_flying,
-              floor(ST_X(geom) / $2)::int AS area_x, floor(ST_Y(geom) / $2)::int AS area_y
+              EXISTS (SELECT FROM leg WHERE leg.point_id = point.id AND leg.kind = 'transit') AS arrived_flying
          FROM point
-        WHERE best_accuracy_m <= $1
-     ), area AS (
-       SELECT area_x, area_y,
-              (SELECT time_zone
-                 FROM (SELECT time_zone, position
-                         FROM gazetteer_place
-                        WHERE time_zone IS NOT NULL
-                        ORDER BY position <-> spot
-                        LIMIT $3) AS candidate
-                ORDER BY ST_Distance(candidate.position::geography, spot::geography)
-                LIMIT 1) AS time_zone
-         FROM (SELECT DISTINCT area_x, area_y FROM precise) AS areas,
-              LATERAL (SELECT ST_SetSRID(ST_MakePoint((area_x + 0.5) * $2, (area_y + 0.5) * $2), 4326) AS spot) AS area_spot
+        WHERE ${countsOnTheMap("point", "$1")}
      ), dated AS (
-       -- A time zone the database doesn't know is taken as UTC.
-       SELECT precise.id, precise.geom, precise.recorded_at, precise.continuous, precise.arrived_flying,
-              (precise.recorded_at AT TIME ZONE coalesce(known_zone.name, 'UTC'))::date AS day
-         FROM precise
-         JOIN area USING (area_x, area_y)
-         LEFT JOIN pg_timezone_names AS known_zone ON known_zone.name = area.time_zone
+       ${withLocalDays("precise")}
      ), sequenced AS (
        -- Legs join continuous Points only: a Point of Sporadic Sources is never in flight, nor joined to another day.
        SELECT *, lead(arrived_flying, 1, false) OVER history AS left_flying, lag(day) OVER history AS previous_day
@@ -135,7 +108,7 @@ export async function recomputeJournal(client: pg.ClientBase, settings: Settings
      SELECT id, geom, recorded_at, day, previous_day IS NOT DISTINCT FROM day AS same_day_as_previous
        FROM sequenced
       WHERE NOT (arrived_flying AND left_flying)`,
-    [settings.accuracyThresholdMeters, TIME_ZONE_AREA_DEGREES, NEAREST_CANDIDATES],
+    [settings.accuracyThresholdMeters],
   );
   // What clears the Fog on each day: every Point, which clears its Sight Radius, and the pieces of the Legs between
   // two Points of the same day.
@@ -176,7 +149,7 @@ export async function recomputeJournal(client: pg.ClientBase, settings: Settings
           LIMIT 1
        ) AS nearest
       WHERE NOT EXISTS (SELECT FROM journal_day_place AS known WHERE known.day = day.day)`,
-    [JOURNAL_KINDS, NEAREST_CANDIDATES],
+    [JOURNAL_KINDS, NEAREST_PLACE_CANDIDATES],
   );
   await client.query(
     `INSERT INTO journal_place (id, position, name_es, name_en)

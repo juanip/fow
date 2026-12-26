@@ -10,6 +10,7 @@ import { importTimeline, queryFog } from "./support/api.ts";
 import { withClient } from "./support/database.ts";
 import { syntheticAsset, type FakeAsset } from "./support/fake-immich.ts";
 import { freshDatabase } from "./support/fresh-database.ts";
+import { ignoreAllChosen } from "./support/ignored-points.ts";
 import { changeKind, importAssets, importAssetsThroughLink } from "./support/immich.ts";
 import { recordLivePoints } from "./support/live-exploration.ts";
 import { timeline } from "./support/timeline-builder.ts";
@@ -239,5 +240,40 @@ describe("Exploration across Imports", () => {
       await expectSameAsComputedAgain(await queryFog(app, neighbourhood, 22), WITH_PHOTOS);
     },
     90_000,
+  );
+
+  it(
+    "clears the same as computing everything again after ignoring Points at the start, the middle and the end",
+    async () => {
+      const signals = await aWeekOfSignals();
+      const photos = photosAlong(signals);
+      const onDays = (first: number, last: number, among = signals) =>
+        among.filter((signal) => {
+          const day = new Date(positionOf(signal).time).getUTCDate();
+          return day >= first && day <= last;
+        });
+
+      // Points of the Timeline, photos and Live Sessions mixed, as in the test above.
+      const recorded = signals.filter((_signal, index) => index % 2 === 0);
+      await importTimeline(app, timeline({ rawSignals: [...onDays(2, 2), ...onDays(3, 3, recorded)] }));
+      await recordLive(recorded, "ten minutes");
+      await importAssets(app, photos.filter((_photo, index) => index % 2 === 0));
+      await importTimeline(app, timeline({ rawSignals: [...onDays(5, 5), ...onDays(6, 6, recorded)] }));
+
+      // The Points around the first Point of the History, one in the middle and the last one, on their days.
+      for (const signal of [recorded[0], recorded[Math.floor(recorded.length / 2)], recorded.at(-1)]) {
+        const { lat, lon, time } = positionOf(signal);
+        const day = new Date(time).toISOString().slice(0, 10);
+        expect(await ignoreAllChosen(app, { lat, lon, radiusMeters: 300, days: [day] })).toBeGreaterThan(0);
+      }
+      await expectSameAsComputedAgain(await queryFog(app, neighbourhood, 22), WITH_PHOTOS);
+
+      // More afterwards, Ignored Points among them, and the rest of the photos.
+      await importTimeline(app, timeline({ rawSignals: signals }));
+      await recordLive(recorded, "ten minutes");
+      await importAssets(app, photos.filter((_photo, index) => index % 2 === 1));
+      await expectSameAsComputedAgain(await queryFog(app, neighbourhood, 22), WITH_PHOTOS);
+    },
+    120_000,
   );
 });

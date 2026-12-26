@@ -7,6 +7,13 @@ import { queryFog, type Rectangle } from "./fog-query.ts";
 import { openGazetteer, type GazetteerStatus } from "./gazetteer.ts";
 import { NAME_LANGUAGES, type NameLanguage } from "./geonames/dump.ts";
 import { addToHistory, followSourceKinds, historyIsEmpty, lastPoint } from "./history.ts";
+import {
+  ChoiceChangedError,
+  ignoreChosenPoints,
+  MAX_CHOSEN_DAYS,
+  MAX_CIRCLE_RADIUS_METERS,
+  type PointChoice,
+} from "./ignored-points.ts";
 import { listImports, recordImport, type ImportRange } from "./imports.ts";
 import { ImmichError, readImmichLibrary, testImmichConnection } from "./connectors/immich.ts";
 import {
@@ -180,6 +187,23 @@ function importRangeOf({ from, to }: { from?: string; to?: string }): ImportRang
   if (from > to) return { error: "An Import Range can't end before it starts" };
   return { from, to };
 }
+
+const ignorePointsSchema = {
+  body: {
+    type: "object",
+    required: ["lat", "lon", "radiusMeters", "days", "expectedPoints"],
+    properties: {
+      lat: { type: "number", minimum: -90, maximum: 90 },
+      lon: { type: "number", minimum: -180, maximum: 180 },
+      radiusMeters: { type: "number", exclusiveMinimum: 0, maximum: MAX_CIRCLE_RADIUS_METERS },
+      days: { type: "array", minItems: 1, maxItems: MAX_CHOSEN_DAYS, items: dayProperty },
+      // A choice without Points has nothing to ignore.
+      expectedPoints: { type: "integer", minimum: 1 },
+    },
+  },
+} as const;
+
+type IgnorePointsBody = PointChoice & { expectedPoints: number };
 
 const linkFields = {
   connector: { type: "string", enum: [...LINKABLE_CONNECTORS] },
@@ -538,6 +562,31 @@ export async function buildApp(options: AppOptions): Promise<App> {
     const [empty, latest] = await Promise.all([historyIsEmpty(pool), lastPoint(pool)]);
     return { empty, lastPoint: latest };
   });
+
+  // Ignores the Points the choice holds, if they are as many as expected (as many as it was shown to hold), and answers
+  // once the zones and the Journal are up to date without them. Otherwise it changes nothing, and answers with how many
+  // it holds now.
+  app.post<{ Body: IgnorePointsBody }>(
+    "/api/ignored-points",
+    { schema: ignorePointsSchema },
+    async (request, reply) => {
+      const { expectedPoints, days, ...circle } = request.body;
+      if (!days.every(isDay)) return reply.code(400).send({ error: "The days must be days of the calendar" });
+      const choice = { ...circle, days: [...new Set(days)] };
+      try {
+        const ignored = await inTransaction(pool, async (client) => {
+          const current = await lockAndReadSettings(client);
+          const count = await ignoreChosenPoints(client, current, choice, expectedPoints);
+          await recomputeJournal(client, current);
+          return count;
+        });
+        return await reply.send({ ignored });
+      } catch (error) {
+        if (!(error instanceof ChoiceChangedError)) throw error;
+        return reply.code(409).send({ error: error.message, points: error.points });
+      }
+    },
+  );
 
   // Live Exploration leaves the Journal outdated, to be derived again when it is next read. Checked first without the
   // exploration lock, so that reading an up-to-date Journal never waits for an Import; checked again under it.

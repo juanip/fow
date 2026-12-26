@@ -11,6 +11,7 @@ import { emptyDatabase } from "./support/fresh-database.ts";
 import { historyIn } from "./support/history.ts";
 import { livePoint, OTHER_SESSION, recordLivePoints } from "./support/live-exploration.ts";
 import { metersAway, spot } from "./support/spot.ts";
+import { storeCircles } from "./support/zones.ts";
 
 let databaseUrl: string;
 let pool: pg.Pool;
@@ -245,5 +246,32 @@ describe("Migrations", () => {
     await migrate(pool);
 
     expect(await listSources(pool)).toEqual([{ name: "android-timeline", kind: "continuous" }]);
+  });
+
+  it("ignore no Point of a History from before Ignored Points, and compute none of its zones again", async () => {
+    await migrate(pool);
+    const app = await buildApp({ databaseUrl });
+    try {
+      await recordLivePoints(app, [livePoint(0, 0, 0), livePoint(0, 300, 1)]);
+    } finally {
+      await app.close();
+    }
+    // The database as it was before Points could be ignored, with its zones computed by the current Exploration. A
+    // zone where the History clears nothing tells whether they are computed again.
+    await pool.query("DROP INDEX point_globe_idx");
+    await pool.query("ALTER TABLE point DROP COLUMN ignored, DROP COLUMN ignored_at");
+    await pool.query("DELETE FROM schema_migration WHERE name = '0024_ignored_points.sql'");
+    await storeCircles(databaseUrl, "explored", [[10, 10]]);
+
+    const upgraded = await buildApp({ databaseUrl });
+    try {
+      expect(await isExplored(upgraded, 10, 10)).toBe(true);
+      expect(await zonesAt(upgraded, ...metersAway(0, 150))).toEqual(["explored"]);
+      const response = await upgraded.inject({ method: "GET", url: "/api/history" });
+      const [lat, lon] = metersAway(0, 300);
+      expect(response.json()).toEqual({ empty: false, lastPoint: { lat, lon } });
+    } finally {
+      await upgraded.close();
+    }
   });
 });

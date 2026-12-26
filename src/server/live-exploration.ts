@@ -1,4 +1,5 @@
 import type pg from "pg";
+import { notIgnored } from "./exploration.ts";
 import { addToHistory, type ImportSummary } from "./history.ts";
 import type { Settings } from "./settings.ts";
 import type { SourcePoint } from "./sources/source-reader.ts";
@@ -56,7 +57,7 @@ export type LiveExplorationSummary = Omit<ImportSummary, "invalid">;
 /** Live Exploration as the Connectors list it: whether it records, for every device, and what it has recorded. */
 export interface LiveExploration {
   on: boolean;
-  /** How many Points of the History it recorded, whether or not other Sources brought them too. */
+  /** How many Points of the History it recorded, whether or not other Sources brought them too, Ignored ones aside. */
   points: number;
   /** The moment the latest of them was recorded, as ISO 8601: null while it has recorded none. */
   lastPointAt: string | null;
@@ -83,7 +84,7 @@ export async function readLiveExploration(client: pg.ClientBase | pg.Pool): Prom
             max(point.recorded_at) AS "lastPointAt"
        FROM point_source
        JOIN source ON source.id = point_source.source_id AND source.connector = 'live'
-       JOIN point ON point.id = point_source.point_id`,
+       JOIN point ON point.id = point_source.point_id AND ${notIgnored("point")}`,
   );
   const [state] = rows;
   if (!state) throw new Error("Reading Live Exploration returned nothing");
