@@ -13,7 +13,7 @@ const RECOMPUTE_LOCK = 4_242_002;
  * stays within centimeters of the great-circle arc and the Sight Radius keeps its width; a long Leg buffered whole
  * would be projected onto a world map, which bends its arc and stretches its width.
  */
-const LEG_PIECE_METERS = 10_000;
+export const LEG_PIECE_METERS = 10_000;
 
 /**
  * How many pieces of Legs are added to the zones at a time: those of a few weeks of an ordinary History. The first
@@ -27,7 +27,7 @@ const PIECES_IN_A_LINE = 16;
  * Fewer meters than a degree of latitude spans anywhere on the globe, and than a degree of longitude spans on the
  * equator: a degree of longitude spans this times the cosine of the latitude, or more.
  */
-const MIN_METERS_PER_DEGREE = 110_000;
+export const MIN_METERS_PER_DEGREE = 110_000;
 
 /**
  * Waits for the right to change the stored zones, and holds it until the transaction ends: whatever changes them, or

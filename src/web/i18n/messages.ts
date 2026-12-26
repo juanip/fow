@@ -1,7 +1,7 @@
 import type { ConnectionOutcome, Link, LinkFailure, LiveExploration, SourceKind } from "../connectors.ts";
 import type { GazetteerFailure } from "../gazetteer.ts";
 import type { Import, ImportFailure } from "../imports.ts";
-import type { DaysFailure } from "../map-editing.ts";
+import type { DaysFailure, Jump } from "../map-editing.ts";
 import type { SettingName } from "../settings.ts";
 import type { Language, Locale } from "./locale.ts";
 import type { ConceptNames } from "./thematic-names.ts";
@@ -76,8 +76,13 @@ export interface Messages {
   editRadiusValue: (meters: number) => string;
   /** While the days with Points in the circle are looked for. */
   editAsking: string;
-  /** The circle has no Points. */
+  /** The circle has no Points, and no Leg passes through it. */
   editNoPoints: string;
+  /**
+   * The circle has no Points, but Legs or Inferred Legs pass through it: they cleared it, and change only as an end of
+   * theirs does.
+   */
+  editOnlyLegs: (legs: number) => string;
   /** How many days have Points in the circle, as a screen reader is told once they are known. */
   editDaysFound: (days: number) => string;
   /** The list of the days with Points in the circle, as a whole. */
@@ -86,8 +91,10 @@ export interface Messages {
   editDayDate: (day: string) => string;
   /** How many Points a day has in the circle. */
   editDayPoints: (points: number) => string;
-  /** A day's accessible name: its whole date, and how many Points it has in the circle. */
-  editDayLabel: (day: string, points: number) => string;
+  /** A day's implausibly fast jump, by its distance and time. */
+  editJump: (jump: Jump) => string;
+  /** A day's accessible name: its whole date, how many Points it has in the circle, and its jump, if any. */
+  editDayLabel: (day: string, points: number, jump?: Jump) => string;
   /** The buttons that choose every day in the circle, and none, and their accessible names. */
   editChooseAll: string;
   editChooseAllLabel: string;
@@ -306,6 +313,26 @@ export const radiusValue =
     meters < 1000
       ? `${Math.round(meters).toLocaleString(locale)}\u00a0m`
       : `${(meters / 1000).toLocaleString(locale, { maximumFractionDigits: 1 })}\u00a0km`;
+
+/**
+ * A jump's distance in `locale`'s numerals, on the same line as its unit: in meters under a kilometer, else in
+ * kilometers, with a decimal only under 10 km.
+ */
+export const jumpDistance =
+  (locale: Locale) =>
+  (meters: number): string =>
+    meters < 1000
+      ? `${Math.round(meters).toLocaleString(locale)}\u00a0m`
+      : `${(meters / 1000).toLocaleString(locale, { maximumFractionDigits: meters < 10_000 ? 1 : 0 })}\u00a0km`;
+
+/** A jump's time, in the units every language shares: in whole minutes, at least one, and in hours past an hour. */
+export const jumpTime = (seconds: number): string => {
+  const minutes = Math.max(1, Math.round(seconds / 60));
+  const hours = Math.floor(minutes / 60);
+  const left = minutes % 60;
+  if (hours === 0) return `${String(minutes)}\u00a0min`;
+  return left === 0 ? `${String(hours)}\u00a0h` : `${String(hours)}\u00a0h ${String(left)}\u00a0min`;
+};
 
 /** A local date (`YYYY-MM-DD`) in `locale`'s words, as `options` tell it, read and told in UTC. */
 export const dateOf = (locale: Locale, day: string, options: Intl.DateTimeFormatOptions): string =>

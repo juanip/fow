@@ -37,7 +37,7 @@ import { fetchImports, showImports } from "./imports-list.ts";
 import { fetchJournal, setUpJournalList } from "./journal.ts";
 import { setUpLanguageSelector, type LanguageValues } from "./language-selector.ts";
 import { setUpMapControls } from "./map-controls.ts";
-import { fetchDaysAround, startingRadius, startMapEditing } from "./map-editing.ts";
+import { fetchPointsAround, startingRadius, startMapEditing } from "./map-editing.ts";
 import {
   ageFootprints,
   markerAt,
@@ -485,7 +485,7 @@ function redrawFromHistory(): void {
 // to. The circle is one of the map's layers. Leaving, in any way, drops it all, and gives the map back as it was.
 const editMapButton = required("#journal .edit-map");
 const editing = startMapEditing({
-  askDays: fetchDaysAround,
+  askDays: fetchPointsAround,
   onChange() {
     const { state } = editing;
     document.body.toggleAttribute("data-editing", state.step !== "off");

@@ -30,8 +30,8 @@ function part(sheet: HTMLElement, selector: string): HTMLElement {
  * Wires the sheet that edits the map to `editing`: its heading, its button leaving it (`button.close`, which calls
  * `onLeave`), the hint to tap the map (`.hint`), the radius's slider (`.radius input`, with its `output`), the days
  * chosen and the buttons choosing all and none (`.chosen`, `button.all`, `button.none`), what it is doing (`.status`,
- * with `button.retry` after a failure), the days with Points in the circle grouped by year (`.days`), and a live region
- * telling what changed (`.told`). It speaks with the texts `texts` gives at each moment.
+ * with `button.retry` after a failure, or why a circle without Points may be cleared), the days with Points in the
+ * circle grouped by year (`.days`, each marked with its jump, if any), and a live region telling what changed (`.told`). It speaks with the texts `texts` gives at each moment.
  *
  * The list of days is built once per answer from the server, however many days it holds, and each day's button only
  * marked chosen or not as the choice changes.
@@ -105,18 +105,25 @@ export function setUpEditingSheet(
         yearHeading.textContent = year;
         const chips = document.createElement("div");
         chips.className = "chips";
-        for (const { day, points } of ofYear) {
+        for (const { day, points, jump } of ofYear) {
           const button = document.createElement("button");
           button.type = "button";
           button.dataset.day = day;
           button.setAttribute("aria-pressed", "false");
-          button.setAttribute("aria-label", current.editDayLabel(day, points));
+          button.setAttribute("aria-label", current.editDayLabel(day, points, jump));
           const date = document.createElement("time");
           date.dateTime = day;
           date.textContent = current.editDayDate(day);
           const count = document.createElement("small");
           count.textContent = current.editDayPoints(points);
           button.append(date, count);
+          if (jump) {
+            // Told to screen readers by the button's name.
+            const mark = document.createElement("small");
+            mark.className = "jump";
+            mark.textContent = `⚡\u00a0${current.editJump(jump)}`;
+            button.append(mark);
+          }
           chips.append(button);
           buttons.set(day, button);
         }
@@ -126,12 +133,16 @@ export function setUpEditingSheet(
     );
   };
 
+  /** What a circle without Points shows: why it may be cleared, if a Leg passes through it, or that it has nothing. */
+  const nothingThere = (state: EditingState, current: Texts): string =>
+    state.legs ? current.editOnlyLegs(state.legs) : current.editNoPoints;
+
   /** What the live region tells of `state`, which changes only as an answer comes, or the choice changes. */
   const toTell = (state: EditingState, current: Texts): string => {
     if (state.step !== "choosing") return "";
     if (state.failure) return current.editDaysFailure(state.failure);
     if (state.asking || !state.days) return lastTold;
-    if (state.days.length === 0) return current.editNoPoints;
+    if (state.days.length === 0) return nothingThere(state, current);
     const chosen = current.editChosen(state.chosenPoints, state.chosen.size);
     return state.days === shown.days && lastTold !== "" ? chosen : `${current.editDaysFound(state.days.length)}. ${chosen}`;
   };
@@ -173,7 +184,7 @@ export function setUpEditingSheet(
         : state.asking
           ? current.editAsking
           : state.days?.length === 0
-            ? current.editNoPoints
+            ? nothingThere(state, current)
             : "";
 
     const telling = toTell(state, current);

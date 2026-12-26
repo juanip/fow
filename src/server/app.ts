@@ -11,10 +11,12 @@ import {
   ChoiceChangedError,
   daysAround,
   ignoreChosenPoints,
+  legsThrough,
   MAX_CHOSEN_DAYS,
   MAX_CIRCLE_RADIUS_METERS,
   type Circle,
   type PointChoice,
+  type PointsAround,
 } from "./ignored-points.ts";
 import { previewIgnoring } from "./ignoring-preview.ts";
 import { listImports, recordImport, type ImportRange } from "./imports.ts";
@@ -599,10 +601,17 @@ export async function buildApp(options: AppOptions): Promise<App> {
     return { empty, lastPoint: latest };
   });
 
-  // The days with Points around a spot, newest first, with how many each has there: what the user chooses Points by.
-  app.get<{ Querystring: Circle }>("/api/points-around", { schema: pointsAroundSchema }, async (request) => ({
-    days: await daysAround(pool, request.query),
-  }));
+  // The days with Points around a spot, newest first, with how many each has there and its fastest jump: what the user
+  // chooses Points by.
+  // Without Points, it tells how many Legs pass through the circle: what cleared it, if anything did.
+  app.get<{ Querystring: Circle }>(
+    "/api/points-around",
+    { schema: pointsAroundSchema },
+    async (request): Promise<PointsAround> => {
+      const days = await daysAround(pool, request.query, settings.accuracyThresholdMeters);
+      return days.length > 0 ? { days } : { days, legs: await legsThrough(pool, request.query) };
+    },
+  );
 
   // Ignores the Points the choice holds, if they are as many as expected (as many as it was shown to hold), and answers
   // once the zones and the Journal are up to date without them. Otherwise it changes nothing, and answers with how many

@@ -1108,6 +1108,10 @@ body[data-editing] #compass {
   font-size: 12px;
 }
 
+#editing .chips .jump {
+  color: var(--error-ink);
+}
+
 #editing .chips button[aria-pressed="true"] {
   background: var(--accent);
   color: var(--accent-ink);

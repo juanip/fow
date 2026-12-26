@@ -6,11 +6,30 @@ export interface Circle {
   radiusMeters: number;
 }
 
-/** A local day with Points within a circle, as the API tells it, and how many it has there. */
+/**
+ * An implausibly fast jump, as the API tells it: a Leg between a Point within a circle and one outside it, faster than
+ * the Exploration Speed and long, by its length and the time between its ends.
+ */
+export interface Jump {
+  meters: number;
+  seconds: number;
+}
+
+/** A local day with Points within a circle, as the API tells it, how many it has there, and its fastest jump, if any. */
 export interface SpotDay {
   /** As `YYYY-MM-DD`. */
   day: string;
   points: number;
+  jump?: Jump;
+}
+
+/**
+ * What the API tells of the Points around a spot: the days with Points within the circle, newest first, and, when there
+ * are none, how many Legs and Inferred Legs pass through it.
+ */
+export interface PointsAround {
+  days: SpotDay[];
+  legs?: number;
 }
 
 /** Why the days around a spot couldn't be asked for: the server couldn't be reached, or failed with an HTTP status. */
@@ -25,8 +44,11 @@ export class DaysRequestFailed extends Error {
   }
 }
 
-/** The days with Points within `circle`, newest first, each with its number of Points there. */
-export async function fetchDaysAround(circle: Circle, signal: AbortSignal): Promise<SpotDay[]> {
+/**
+ * The days with Points within `circle`, newest first, each with its number of Points there and its fastest jump; when
+ * there are none, how many Legs and Inferred Legs pass through it.
+ */
+export async function fetchPointsAround(circle: Circle, signal: AbortSignal): Promise<PointsAround> {
   const query = new URLSearchParams({
     lat: String(circle.centre.lat),
     lon: String(circle.centre.lon),
@@ -40,7 +62,7 @@ export async function fetchDaysAround(circle: Circle, signal: AbortSignal): Prom
     throw new DaysRequestFailed({ reason: "unreachable" });
   }
   if (!response.ok) throw new DaysRequestFailed({ reason: "failed", status: response.status });
-  return ((await response.json()) as { days: SpotDay[] }).days;
+  return (await response.json()) as PointsAround;
 }
 
 /**
@@ -59,6 +81,8 @@ export interface EditingState {
    * asked for, those of the circle before. Null until the first are told.
    */
   readonly days: readonly SpotDay[] | null;
+  /** How many Legs and Inferred Legs pass through the circle, when it has no Points, as told with `days`; else null. */
+  readonly legs: number | null;
   /** Whether the days of the circle placed are being asked for: meanwhile, no day can be chosen or unchosen. */
   readonly asking: boolean;
   /** Why asking for the days of the circle placed failed, until asked again. */
@@ -104,6 +128,7 @@ const NOTHING: EditingState = {
   step: "off",
   circle: null,
   days: null,
+  legs: null,
   asking: false,
   failure: null,
   chosen: new Set(),
@@ -118,7 +143,7 @@ const NOTHING: EditingState = {
  * Once the days of a changed circle are told, those chosen that are still among them stay chosen.
  */
 export function startMapEditing(options: {
-  askDays: (circle: Circle, signal: AbortSignal) => Promise<SpotDay[]>;
+  askDays: (circle: Circle, signal: AbortSignal) => Promise<PointsAround>;
   onChange?: () => void;
 }): MapEditing {
   const { askDays, onChange = () => undefined } = options;
@@ -166,9 +191,9 @@ export function startMapEditing(options: {
       return false;
     };
     askDays(circle, controller.signal).then(
-      (days) => {
+      ({ days, legs }) => {
         if (!stillWanted()) return;
-        update({ days, asking: false, ...keptChoice(state.chosen, days) });
+        update({ days, legs: legs ?? null, asking: false, ...keptChoice(state.chosen, days) });
       },
       (reason: unknown) => {
         if (!stillWanted()) return;

@@ -230,6 +230,47 @@ describe("the texts of editing the map", () => {
     expect(english.editDayLabel("2023-12-31", 1)).toBe("December 31, 2023: 1 point");
   });
 
+  test("a day's jump tells its distance, in meters under a kilometer and with a decimal only under 10 km", () => {
+    expect(spanish.editJump({ meters: 31_000, seconds: 60 })).toBe("salto de 31\u00a0km en 1\u00a0min");
+    expect(english.editJump({ meters: 31_000, seconds: 60 })).toBe("jump of 31\u00a0km in 1\u00a0min");
+    expect(spanish.editJump({ meters: 31_490, seconds: 60 })).toBe("salto de 31\u00a0km en 1\u00a0min");
+    expect(spanish.editJump({ meters: 5_430, seconds: 60 })).toBe("salto de 5,4\u00a0km en 1\u00a0min");
+    expect(english.editJump({ meters: 9_940, seconds: 60 })).toBe("jump of 9.9\u00a0km in 1\u00a0min");
+    expect(english.editJump({ meters: 800, seconds: 60 })).toBe("jump of 800\u00a0m in 1\u00a0min");
+  });
+
+  test("a day's jump tells its time, at least a minute, and in hours past one", () => {
+    expect(spanish.editJump({ meters: 31_000, seconds: 5 })).toBe("salto de 31\u00a0km en 1\u00a0min");
+    expect(spanish.editJump({ meters: 31_000, seconds: 89 })).toBe("salto de 31\u00a0km en 1\u00a0min");
+    expect(spanish.editJump({ meters: 31_000, seconds: 150 })).toBe("salto de 31\u00a0km en 3\u00a0min");
+    expect(english.editJump({ meters: 900_000, seconds: 3_600 })).toBe("jump of 900\u00a0km in 1\u00a0h");
+    expect(english.editJump({ meters: 9_000_000, seconds: 9 * 3_600 + 25 * 60 })).toBe("jump of 9,000\u00a0km in 9\u00a0h 25\u00a0min");
+  });
+
+  test("a day's accessible name tells its jump too", () => {
+    expect(spanish.editDayLabel("2024-05-03", 12, { meters: 31_000, seconds: 60 })).toBe(
+      "3 de mayo de 2024: 12 puntos, salto de 31\u00a0km en 1\u00a0min",
+    );
+    expect(english.editDayLabel("2023-12-31", 1, { meters: 31_000, seconds: 60 })).toBe(
+      "December 31, 2023: 1 point, jump of 31\u00a0km in 1\u00a0min",
+    );
+  });
+
+  test("a circle with no Points but Legs through it tells that they cleared it, in the singular for one", () => {
+    expect(spanish.editOnlyLegs(1)).toBe(
+      "No hay ningún punto en el círculo. Lo despejó un tramo que pasa. Un tramo no se puede ignorar: cambia cuando ignorás el punto de uno de sus extremos.",
+    );
+    expect(spanish.editOnlyLegs(3)).toBe(
+      "No hay ningún punto en el círculo. Lo despejó el paso de 3 tramos. Un tramo no se puede ignorar: cambia cuando ignorás el punto de uno de sus extremos.",
+    );
+    expect(english.editOnlyLegs(1)).toBe(
+      "There are no points in the circle. A leg passing through cleared it. A leg can't be ignored: it changes when you ignore the point at one of its ends.",
+    );
+    expect(english.editOnlyLegs(3)).toBe(
+      "There are no points in the circle. 3 legs passing through cleared it. A leg can't be ignored: it changes when you ignore the point at one of its ends.",
+    );
+  });
+
   test("what is chosen tells its Points and days, in the singular for one", () => {
     expect(spanish.editChosen(0, 0)).toBe("Ningún día elegido");
     expect(english.editChosen(0, 0)).toBe("No day chosen");
@@ -271,6 +312,8 @@ describe("the texts of editing the map", () => {
         texts.editLeave,
         texts.editAsking,
         texts.editNoPoints,
+        texts.editOnlyLegs(2),
+        texts.editJump({ meters: 31_000, seconds: 60 }),
         texts.editDays,
         texts.editChooseAllLabel,
         texts.editChooseNoneLabel,

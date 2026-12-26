@@ -1,11 +1,11 @@
 import { expect } from "vitest";
 import type { App } from "../../src/server/app.ts";
 import type { MultiPolygon, Polygon } from "geojson";
-import type { Circle, PointChoice, SpotDay } from "../../src/server/ignored-points.ts";
+import type { Circle, PointChoice, PointsAround, SpotDay } from "../../src/server/ignored-points.ts";
 import type { IgnoringPreview } from "../../src/shared/ignoring-preview.ts";
 import type { ZoneKind } from "../../src/shared/zone-kind.ts";
 
-export type { Circle, IgnoringPreview, PointChoice, SpotDay };
+export type { Circle, IgnoringPreview, PointChoice, PointsAround, SpotDay };
 
 /** Asks the API for the days with Points around a spot, sending whatever the query holds, and gives the answer as it is. */
 export function sendDaysAround(app: App, query: Record<string, unknown>) {
@@ -16,11 +16,16 @@ export function sendDaysAround(app: App, query: Record<string, unknown>) {
   });
 }
 
-/** The days with Points within a circle, newest first, each with its number of Points, as the API tells them. */
-export async function daysAround(app: App, circle: Circle): Promise<SpotDay[]> {
+/** What the API tells of the Points within a circle: their days, and the Legs through it when it has none. */
+export async function pointsAround(app: App, circle: Circle): Promise<PointsAround> {
   const response = await sendDaysAround(app, { ...circle });
   expect(response.statusCode, response.body).toBe(200);
-  return response.json<{ days: SpotDay[] }>().days;
+  return response.json<PointsAround>();
+}
+
+/** The days with Points within a circle, newest first, each with its number of Points, as the API tells them. */
+export async function daysAround(app: App, circle: Circle): Promise<SpotDay[]> {
+  return (await pointsAround(app, circle)).days;
 }
 
 /**

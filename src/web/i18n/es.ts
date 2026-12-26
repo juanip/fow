@@ -1,6 +1,7 @@
 import { ANDROID_TIMELINE_SOURCE } from "../../shared/android-timeline.ts";
 import type { ConnectionOutcome, LinkableConnector, SourceKind } from "../connectors.ts";
-import { ago, counter, dateOf, dayRange, importRangeText, listed, percent, radiusValue, settingValue, sourceName, type Catalogue } from "./messages.ts";
+import type { Jump } from "../map-editing.ts";
+import { ago, counter, dateOf, dayRange, importRangeText, jumpDistance, jumpTime, listed, percent, radiusValue, settingValue, sourceName, type Catalogue } from "./messages.ts";
 
 const nameOf = sourceName({ [ANDROID_TIMELINE_SOURCE]: "Cronología de Android" });
 
@@ -15,6 +16,8 @@ export const es: Catalogue = {
   concepts: { journal: "Diario", settings: "Ajustes", import: "Importar", liveExploration: "Exploración en vivo" },
   messages: (locale, names) => {
     const count = counter(locale);
+    const distance = jumpDistance(locale);
+    const jumpText = ({ meters, seconds }: Jump) => `salto de ${distance(meters)} en ${jumpTime(seconds)}`;
     const rangeOf = importRangeText(locale, "completa");
     const immichOutcome = (outcome: ConnectionOutcome) => {
       switch (outcome.outcome) {
@@ -105,11 +108,15 @@ export const es: Catalogue = {
       editRadiusValue: radiusValue(locale),
       editAsking: "Buscando los días con puntos…",
       editNoPoints: "No hay ningún punto en el círculo.",
+      editOnlyLegs: (legs) =>
+        `No hay ningún punto en el círculo. ${legs === 1 ? "Lo despejó un tramo que pasa" : `Lo despejó el paso de ${count(legs, "tramo", "tramos")}`}. Un tramo no se puede ignorar: cambia cuando ignorás el punto de uno de sus extremos.`,
       editDaysFound: (days) => `${count(days, "día", "días")} con puntos en el círculo`,
       editDays: "Días con puntos en el círculo",
       editDayDate: (day) => dateOf(locale, day, { day: "numeric", month: "short" }),
       editDayPoints: (points) => count(points, "punto", "puntos"),
-      editDayLabel: (day, points) => `${dateOf(locale, day, { dateStyle: "long" })}: ${count(points, "punto", "puntos")}`,
+      editJump: jumpText,
+      editDayLabel: (day, points, jump) =>
+        `${dateOf(locale, day, { dateStyle: "long" })}: ${count(points, "punto", "puntos")}${jump ? `, ${jumpText(jump)}` : ""}`,
       editChooseAll: "Todos",
       editChooseAllLabel: "Elegir todos los días",
       editChooseNone: "Ninguno",

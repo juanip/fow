@@ -2,7 +2,8 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { buildApp, type App } from "../src/server/app.ts";
 import { importTimeline } from "./support/api.ts";
 import { freshDatabase } from "./support/fresh-database.ts";
-import { daysAround, ignorePoints, sendDaysAround, type Circle } from "./support/ignored-points.ts";
+import { importAssets, photoAt } from "./support/immich.ts";
+import { daysAround, ignorePoints, pointsAround, sendDaysAround, type Circle } from "./support/ignored-points.ts";
 import { metersAway } from "./support/spot.ts";
 import { positionSignal, timeline } from "./support/timeline-builder.ts";
 
@@ -120,5 +121,137 @@ describe("The days around a spot", () => {
     const response = await sendDaysAround(app, { radiusMeters: 200 });
 
     expect(response.statusCode).toBe(400);
+  });
+});
+
+/** The fastest jump the API tells for each day around a circle, by day; none for a day without one. */
+async function jumpsAround(circle: Circle) {
+  return Object.fromEntries((await daysAround(app, circle)).map(({ day, jump }) => [day, jump]));
+}
+
+/** A jump as long as `meters`, give or take the flat measures of the tests, in `seconds`. */
+const jumpOf = (meters: number, seconds: number) => ({ meters: expect.closeTo(meters, -3) as number, seconds });
+
+describe("The jumps of the days around a spot", () => {
+  it("mark a day with a Leg from inside the circle to outside it faster than the Exploration Speed and longer than 5 km", async () => {
+    await importPositions(position(0, 0, 1, 0), position(31_000, 0, 1, 1), position(0, 0, 1, 50), position(0, 0, 2, 0));
+
+    expect(await jumpsAround(circleAt(0, 0, 200))).toEqual({ "2024-05-01": jumpOf(31_000, 60), "2024-05-02": undefined });
+  });
+
+  it("mark a day with such a Leg from outside the circle to inside it too", async () => {
+    await importPositions(position(31_000, 0, 1, -50), position(31_000, 0, 1, -1), position(0, 0, 1, 0));
+
+    expect(await jumpsAround(circleAt(0, 0, 200))).toEqual({ "2024-05-01": jumpOf(31_000, 60) });
+  });
+
+  it("tell the fastest of a day's jumps", async () => {
+    await importPositions(
+      position(0, 0, 1, 0),
+      position(-12_000, 0, 1, 2),
+      position(0, 0, 1, 60),
+      position(31_000, 0, 1, 61),
+    );
+
+    expect(await jumpsAround(circleAt(0, 0, 200))).toEqual({ "2024-05-01": jumpOf(31_000, 60) });
+  });
+
+  it.each([
+    ["a fast Leg no longer than 5 km", [position(0, 0, 1, 0), position(4_000, 0, 1, 0.25), position(4_000, 0, 1, 60)]],
+    ["a long Leg no faster than the Exploration Speed", [position(0, 0, 1, 0), position(31_000, 0, 1, 120)]],
+    ["two Points recorded at the same moment, which have no speed", [position(0, 0, 1, 0), position(31_000, 0, 1, 0), position(31_100, 0, 1, 60)]],
+    ["an Imprecise Point, which takes no part in Legs", [position(0, 0, 1, 0), position(31_000, 0, 1, 1, 5000), position(0, 0, 1, 50)]],
+  ])("are none for %s", async (_case, positions) => {
+    await importPositions(...positions);
+
+    expect(await jumpsAround(circleAt(0, 0, 200))).toEqual({ "2024-05-01": undefined });
+  });
+
+  it("are none for a fast Leg that only passes over the circle", async () => {
+    await importPositions(position(0, 0, 1, 0), position(-15_000, 0, 1, 60), position(15_000, 0, 1, 61));
+
+    expect(await jumpsAround(circleAt(0, 0, 200))).toEqual({ "2024-05-01": undefined });
+  });
+
+  it("are none for a fast Leg with both ends inside the circle", async () => {
+    await importPositions(position(0, 0, 1, 0), position(31_000, 0, 1, 1), position(31_000, 0, 1, 60));
+
+    expect(await jumpsAround(circleAt(0, 0, 40_000))).toEqual({ "2024-05-01": undefined });
+  });
+
+  it("are none to an Ignored Point", async () => {
+    await importPositions(position(0, 0, 1, 0), position(31_000, 0, 1, 1), position(0, 0, 1, 50));
+    await ignorePoints(app, { ...circleAt(31_000, 0, 200), days: ["2024-05-01"] }, 1);
+
+    expect(await jumpsAround(circleAt(0, 0, 200))).toEqual({ "2024-05-01": undefined });
+  });
+
+  it("take in a Leg across the antimeridian", async () => {
+    const at = (lon: number, minutes: number) =>
+      positionSignal({ lat: -16, lon, time: new Date(Date.UTC(2024, 4, 1, 13, minutes)).toISOString() });
+    await importPositions(at(179.9995, 0), at(-179.7, 1), at(-179.7, 60));
+
+    expect(await jumpsAround({ lat: -16, lon: 180, radiusMeters: 100 })).toEqual({ "2024-05-01": jumpOf(32_100, 60) });
+  });
+
+  it("follow the Exploration Speed", async () => {
+    await importPositions(position(0, 0, 1, 0), position(31_000, 0, 1, 15), position(0, 0, 1, 120));
+    const circle = circleAt(0, 0, 200);
+    expect(await jumpsAround(circle), "at 124 km/h").toEqual({ "2024-05-01": undefined });
+
+    const settings = (await app.inject({ method: "GET", url: "/api/settings" })).json<Record<string, unknown>>();
+    const response = await app.inject({ method: "PUT", url: "/api/settings", payload: { ...settings, explorationSpeedKmh: 100 } });
+    expect(response.statusCode, response.body).toBe(200);
+
+    expect(await jumpsAround(circle), "beyond 100 km/h").toEqual({ "2024-05-01": jumpOf(31_000, 900) });
+  });
+});
+
+describe("The Legs through a spot without Points", () => {
+  it("are told by how many pass through the circle", async () => {
+    await importPositions(position(0, 0, 1, 0), position(3_000, 0, 1, 40), position(0, 10, 1, 80));
+
+    expect(await pointsAround(app, circleAt(1_500, 0, 200))).toEqual({ days: [], legs: 2 });
+  });
+
+  it("are none where none passes", async () => {
+    await importPositions(position(0, 0, 1, 0), position(3_000, 0, 1, 40));
+
+    expect(await pointsAround(app, circleAt(1_500, 1_500, 200))).toEqual({ days: [], legs: 0 });
+  });
+
+  it("aren't told where the circle has Points", async () => {
+    await importPositions(position(0, 0, 1, 0), position(3_000, 0, 1, 40));
+
+    expect(await pointsAround(app, circleAt(0, 0, 200))).toEqual({ days: [{ day: "2024-05-01", points: 1 }] });
+  });
+
+  it("count a long Leg once, wherever it passes", async () => {
+    await importPositions(position(0, 0, 1, 0), position(60_000, 0, 1, 60));
+
+    expect(await pointsAround(app, circleAt(30_000, 0, 200))).toEqual({ days: [], legs: 1 });
+    expect(await pointsAround(app, circleAt(45_000, 0, 50))).toEqual({ days: [], legs: 1 });
+  });
+
+  it("count the Inferred Legs, which clear it too", async () => {
+    await importAssets(app, [photoAt(0, 0, "2024-05-01T10:00:00.000-03:00"), photoAt(0, 600, "2024-05-01T10:10:00.000-03:00")]);
+
+    expect(await pointsAround(app, circleAt(0, 300, 50))).toEqual({ days: [], legs: 1 });
+  });
+
+  it("leave out the Legs to and from Ignored Points", async () => {
+    await importPositions(position(0, 0, 1, 0), position(3_000, 0, 1, 40), position(0, 10, 1, 80));
+    await ignorePoints(app, { ...circleAt(3_000, 0, 200), days: ["2024-05-01"] }, 1);
+
+    expect(await pointsAround(app, circleAt(1_500, 0, 200))).toEqual({ days: [], legs: 0 });
+  });
+
+  it("take in a Leg across the antimeridian", async () => {
+    const at = (lon: number, minutes: number) =>
+      positionSignal({ lat: -16, lon, time: new Date(Date.UTC(2024, 4, 1, 13, minutes)).toISOString() });
+    await importPositions(at(179.99, 0), at(-179.99, 5));
+
+    expect(await pointsAround(app, { lat: -16, lon: 180, radiusMeters: 100 })).toEqual({ days: [], legs: 1 });
+    expect(await pointsAround(app, { lat: -16, lon: -179.995, radiusMeters: 100 })).toEqual({ days: [], legs: 1 });
   });
 });

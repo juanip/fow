@@ -10,6 +10,7 @@ import {
   startMapEditing,
   stepOf,
   type Circle,
+  type PointsAround,
   type SpotDay,
 } from "../src/web/map-editing.ts";
 
@@ -21,17 +22,18 @@ class FakeServer {
   readonly requests: {
     circle: Circle;
     signal: AbortSignal;
-    answer: (days: SpotDay[]) => Promise<void>;
+    /** Answers with the days around the spot, and how many Legs pass through it when there are none. */
+    answer: (days: SpotDay[], legs?: number) => Promise<void>;
     fail: (reason: Error) => Promise<void>;
   }[] = [];
 
   askDays = (circle: Circle, signal: AbortSignal) =>
-    new Promise<SpotDay[]>((resolve, reject) => {
+    new Promise<PointsAround>((resolve, reject) => {
       this.requests.push({
         circle,
         signal,
-        answer: async (days) => {
-          resolve(days);
+        answer: async (days, legs) => {
+          resolve(legs === undefined ? { days } : { days, legs });
           await settle();
         },
         fail: async (reason) => {
@@ -330,6 +332,78 @@ describe("A failure to ask for the days", () => {
     editing.rest();
 
     expect(editing.state).toMatchObject({ asking: true, failure: null });
+  });
+});
+
+describe("The jumps of the days", () => {
+  const JUMPY = [
+    { ...day("2024-05-03", 1), jump: { meters: 31_000, seconds: 60 } },
+    day("2024-05-02", 3),
+    { ...day("2023-12-31", 2), jump: { meters: 9_000, seconds: 90 } },
+  ];
+
+  test("are told with the days, in the order the server tells them", async () => {
+    const { editing } = await withDays(JUMPY);
+
+    expect(editing.state.days).toEqual(JUMPY);
+  });
+
+  test("choose nothing by themselves", async () => {
+    const { editing } = await withDays(JUMPY);
+
+    expect([...editing.state.chosen]).toEqual([]);
+    expect(editing.state.chosenPoints).toBe(0);
+  });
+
+  test("change nothing of what all and none choose", async () => {
+    const { editing } = await withDays(JUMPY);
+
+    editing.chooseAll();
+    expect([...editing.state.chosen]).toEqual(["2024-05-03", "2024-05-02", "2023-12-31"]);
+    expect(editing.state.chosenPoints).toBe(6);
+
+    editing.chooseNone();
+    expect([...editing.state.chosen]).toEqual([]);
+  });
+});
+
+describe("The Legs through a circle without Points", () => {
+  test("are told with its days, none", async () => {
+    const { editing, server } = setUp();
+    editing.tap(SPOT, 500);
+    await server.request.answer([], 3);
+
+    expect(editing.state).toMatchObject({ days: [], legs: 3 });
+  });
+
+  test("are none when the server tells none", async () => {
+    const { editing } = await withDays([]);
+
+    expect(editing.state).toMatchObject({ days: [], legs: null });
+  });
+
+  test("are none to tell for a circle with Points", async () => {
+    const { editing } = await withDays();
+
+    expect(editing.state.legs).toBeNull();
+  });
+
+  test("are told anew as the circle changes, and dropped on leaving", async () => {
+    const { editing, server } = setUp();
+    editing.tap(SPOT, 500);
+    await server.request.answer([], 2);
+
+    editing.tap(ELSEWHERE, 500);
+    expect(editing.state.legs, "until the new circle's are told").toBe(2);
+    await server.request.answer(DAYS);
+    expect(editing.state.legs).toBeNull();
+
+    editing.tap(SPOT, 500);
+    await server.request.answer([], 1);
+    expect(editing.state.legs).toBe(1);
+
+    editing.leave();
+    expect(editing.state.legs).toBeNull();
   });
 });
 
