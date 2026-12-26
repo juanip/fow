@@ -1,11 +1,12 @@
 import { rm } from "node:fs/promises";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { App } from "../src/server/app.ts";
+import { CELL_DEGREES } from "../src/server/cell-grid.ts";
 import type { JournalEntry } from "../src/server/journal.ts";
 import type { KnownPlaceCollection } from "../src/server/known-places.ts";
 import { importTimeline } from "./support/api.ts";
 import { freshDatabase } from "./support/fresh-database.ts";
-import { asCity, asTown, place, startWithGazetteer } from "./support/gazetteer-app.ts";
+import { asCity, asNeighbourhood, asTown, asVillage, place, startWithGazetteer } from "./support/gazetteer-app.ts";
 import { geoNamesDirectory, type SyntheticName, type SyntheticPlace } from "./support/geonames.ts";
 import { daysAround, ignorePoints, pointsChosen, sendPreview } from "./support/ignored-points.ts";
 import type { IgnoringPreview } from "../src/shared/ignoring-preview.ts";
@@ -122,5 +123,42 @@ describe("The preview of ignoring Points", () => {
     expect(response.json<IgnoringPreview>().knownPlacesLost).toEqual([{ id: corvel.id, name: "Corvelia", kind: "town" }]);
     expect(await knownPlaces()).toEqual(["Ardencia", "Corvel"]);
     expect(await told()).toHaveLength(3);
+  });
+
+  it("names each Known Place that would be lost once, the larger kinds first and the most populated within a kind", async () => {
+    // A city on the way north, where the Leg passes from one cell of the grid into the next, so that the Explored Zones
+    // of both make it known; and, around the stray position, a larger town than Corvel, a village and a neighbourhood.
+    const edge = Math.ceil((metersAway(25_000, 0)[0] + 90) / CELL_DEGREES) * CELL_DEGREES - 90;
+    const brisa = { ...place(4, "Brisa", 0, 500, asCity), lat: edge };
+    const dunmore = place(5, "Dunmore", 29_500, 300, { population: 90_000 });
+    const esk = place(6, "Esk", 30_000, 200, asVillage);
+    const fenn = place(7, "Fenn", 29_900, 0, asNeighbourhood);
+    await startWith([ardencia, corvel, brisa, dunmore, esk, fenn]);
+    await travel(at(0, 0, may(3)), at(30_000, 0, may(4)), at(0, 0, may(5)));
+
+    const response = await sendPreview(app, circle(30_000, 0, ["2024-05-04"]));
+
+    expect(response.statusCode).toBe(200);
+    expect(response.json<IgnoringPreview>().knownPlacesLost.map((lost) => lost.name)).toEqual([
+      "Brisa",
+      "Dunmore",
+      "Corvel",
+      "Esk",
+      "Fenn",
+    ]);
+  });
+
+  it("leaves out a place that another trip keeps known, through an Explored Zone ignoring them leaves as it was", async () => {
+    // A city 1 km east of the way north, which another trip, from the east, ends 1.5 km east of: its Legs lie in
+    // other cells of the grid than the stray position's.
+    const gale = place(4, "Gale", 20_000, 1_000, asCity);
+    await startWith([ardencia, corvel, gale]);
+    await travel(at(0, 0, may(3)), at(30_000, 0, may(4)), at(0, 0, may(5)), at(0, 12_000, may(6)), at(20_000, 2_500, may(7)));
+
+    const response = await sendPreview(app, circle(30_000, 0, ["2024-05-04"]));
+
+    expect(response.statusCode).toBe(200);
+    expect(response.json<IgnoringPreview>().knownPlacesLost.map((lost) => lost.name)).toEqual(["Corvel"]);
+    expect(await knownPlaces()).toContain("Gale");
   });
 });

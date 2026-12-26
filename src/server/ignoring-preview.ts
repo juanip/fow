@@ -119,14 +119,20 @@ export async function previewIgnoring(
   if (areaRows.length === 0) return { ...nothingChanges(points), legs };
 
   const distances = knownPlaceDistances(settings);
+  // The places an Explored Zone that changed made known are looked for zone by zone, through the index on their
+  // positions: those zones are few, and the places many.
   const { rows: places } = await client.query<LostKnownPlace>(
-    `SELECT place.id, ${placeName("place", "$2")} AS name, place.kind
-       FROM gazetteer_place AS place
-      WHERE EXISTS (SELECT FROM previous_zone AS previous
-                     WHERE previous.kind = 'explored'
-                       AND ${nearEnoughToBeKnown("place", "previous.geom", "$3::float8")}
-                       AND ${knownPlaceMatch("place", "previous.geom", "$1")})
-        AND NOT ${knownPlaceCondition("place", "(SELECT geom FROM zone WHERE kind = 'explored')", "$1")}
+    `WITH known_before AS MATERIALIZED (
+       SELECT DISTINCT place.id
+         FROM previous_zone AS previous
+              JOIN gazetteer_place AS place
+                ON ${nearEnoughToBeKnown("place", "previous.geom", "$3::float8")}
+               AND ${knownPlaceMatch("place", "previous.geom", "$1")}
+        WHERE previous.kind = 'explored'
+     )
+     SELECT place.id, ${placeName("place", "$2")} AS name, place.kind
+       FROM known_before JOIN gazetteer_place AS place USING (id)
+      WHERE NOT ${knownPlaceCondition("place", "(SELECT geom FROM zone WHERE kind = 'explored')", "$1")}
       ORDER BY array_position($4::text[], place.kind), place.population DESC, place.id`,
     [JSON.stringify(distances), language, Math.max(...Object.values(distances)), PLACE_KINDS],
   );
