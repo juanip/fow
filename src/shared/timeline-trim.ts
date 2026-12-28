@@ -1,5 +1,4 @@
 import { TIMELINE_ARRAYS, TIMELINE_SEGMENTS } from "./android-timeline.ts";
-import { concatenate } from "./bytes.ts";
 import { JsonObjectSyntaxError, readJsonObject } from "./json-object-stream.ts";
 
 /** What was trimmed isn't a `Timeline.json`: an Import of it would be refused as unrecognized. */
@@ -19,7 +18,8 @@ const PART_BYTES = 64 * 1_024;
 /**
  * Trims a `Timeline.json` to what an Import limited to the range would read, to send less of it: a smaller, valid
  * `Timeline.json` whose Import with that range brings and counts the same as the whole file's. It reads the contents as
- * they arrive, never holding them whole, and gives the trimmed file in parts as it goes.
+ * they arrive, never holding them whole, and gives the trimmed file in parts as it goes: it holds only the element
+ * being read and the part being gathered, of about `PART_BYTES`: the parts it gave are the caller's to keep or let go.
  *
  * It keeps, of the arrays the Source Reader reads, byte for byte as the file writes them, each element whose moments
  * reach from a day before the range's first day to a day after its last, in UTC, which is wider than any time zone, so
@@ -96,29 +96,40 @@ function* timesIn(value: unknown): Generator<string> {
   else if (typeof value === "object" && value !== null) for (const each of Object.values(value)) yield* timesIn(each);
 }
 
-/** The trimmed file as it is written, given in parts of about `PART_BYTES`. */
+/**
+ * The trimmed file as it is written, given in parts of up to `PART_BYTES`, or of one element bigger than that. What is
+ * written is copied once, into the part being gathered, so a part never holds on to the chunk of the contents an element
+ * was read from.
+ */
 class Output {
-  private parts: Uint8Array[] = [];
+  private part = new Uint8Array(PART_BYTES);
   private bytes = 0;
+  private ready: Uint8Array<ArrayBuffer>[] = [];
   private readonly encoder = new TextEncoder();
 
   write(text: string | Uint8Array): void {
-    const part = typeof text === "string" ? this.encoder.encode(text) : text.slice();
-    this.parts.push(part);
-    this.bytes += part.length;
+    const written = typeof text === "string" ? this.encoder.encode(text) : text;
+    if (this.bytes + written.length > this.part.length) this.startPart(written.length);
+    this.part.set(written, this.bytes);
+    this.bytes += written.length;
   }
 
-  /** What has been written since it was last given, once there is enough of it. */
+  /** What has been written since it was last given, in the parts filled. */
   *flushIfFull(): Generator<Uint8Array<ArrayBuffer>> {
-    if (this.bytes >= PART_BYTES) yield* this.flush();
+    yield* this.ready;
+    this.ready = [];
   }
 
   /** What has been written since it was last given. */
   *flush(): Generator<Uint8Array<ArrayBuffer>> {
-    if (this.bytes === 0) return;
-    const whole = concatenate(this.parts);
-    this.parts = [];
+    this.startPart(0);
+    yield* this.flushIfFull();
+  }
+
+  /** Sets the part gathered so far ready to be given, and starts one with room for `room` bytes at least. */
+  private startPart(room: number): void {
+    if (this.bytes > 0) this.ready.push(this.part.subarray(0, this.bytes));
+    this.part = new Uint8Array(Math.max(PART_BYTES, room));
     this.bytes = 0;
-    yield whole;
   }
 }

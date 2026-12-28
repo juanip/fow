@@ -313,23 +313,37 @@ export class ImportFailed extends Error {
   }
 }
 
+/** How many bytes of the trimmed file are gathered in memory before they are put in a Blob of their own. */
+const BLOB_BYTES = 4 * 1_024 * 1_024;
+
 /**
  * What is sent of the file for an Import: the file untouched for a complete Import; for one limited to a range, only
- * the part of it around the range's days, which imports the same, read as a stream, never whole. `onRead` gets the
- * part of the file read so far, up to 1. Throws ImportFailed as unrecognized if the file isn't a `Timeline.json`.
+ * the part of it around the range's days, which imports the same. The file is read as a stream, never whole, and the
+ * part kept is put in Blobs every few megabytes, which the browser holds apart from the page's memory, on disk if it
+ * must: what the page holds at once stays a few megabytes, however big the file. `onRead` gets the part of the file
+ * read so far, up to 1. Throws ImportFailed as unrecognized if the file isn't a `Timeline.json`.
  */
 export async function uploadOf(file: Blob, range: ImportRange | null, onRead: (read: number) => void): Promise<Blob> {
   if (!range) return file;
-  const parts: BlobPart[] = [];
+  const blobs: Blob[] = [];
+  let parts: Uint8Array<ArrayBuffer>[] = [];
+  let bytes = 0;
   try {
-    for await (const part of trimTimeline(chunksOf(file, onRead), range)) parts.push(part);
+    for await (const part of trimTimeline(chunksOf(file, onRead), range)) {
+      parts.push(part);
+      bytes += part.length;
+      if (bytes < BLOB_BYTES) continue;
+      blobs.push(new Blob(parts));
+      parts = [];
+      bytes = 0;
+    }
   } catch (error) {
     if (!(error instanceof NotATimelineError)) throw error;
     // Its words, like the server's about such a file, are for the developer.
     console.warn(error.message);
     throw new ImportFailed({ reason: "unrecognized" });
   }
-  return new Blob(parts);
+  return new Blob([...blobs, ...parts]);
 }
 
 /** The file's bytes as they are read, telling `onRead` the part of it read so far each time. */

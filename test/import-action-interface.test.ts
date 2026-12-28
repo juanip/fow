@@ -281,6 +281,16 @@ describe("what is sent of the file", () => {
     expect(read).toEqual([...read].sort((a, b) => a - b));
   });
 
+  test("keeps every element byte for byte, in order, when the part around its days is many megabytes", async () => {
+    const days = Array.from({ length: 40_000 }, (_, i) => new Date(Date.UTC(2026, 0, 1) + (i % 300) * 86_400_000));
+    const kept = JSON.stringify({ semanticSegments: days.map((day) => segment(day.toISOString().slice(0, 10))) });
+    expect(kept.length).toBeGreaterThan(5 * 1_024 * 1_024);
+
+    const sent = await uploadOf(new Blob([kept]), { from: "2026-01-01", to: "2026-12-31" }, () => undefined);
+
+    expect(await sent.text()).toBe(kept);
+  });
+
   test("fails as unrecognized when the file isn't a Timeline.json", async () => {
     const failure = uploadOf(new Blob(["{\"locations\": []}"]), { from: "2026-12-10", to: "2026-12-18" }, () => undefined);
 
