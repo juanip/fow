@@ -25,34 +25,34 @@ describe("an Import in the list of Imports", () => {
 
   test("tells its Source, new Points, Imprecise Points and Invalid Entries", () => {
     expect(spanish.importDetails(imported)).toBe(
-      "Cronología de Android · 48.020 puntos nuevos · 12.345 puntos imprecisos · 10.001 entradas inválidas",
+      "Cronología de Android · completa · 48.020 puntos nuevos · 12.345 puntos imprecisos · 10.001 entradas inválidas",
     );
   });
 
   test("tells them in English", () => {
     expect(english.importDetails(imported)).toBe(
-      "Android Timeline · 48,020 new points · 12,345 imprecise points · 10,001 invalid entries",
+      "Android Timeline · complete · 48,020 new points · 12,345 imprecise points · 10,001 invalid entries",
     );
   });
 
   test("leaves out the Imprecise Points and Invalid Entries it had none of, or didn't count", () => {
     expect(spanish.importDetails(anImport({ read: 1, new: 1, imprecise: 0, invalid: null }))).toBe(
-      "Cronología de Android · 1 punto nuevo",
+      "Cronología de Android · completa · 1 punto nuevo",
     );
   });
 
   test("counts one of each in the singular", () => {
     const single = anImport({ read: 1, imprecise: 1, invalid: 1, duplicates: 1 });
     expect(spanish.importDetails(single)).toBe(
-      "Cronología de Android · 0 puntos nuevos · 1 punto impreciso · 1 entrada inválida",
+      "Cronología de Android · completa · 0 puntos nuevos · 1 punto impreciso · 1 entrada inválida",
     );
     expect(english.importDetails(single)).toBe(
-      "Android Timeline · 0 new points · 1 imprecise point · 1 invalid entry",
+      "Android Timeline · complete · 0 new points · 1 imprecise point · 1 invalid entry",
     );
   });
 
   test("names a Source the interface doesn't know by its identifier", () => {
-    expect(english.importDetails(anImport({ source: "some-source" }))).toBe("some-source · 0 new points");
+    expect(english.importDetails(anImport({ source: "some-source" }))).toBe("some-source · complete · 0 new points");
   });
 });
 

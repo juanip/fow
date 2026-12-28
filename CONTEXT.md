@@ -35,7 +35,7 @@ The act of bringing a Source's Points into the user's History through a Connecto
 _Avoid_: Upload, load, sync
 
 **Import Range**:
-The days an Import is limited to, both included, counted in the local time of where each Point was recorded: only the Points recorded on them are brought, whenever they reached the Source (a photo taken in 2015 and added to the library in 2026 is outside a 2025–2026 range). An Import has no range at all, and is complete, or one with both dates, which it remembers as dates, never as relative to the day it was done. Points outside it aren't counted in its summary.
+The days an Import is limited to, both included, counted in the local time of where each Point was recorded: only the Points recorded on them are brought, whenever they reached the Source (a photo taken in 2015 and added to the library in 2026 is outside a 2025–2026 range). An Import has no range at all, and is complete, or one with both dates, which it remembers as dates, never as relative to the day it was done. Points outside it aren't counted in its summary, nor are Invalid Entries with no day to tell or with one outside it (an Invalid Entry's day is the one its file writes, having no reliable position to count it by).
 _Avoid_: Filter, window, since-date
 
 **Invalid Entry**:

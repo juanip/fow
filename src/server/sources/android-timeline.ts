@@ -45,18 +45,24 @@ function* fromSegment(segment: unknown): Generator<Entry> {
   if (timelinePath !== undefined) yield* fromPath(timelinePath, rest);
   if (rest.visit !== undefined) yield* fromVisit(rest);
   if (timelinePath === undefined && rest.visit === undefined && !UNREAD_SEGMENTS.some((kind) => kind in rest)) {
-    yield new InvalidEntry("A semantic segment has no timelinePath or visit, nor any other known kind");
+    yield new InvalidEntry(
+      "A semantic segment has no timelinePath or visit, nor any other known kind",
+      daysOf(rest.startTime, rest.endTime),
+    );
   }
 }
 
 function* fromPath(path: unknown, segment: Record<string, unknown>): Generator<Entry> {
   if (!Array.isArray(path)) {
-    yield new InvalidEntry("A timelinePath isn't a list");
+    yield new InvalidEntry("A timelinePath isn't a list", daysOf(segment.startTime, segment.endTime));
     return;
   }
   for (const entry of path as unknown[]) {
     const place = isObject(entry) ? whereAndWhen(entry.point, entry.time) : null;
-    if (!place) yield new InvalidEntry("An entry of a timelinePath has no valid point and time");
+    if (!place) {
+      const time = isObject(entry) ? entry.time : undefined;
+      yield new InvalidEntry("An entry of a timelinePath has no valid point and time", daysOf(time));
+    }
     else yield { ...place, accuracyMeters: null, metadata: { dataType: "timelinePath", segment, entry } };
   }
 }
@@ -69,7 +75,10 @@ function* fromVisit(segment: Record<string, unknown>): Generator<Entry> {
   const start = whereAndWhen(latLng, segment.startTime);
   const end = whereAndWhen(latLng, segment.endTime);
   if (!start || !end) {
-    yield new InvalidEntry("A visit has no valid place location, startTime and endTime");
+    yield new InvalidEntry(
+      "A visit has no valid place location, startTime and endTime",
+      daysOf(segment.startTime, segment.endTime),
+    );
     return;
   }
   yield { ...start, accuracyMeters: null, metadata: { dataType: "visit", recordedAs: "startTime", segment } };
@@ -88,13 +97,17 @@ function* fromRawSignal(signal: unknown): Generator<Entry> {
   }
   const { position } = signal;
   if (position === undefined) {
+    // Of an unknown kind, it gives no time the reader knows where to find.
     if (!UNREAD_RAW_SIGNALS.some((kind) => kind in signal)) yield new InvalidEntry("A raw signal of an unknown kind");
     return;
   }
   const place = isObject(position) ? whereAndWhen(position.LatLng ?? position.latLng, position.timestamp) : null;
   const accuracyMeters = isObject(position) ? accuracyOf(position.accuracyMeters) : undefined;
   if (!place || accuracyMeters === undefined) {
-    yield new InvalidEntry("A raw position signal has no valid LatLng, timestamp and accuracy");
+    yield new InvalidEntry(
+      "A raw position signal has no valid LatLng, timestamp and accuracy",
+      daysOf(isObject(position) ? position.timestamp : undefined),
+    );
     return;
   }
   yield { ...place, accuracyMeters, metadata: { dataType: "position", signal } };
@@ -119,6 +132,16 @@ function whereAndWhen(latLng: unknown, time: unknown): Pick<SourcePoint, "lat" |
   const recordedAt = new Date(time);
   if (Math.abs(lat) > 90 || Math.abs(lon) > 180 || Number.isNaN(recordedAt.getTime())) return null;
   return { lat, lon, recordedAt };
+}
+
+/** The days of these times as the file writes them (`2024-05-01T23:30:00-05:00` is May 1st), the unreadable ones left out. */
+function daysOf(...times: unknown[]): string[] {
+  const days = times.flatMap((time) => {
+    if (typeof time !== "string" || Number.isNaN(new Date(time).getTime())) return [];
+    const day = /^\d{4}-\d{2}-\d{2}/.exec(time)?.[0];
+    return day === undefined ? [] : [day];
+  });
+  return [...new Set(days)];
 }
 
 function isObject(value: unknown): value is Record<string, unknown> {

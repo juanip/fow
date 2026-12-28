@@ -1,6 +1,13 @@
 import { describe, expect, test } from "vitest";
 import type { Link } from "../src/web/connectors.ts";
-import { ImportFailed, linkImportUrl, prefilledRange, readLinkImport } from "../src/web/import-action.ts";
+import {
+  fileImportUrl,
+  ImportFailed,
+  importOutcome,
+  linkImportUrl,
+  prefilledRange,
+  readLinkImport,
+} from "../src/web/import-action.ts";
 import { textsFor } from "../src/web/i18n/texts.ts";
 import type { Import, ImportFailure } from "../src/web/imports.ts";
 
@@ -168,5 +175,52 @@ describe("the texts of an Import Range", () => {
   test("tell that an Import from a link was complete", () => {
     expect(spanish.importDetails(imported)).toBe("Home photos · completa · 2 puntos nuevos");
     expect(english.importDetails(imported)).toBe("Home photos · complete · 2 new points");
+  });
+});
+
+describe("an Import of the file limited to an Import Range", () => {
+  const fromFile: Import = { ...imported, source: "android-timeline", connector: "file" };
+  const ranged: Import = { ...fromFile, range: { from: "2024-05-01", to: "2024-05-03" } };
+
+  test("is started complete without a range, and with its two days with one", () => {
+    expect(fileImportUrl(null)).toBe("/api/imports?source=android-timeline");
+    expect(fileImportUrl({ from: "2025-01-01", to: "2026-12-18" })).toBe(
+      "/api/imports?source=android-timeline&from=2025-01-01&to=2026-12-18",
+    );
+  });
+
+  test("is listed with its range, or as complete", () => {
+    expect(spanish.importDetails(ranged)).toBe("Cronología de Android · 1–3 may 2024 · 2 puntos nuevos");
+    expect(english.importDetails(fromFile)).toBe("Android Timeline · complete · 2 new points");
+  });
+
+  test("offers its choice in words of its own, in every language, leaving a link's as they were", () => {
+    for (const texts of [spanish, english]) {
+      expect(texts.importFileComplete).not.toBe(texts.importComplete);
+      expect(texts.importFileRange).not.toBe(texts.importRange);
+    }
+    expect(english.importFileComplete).toBe("The whole file");
+    expect(english.importComplete).toBe("All its photos and videos");
+    expect(spanish.importFileRange).toBe("Solo los puntos registrados en estos días");
+    expect(spanish.importRange).toBe("Solo las tomadas en estos días");
+  });
+
+  test("says so when it read no Points on its days, instead of a summary of zeros", () => {
+    const empty: Import = { ...ranged, read: 0, new: 0, invalid: 0 };
+
+    expect(importOutcome(empty)(spanish)).toBe("El archivo no tiene puntos del 1–3 may 2024.");
+    expect(importOutcome(empty)(english)).toBe(
+      "The file has no points from May 1\u2009–\u20093, 2024.",
+    );
+  });
+
+  test("tells its summary as any Import does when it read Points", () => {
+    expect(importOutcome(ranged)(english)).toBe(english.importSummary(ranged));
+  });
+
+  test("leaves a complete Import that read no Points to its summary", () => {
+    const empty: Import = { ...fromFile, read: 0, new: 0 };
+
+    expect(importOutcome(empty)(english)).toBe(english.importSummary(empty));
   });
 });

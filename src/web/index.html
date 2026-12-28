@@ -45,19 +45,16 @@
             <span data-text="importFrom"></span>
             <select name="connector"></select>
           </label>
-          <label class="import-action import-file">
-            <input type="file" name="file" />
-            <span data-text="import"></span>
-            <small data-text="importHint"></small>
-          </label>
-          <fieldset class="import-range-choice" hidden>
+          <fieldset class="import-range-choice">
             <label class="import-choice">
               <input type="radio" name="range" value="complete" />
-              <span data-text="importComplete"></span>
+              <span data-text="importFileComplete" data-connector="file"></span>
+              <span data-text="importComplete" data-connector="link" hidden></span>
             </label>
             <label class="import-choice">
-              <input type="radio" name="range" value="range" checked />
-              <span data-text="importRange"></span>
+              <input type="radio" name="range" value="range" />
+              <span data-text="importFileRange" data-connector="file"></span>
+              <span data-text="importRange" data-connector="link" hidden></span>
             </label>
             <div class="import-range-days">
               <label>
@@ -70,6 +67,11 @@
               </label>
             </div>
           </fieldset>
+          <label class="import-action import-file">
+            <input type="file" name="file" />
+            <span data-text="import"></span>
+            <small data-text="importHint"></small>
+          </label>
           <button type="button" class="import-action import-link" hidden>
             <span data-text="import"></span>
             <small data-text="importLinkHint"></small>

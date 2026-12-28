@@ -5,11 +5,12 @@ import type { ZoneKind } from "../../src/shared/zone-kind.ts";
 import type { LatLon } from "../../src/server/history.ts";
 import type { Import } from "../../src/server/imports.ts";
 
-/** Imports a `Timeline.json` exported from Android. */
-export function importTimeline(app: App, contents: string) {
+/** Imports a `Timeline.json` exported from Android: complete, or limited to an Import Range given as its query. */
+export function importTimeline(app: App, contents: string, range: { from?: string; to?: string } = {}) {
   return app.inject({
     method: "POST",
-    url: "/api/imports?source=android-timeline",
+    url: "/api/imports",
+    query: { source: "android-timeline", ...range },
     headers: { "content-type": "application/octet-stream" },
     payload: contents,
   });

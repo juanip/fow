@@ -40,14 +40,32 @@ export function linkImportUrl(id: number, range: ImportRange | null): string {
   return range ? `${url}?${new URLSearchParams({ from: range.from, to: range.to }).toString()}` : url;
 }
 
+/** Where the file is sent as an Import: complete, or limited to an Import Range. */
+export function fileImportUrl(range: ImportRange | null): string {
+  const query = new URLSearchParams({ source: ANDROID_TIMELINE_SOURCE, ...(range ?? {}) });
+  return `/api/imports?${query.toString()}`;
+}
+
+/**
+ * What the Import action tells once an Import is done: its summary, or, for an Import of the file limited to an Import
+ * Range that read no Points, that the file has none on those days, which a summary of zeros would leave unnoticed.
+ */
+export function importOutcome(imported: Import): (texts: Texts) => string {
+  const { range } = imported;
+  if (imported.connector === "file" && range && imported.read === 0) return (t) => t.importNothingInRange(range);
+  return (t) => t.importSummary(imported);
+}
+
 /** What the choice of Connector holds for the file Connector; a link is chosen by its id. */
 const FILE = "file";
 
 /**
  * Wires the Import action. Its `select` chooses the Connector: the file, or a link by its alias, shown only when there
- * are links. For the file, choosing one sends it as an Import at once, showing how much of it has been sent; for a
- * link, its button starts an Import, complete or limited to the Import Range chosen (prefilled for an incremental
- * Import each time the link is chosen), showing how many assets have been read. Then it shows the Import's summary, and
+ * are links. Either imports everything, or only what was recorded on the Import Range chosen above the action, in
+ * words of the Connector's own. For the file, the choice starts at the whole file, with a range ending today, and
+ * choosing a file sends it as an Import at once, showing how much of it has been sent; for a link, the range is
+ * prefilled for an incremental Import each time the link is chosen, and its button starts an Import, showing how many
+ * assets have been read. Neither starts while the days chosen make no range. Then it shows how the Import went, and
  * calls `onImported`. It speaks with the texts `texts` gives at each moment.
  */
 export function setUpImportAction(
@@ -65,6 +83,8 @@ export function setUpImportAction(
   const complete = rangeChoice?.querySelector<HTMLInputElement>('input[name="range"][value="complete"]');
   const from = rangeChoice?.querySelector<HTMLInputElement>('input[name="from"]');
   const to = rangeChoice?.querySelector<HTMLInputElement>('input[name="to"]');
+  const fileWords = rangeChoice?.querySelectorAll<HTMLElement>('[data-connector="file"]') ?? [];
+  const linkWords = rangeChoice?.querySelectorAll<HTMLElement>('[data-connector="link"]') ?? [];
   const progress = section.querySelector("progress");
   const output = section.querySelector("output");
   if (
@@ -121,12 +141,11 @@ export function setUpImportAction(
     from.disabled = to.disabled = importing || complete.checked;
     from.max = to.value;
     to.min = from.value;
-    linkAction.disabled = importing || chosenRange() === undefined;
+    linkAction.disabled = input.disabled = importing || chosenRange() === undefined;
   };
 
   const busy = (on: boolean) => {
     importing = on;
-    input.disabled = on;
     select.disabled = on;
     ranged.disabled = complete.disabled = on;
     followRangeChoice();
@@ -134,11 +153,14 @@ export function setUpImportAction(
 
   const chosenLink = () => links.find((each) => String(each.id) === select.value);
 
-  /** Offers the chosen link's incremental Import: the range from where its last Import ended, or a complete one. */
+  /**
+   * Offers the chosen link's incremental Import: the range from where its last Import ended, or a complete one. For the
+   * file, a complete Import, or a range from a first day to be chosen to today.
+   */
   const prefill = () => {
     const link = chosenLink();
-    if (!link) return;
-    const range = prefilledRange(link, imports, dayOf(new Date()));
+    const today = dayOf(new Date());
+    const range = link ? prefilledRange(link, imports, today) : { from: null, to: today };
     from.value = range.from ?? "";
     to.value = range.to;
     // The first Import from a link takes everything; the next ones, what came since.
@@ -152,7 +174,7 @@ export function setUpImportAction(
     busy(true);
     importing
       .then((imported) => {
-        tell((t) => t.importSummary(imported), "done");
+        tell(importOutcome(imported), "done");
         onImported(imported);
       })
       .catch((error: unknown) => {
@@ -176,7 +198,8 @@ export function setUpImportAction(
     const linked = select.value !== FILE;
     fileAction.hidden = linked;
     linkAction.hidden = !linked;
-    rangeChoice.hidden = !linked;
+    for (const words of fileWords) words.hidden = linked;
+    for (const words of linkWords) words.hidden = !linked;
   };
 
   const renderChoice = () => {
@@ -207,9 +230,10 @@ export function setUpImportAction(
 
   input.addEventListener("change", () => {
     const file = input.files?.[0];
-    if (!file) return;
+    const range = chosenRange();
+    if (!file || range === undefined) return;
     showProgress(0);
-    run(sendImport(file, showProgress));
+    run(sendImport(file, fileImportUrl(range), showProgress));
   });
 
   linkAction.addEventListener("click", () => {
@@ -221,6 +245,7 @@ export function setUpImportAction(
   });
 
   renderChoice();
+  prefill();
   return {
     retell() {
       if (told) output.textContent = told(texts());
@@ -253,13 +278,13 @@ export class ImportFailed extends Error {
 }
 
 /**
- * Sends the file as an Import of an Android Timeline. `onProgress` gets the part of the file sent so far, then null once
- * it is all sent. XMLHttpRequest, because fetch can't tell how much of a request body has been sent.
+ * Sends the file as an Import of an Android Timeline where `url` says. `onProgress` gets the part of the file sent so
+ * far, then null once it is all sent. XMLHttpRequest, because fetch can't tell how much of a request body has been sent.
  */
-function sendImport(file: File, onProgress: (sent: number | null) => void): Promise<Import> {
+function sendImport(file: File, url: string, onProgress: (sent: number | null) => void): Promise<Import> {
   return new Promise((resolve, reject) => {
     const request = new XMLHttpRequest();
-    request.open("POST", `/api/imports?source=${ANDROID_TIMELINE_SOURCE}`);
+    request.open("POST", url);
     request.setRequestHeader("content-type", "application/octet-stream");
     request.responseType = "json";
     request.upload.addEventListener("progress", (event) => {

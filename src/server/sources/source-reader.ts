@@ -27,9 +27,15 @@ export interface SourceReader {
 export class InvalidEntry {
   /** Why it was skipped, for whoever debugs the Source Reader. */
   readonly reason: string;
+  /**
+   * The days (`YYYY-MM-DD`) of the readable times the file gives it, each as the file writes it: there is no reliable
+   * position to count it in local time by. None when it gives no readable time.
+   */
+  readonly days: readonly string[];
 
-  constructor(reason: string) {
+  constructor(reason: string, days: readonly string[] = []) {
     this.reason = reason;
+    this.days = days;
   }
 }
 

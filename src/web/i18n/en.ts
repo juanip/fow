@@ -55,6 +55,10 @@ export const en: Catalogue = {
       importLinkHint: "Its photos and videos with GPS",
       importComplete: "All its photos and videos",
       importRange: "Only those taken on these days",
+      importFileComplete: "The whole file",
+      importFileRange: "Only the points recorded on these days",
+      importNothingInRange: ({ from, to }) =>
+        `The file has no points from ${dayRange(locale)(from, to)}.`,
       importRangeFrom: "From",
       importRangeTo: "To",
       importReadingLibrary: (assets) =>

@@ -1,6 +1,6 @@
 import type { ConnectionOutcome, Link, LinkFailure, LiveExploration, SourceKind } from "../connectors.ts";
 import type { GazetteerFailure } from "../gazetteer.ts";
-import type { Import, ImportFailure } from "../imports.ts";
+import type { Import, ImportFailure, ImportRange } from "../imports.ts";
 import type { DaysFailure, Jump, RequestFailure } from "../map-editing.ts";
 import type { SettingName } from "../settings.ts";
 import type { Language, Locale } from "./locale.ts";
@@ -39,6 +39,12 @@ export interface Messages {
   importComplete: string;
   /** The choice of importing only what was recorded on an Import Range's days, over its two dates. */
   importRange: string;
+  /** The choice of importing the whole file. */
+  importFileComplete: string;
+  /** The choice of importing only the file's Points recorded on an Import Range's days, over its two dates. */
+  importFileRange: string;
+  /** An Import of the file limited to an Import Range found no Points on its days. */
+  importNothingInRange: (range: ImportRange) => string;
   /** Over an Import Range's first day. */
   importRangeFrom: string;
   /** Over an Import Range's last day. */
@@ -48,7 +54,7 @@ export interface Messages {
   importFailure: (failure: ImportFailure) => string;
   /** The summary of an Import just done. */
   importSummary: (imported: Import) => string;
-  /** How the list of Imports describes one: from a link, with its Import Range or as complete. */
+  /** How the list of Imports describes one, with its Import Range or as complete. */
   importDetails: (imported: Import) => string;
 
   /** A Journal Entry's days, from the first to the last: local dates, as `YYYY-MM-DD`. */
@@ -316,15 +322,11 @@ export const sourceName =
     imported.connector === "file" ? (sources[imported.source] ?? imported.source) : imported.source;
 
 /**
- * What an Import from a link covered, as the list of Imports tells it: its Import Range's days, or `complete` when it
- * had none. Nothing for an Import of the file Connector, which is always complete.
+ * What an Import covered, as the list of Imports tells it: its Import Range's days, or `complete` when it had none.
  */
 export const importRangeText =
   (locale: Locale, complete: string) =>
-  (imported: Import): string[] => {
-    if (imported.connector === "file") return [];
-    return [imported.range ? dayRange(locale)(imported.range.from, imported.range.to) : complete];
-  };
+  (imported: Import): string[] => [imported.range ? dayRange(locale)(imported.range.from, imported.range.to) : complete];
 
 /** Items listed in `locale`'s way: "A, B y C". */
 export const listed = (locale: Locale, items: readonly string[]): string =>

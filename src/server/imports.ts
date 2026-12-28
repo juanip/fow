@@ -11,6 +11,11 @@ export interface ImportRange {
   to: string;
 }
 
+/** Whether a day (`YYYY-MM-DD`) is one of the range's: days written alike compare as text. */
+export function isInRange(range: ImportRange, day: string): boolean {
+  return day >= range.from && day <= range.to;
+}
+
 /** An Import done: when, from which Source, and what it brought into the History. */
 export interface Import extends Omit<ImportSummary, "imprecise" | "invalid"> {
   id: number;

@@ -19,6 +19,7 @@ import {
   type PointsAround,
 } from "./ignored-points.ts";
 import { previewIgnoring } from "./ignoring-preview.ts";
+import { withinImportRange } from "./import-range.ts";
 import { listImports, recordImport, type ImportRange } from "./imports.ts";
 import { ImmichError, readImmichLibrary, testImmichConnection } from "./connectors/immich.ts";
 import {
@@ -74,16 +75,6 @@ import {
 import { inRolledBackTransaction, inTransaction } from "./transaction.ts";
 
 const sourceReaders = new Map<string, SourceReader>([androidTimeline].map((reader) => [reader.source, reader]));
-
-const importSchema = {
-  querystring: {
-    type: "object",
-    required: ["source"],
-    properties: {
-      source: { type: "string", enum: [...sourceReaders.keys()] },
-    },
-  },
-};
 
 export type App = FastifyInstance;
 
@@ -168,6 +159,18 @@ const linkIdSchema = {
 /** A day, as an Import Range gives it. */
 const dayProperty = { type: "string", pattern: "^\\d{4}-\\d{2}-\\d{2}$" } as const;
 
+const importSchema = {
+  querystring: {
+    type: "object",
+    required: ["source"],
+    properties: {
+      source: { type: "string", enum: [...sourceReaders.keys()] },
+      from: dayProperty,
+      to: dayProperty,
+    },
+  },
+} as const;
+
 const linkImportSchema = {
   ...linkIdSchema,
   querystring: { type: "object", properties: { from: dayProperty, to: dayProperty } },
@@ -180,7 +183,7 @@ function isDay(day: string): boolean {
 }
 
 /**
- * The Import Range of an Import from a link, as its query gives it: none for a complete Import, or two days, the first
+ * The Import Range of an Import, from a file or from a link, as its query gives it: none for a complete Import, or two days, the first
  * not after the last. Or why it can't be: an error to answer with 400.
  */
 function importRangeOf({ from, to }: { from?: string; to?: string }): ImportRange | null | { error: string } {
@@ -430,24 +433,39 @@ export async function buildApp(options: AppOptions): Promise<App> {
     done(null, payload);
   });
 
-  app.post<{ Querystring: { source: string } }>("/api/imports", { schema: importSchema }, async (request, reply) => {
-    const reader = sourceReaders.get(request.query.source);
-    if (!reader) throw new Error(`No Source Reader for ${request.query.source}`); // The schema rules this out.
-    if (!(request.body instanceof Readable)) {
-      return reply.code(415).send({ error: "Send the file as application/octet-stream" });
-    }
-    const contents = request.body as AsyncIterable<Uint8Array>;
-    try {
-      const recorded = await inTransaction(pool, async (client) => {
-        const settings = await lockAndReadSettings(client);
-        return importPoints(client, settings, await fileSourceId(client, reader.source), reader.read(contents));
-      });
-      return await reply.code(201).send(recorded);
-    } catch (error) {
-      if (!(error instanceof UnrecognizedFormatError)) throw error;
-      return reply.code(400).send({ error: error.message });
-    }
-  });
+  // Complete, or limited to the Import Range the query gives (`&from=YYYY-MM-DD&to=YYYY-MM-DD`): then only the Points
+  // recorded on its days are brought and counted, each day in the local time of where its Point was recorded.
+  app.post<{ Querystring: { source: string; from?: string; to?: string } }>(
+    "/api/imports",
+    { schema: importSchema },
+    async (request, reply) => {
+      const reader = sourceReaders.get(request.query.source);
+      if (!reader) throw new Error(`No Source Reader for ${request.query.source}`); // The schema rules this out.
+      const range = importRangeOf(request.query);
+      if (range !== null && "error" in range) return reply.code(400).send(range);
+      if (!(request.body instanceof Readable)) {
+        return reply.code(415).send({ error: "Send the file as application/octet-stream" });
+      }
+      const contents = request.body as AsyncIterable<Uint8Array>;
+      try {
+        const recorded = await inTransaction(pool, async (client) => {
+          const settings = await lockAndReadSettings(client);
+          const entries = reader.read(contents);
+          return importPoints(
+            client,
+            settings,
+            await fileSourceId(client, reader.source),
+            range ? withinImportRange(client, entries, range) : entries,
+            { range },
+          );
+        });
+        return await reply.code(201).send(recorded);
+      } catch (error) {
+        if (!(error instanceof UnrecognizedFormatError)) throw error;
+        return reply.code(400).send({ error: error.message });
+      }
+    },
+  );
 
   app.get("/api/imports", async () => listImports(pool));
 

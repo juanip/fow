@@ -2,7 +2,7 @@
  * Immich, read through its public, versioned HTTP API (never its database): the contract between the two apps.
  * https://api.immich.app/
  */
-import type { ImportRange } from "../imports.ts";
+import { isInRange, type ImportRange } from "../imports.ts";
 import { InvalidEntry, type SourcePoint } from "../sources/source-reader.ts";
 
 /**
@@ -193,9 +193,8 @@ export async function* readImmichLibrary(
         const point = pointOf(asset);
         if (!point) continue;
         if (range) {
-          // Days written alike compare as text.
           const day = localDayOf(asset, point);
-          if (day === null || day < range.from || day > range.to) continue;
+          if (day === null || !isInRange(range, day)) continue;
         }
         yield point;
       }
