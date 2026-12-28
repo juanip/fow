@@ -1,5 +1,5 @@
 import { ANDROID_TIMELINE_SOURCE } from "../shared/android-timeline.ts";
-import type { Link } from "./connectors.ts";
+import type { Connectors, FileSource, Link } from "./connectors.ts";
 import type { Texts } from "./i18n/texts.ts";
 import type { Import, ImportFailure, ImportRange } from "./imports.ts";
 
@@ -7,8 +7,11 @@ import type { Import, ImportFailure, ImportRange } from "./imports.ts";
 export interface ImportAction {
   /** Tells what it last told again, in the texts in use now. */
   retell(): void;
-  /** Offers these links to import from, besides the file. */
-  offer(links: readonly Link[]): void;
+  /**
+   * Offers the links listed to import from, besides the file, and suggests the file's Import Range from the day of
+   * the last Point its Source brought.
+   */
+  offer(listed: Pick<Connectors, "file" | "links">): void;
   /** Knows the Imports done, newest first: a link's Import Range starts where its last one ended. */
   know(imports: readonly Import[]): void;
 }
@@ -30,8 +33,20 @@ export function prefilledRange(
   today: string,
 ): { from: string | null; to: string } {
   const last = imports.find((imported) => imported.connector === link.connector && imported.source === link.alias);
-  const ended = last && (last.range?.to ?? dayOf(new Date(last.importedAt)));
-  return { from: ended === undefined ? null : ended < today ? ended : today, to: today };
+  return rangeUntilToday(last && (last.range?.to ?? dayOf(new Date(last.importedAt))), today);
+}
+
+/**
+ * The Import Range offered for an incremental Import of the file: from the day of the last Point the phone Timeline
+ * brought into the History, that day included, never after today, to today; no first day while it has brought none.
+ */
+export function prefilledFileRange(sources: readonly FileSource[], today: string): { from: string | null; to: string } {
+  return rangeUntilToday(sources.find((source) => source.name === ANDROID_TIMELINE_SOURCE)?.lastPointDay, today);
+}
+
+/** An Import Range offered from a first day, if any, never after today, to today. */
+function rangeUntilToday(first: string | null | undefined, today: string): { from: string | null; to: string } {
+  return { from: first == null ? null : first < today ? first : today, to: today };
 }
 
 /** Where an Import from a link is started: complete, or limited to an Import Range. */
@@ -62,11 +77,11 @@ const FILE = "file";
 /**
  * Wires the Import action. Its `select` chooses the Connector: the file, or a link by its alias, shown only when there
  * are links. Either imports everything, or only what was recorded on the Import Range chosen above the action, in
- * words of the Connector's own. For the file, the choice starts at the whole file, with a range ending today, and
- * choosing a file sends it as an Import at once, showing how much of it has been sent; for a link, the range is
- * prefilled for an incremental Import each time the link is chosen, and its button starts an Import, showing how many
- * assets have been read. Neither starts while the days chosen make no range. Then it shows how the Import went, and
- * calls `onImported`. It speaks with the texts `texts` gives at each moment.
+ * words of the Connector's own, prefilled for an incremental Import each time the Connector is chosen, and again when
+ * what it is suggested from moves, but not otherwise: days changed by hand stay as they are. For the file, choosing a
+ * file sends it as an Import at once, showing how much of it has been sent; for a link, its button starts an Import,
+ * showing how many assets have been read. Neither starts while the days chosen make no range. Then it shows how the
+ * Import went, and calls `onImported`. It speaks with the texts `texts` gives at each moment.
  */
 export function setUpImportAction(
   section: HTMLElement,
@@ -105,6 +120,7 @@ export function setUpImportAction(
   }
 
   let links: readonly Link[] = [];
+  let fileSources: readonly FileSource[] = [];
   let imports: readonly Import[] = [];
   let importing = false;
   let told: ((texts: Texts) => string) | undefined;
@@ -154,16 +170,21 @@ export function setUpImportAction(
   const chosenLink = () => links.find((each) => String(each.id) === select.value);
 
   /**
-   * Offers the chosen link's incremental Import: the range from where its last Import ended, or a complete one. For the
-   * file, a complete Import, or a range from a first day to be chosen to today.
+   * The incremental Import suggested for the Connector chosen: for a link, from where its last Import ended; for the
+   * file, from the day of the last Point the phone Timeline brought. Without a first day, a complete one.
    */
-  const prefill = () => {
+  const suggested = () => {
     const link = chosenLink();
     const today = dayOf(new Date());
-    const range = link ? prefilledRange(link, imports, today) : { from: null, to: today };
+    return link ? prefilledRange(link, imports, today) : prefilledFileRange(fileSources, today);
+  };
+
+  /** Offers the incremental Import suggested for the Connector chosen. */
+  const prefill = () => {
+    const range = suggested();
     from.value = range.from ?? "";
     to.value = range.to;
-    // The first Import from a link takes everything; the next ones, what came since.
+    // The first Import takes everything; the next ones, what came since.
     ranged.checked = range.from !== null;
     complete.checked = range.from === null;
     followRangeChoice();
@@ -251,19 +272,20 @@ export function setUpImportAction(
       if (told) output.textContent = told(texts());
       renderChoice();
     },
-    offer(offered) {
+    offer(listed) {
       const chosen = select.value;
-      links = offered;
+      const before = suggested().from;
+      links = listed.links;
+      fileSources = listed.file.sources;
       renderChoice();
-      if (select.value !== chosen) prefill();
+      if (select.value !== chosen || suggested().from !== before) prefill();
     },
     know(known) {
-      // Only an Import from the chosen link moves its range: any other leaves the days chosen as they are.
-      const link = chosenLink();
-      const today = dayOf(new Date());
-      const before = link && prefilledRange(link, imports, today).from;
+      // Only an Import from the chosen link moves its suggestion: any other leaves the days chosen as they are. The
+      // file's moves with the Connectors listed anew.
+      const before = suggested().from;
       imports = known;
-      if (link && prefilledRange(link, imports, today).from !== before) prefill();
+      if (suggested().from !== before) prefill();
     },
   };
 }

@@ -29,7 +29,7 @@ interface LinkReport {
 }
 
 interface ConnectorsReport {
-  file: { sources: { name: string; kind: string }[] };
+  file: { sources: { name: string; kind: string; lastPointDay: string | null }[] };
   live: { on: boolean; points: number; lastPointAt: string | null };
   immich: { suggestedAddress: string };
   links: LinkReport[];
@@ -78,7 +78,7 @@ async function testConnection(values: Record<string, unknown>): Promise<unknown>
 describe("the Connectors", () => {
   it("list the Timeline file Connector, with its continuous Source, Live Exploration, on, and no links at first", async () => {
     expect(await connectors()).toEqual({
-      file: { sources: [{ name: "android-timeline", kind: "continuous" }] },
+      file: { sources: [{ name: "android-timeline", kind: "continuous", lastPointDay: null }] },
       live: { on: true, points: 0, lastPointAt: null },
       immich: { suggestedAddress: SUGGESTED_ADDRESS },
       links: [],
@@ -96,7 +96,7 @@ describe("the Connectors", () => {
       { id: camera.id, connector: "immich", alias: "Dashcam", address: immich.address, kind: "continuous" },
     ]);
     expect(JSON.stringify(links)).not.toContain(immich.apiKey);
-    expect(file.sources).toEqual([{ name: "android-timeline", kind: "continuous" }]);
+    expect(file.sources).toEqual([{ name: "android-timeline", kind: "continuous", lastPointDay: null }]);
   });
 
   it("offer no way to unlink the Timeline file Connector", async () => {

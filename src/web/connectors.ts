@@ -28,12 +28,21 @@ export interface LiveExploration {
   lastPointAt: string | null;
 }
 
+/** A Source of the file Connector: a kind of file. */
+export interface FileSource {
+  /** The name of its kind of file. */
+  name: string;
+  kind: SourceKind;
+  /** The local day of the latest Point it brought into the History, as `YYYY-MM-DD`; null while it has brought none. */
+  lastPointDay: string | null;
+}
+
 /**
  * The Connectors as the API lists them: the file Connector's Sources, Live Exploration, what linking Immich suggests,
  * and the links.
  */
 export interface Connectors {
-  file: { sources: { name: string; kind: SourceKind }[] };
+  file: { sources: FileSource[] };
   live: LiveExploration;
   immich: { suggestedAddress: string };
   links: Link[];
@@ -203,8 +212,8 @@ function part<T extends Element>(parent: ParentNode, selector: string, kind: new
  * record; its switch, which turns it off and on for every device, makes that a Pending Change, told to `pending`, shown
  * with its value in force and its new one and a button that undoes it. The switch stays disabled until `show` gives it
  * the value in force. `button.link-immich` opens `form.link-form` to link
- * Immich, which also edits a link, and tests a connection with `button.test` before or without saving. `onLinks` gets
- * the links each time they are listed anew, and `onLive` Live Exploration each time it is listed;
+ * Immich, which also edits a link, and tests a connection with `button.test` before or without saving. `onListed` gets
+ * the Connectors each time they are listed anew, and `onLive` Live Exploration each time it is listed;
  * `onKindChanged` is called once a link's change of kind has redrawn the map
  * on the server.
  */
@@ -213,7 +222,7 @@ export function setUpConnectorsSection(
   texts: () => Texts,
   canRecord: boolean,
   pending: Pick<PendingChanges<LiveValues>, "change" | "undo">,
-  onLinks: (links: readonly Link[]) => void,
+  onListed: (connectors: Connectors) => void,
   onLive: (live: LiveExploration) => void,
   onKindChanged: () => void,
 ): ConnectorsSection {
@@ -429,7 +438,7 @@ export function setUpConnectorsSection(
   const refresh = async () => {
     connectors = await fetchConnectors();
     renderList();
-    onLinks(connectors.links);
+    onListed(connectors);
     onLive(connectors.live);
   };
 

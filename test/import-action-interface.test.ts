@@ -1,10 +1,11 @@
 import { describe, expect, test } from "vitest";
-import type { Link } from "../src/web/connectors.ts";
+import type { FileSource, Link } from "../src/web/connectors.ts";
 import {
   fileImportUrl,
   ImportFailed,
   importOutcome,
   linkImportUrl,
+  prefilledFileRange,
   prefilledRange,
   readLinkImport,
 } from "../src/web/import-action.ts";
@@ -222,5 +223,34 @@ describe("an Import of the file limited to an Import Range", () => {
     const empty: Import = { ...fromFile, read: 0, new: 0 };
 
     expect(importOutcome(empty)(english)).toBe(english.importSummary(empty));
+  });
+});
+
+describe("the Import Range the Import action offers for the file", () => {
+  const today = "2026-12-18";
+  const timelineSource = (lastPointDay: string | null): FileSource => ({
+    name: "android-timeline",
+    kind: "continuous",
+    lastPointDay,
+  });
+
+  test("has no first day, and ends today, while the Timeline has brought no Points", () => {
+    expect(prefilledFileRange([timelineSource(null)], today)).toEqual({ from: null, to: today });
+    expect(prefilledFileRange([], today)).toEqual({ from: null, to: today });
+  });
+
+  test("starts on the day of the last Point the Timeline brought, that day included, and ends today", () => {
+    expect(prefilledFileRange([timelineSource("2026-11-30")], today)).toEqual({ from: "2026-11-30", to: today });
+  });
+
+  test("never starts after today", () => {
+    expect(prefilledFileRange([timelineSource("2026-12-19")], today)).toEqual({ from: today, to: today });
+  });
+
+  test("leaves out the file Connector's other Sources", () => {
+    const other: FileSource = { name: "another-file", kind: "continuous", lastPointDay: "2026-12-01" };
+
+    expect(prefilledFileRange([other, timelineSource("2026-10-01")], today)).toEqual({ from: "2026-10-01", to: today });
+    expect(prefilledFileRange([other], today)).toEqual({ from: null, to: today });
   });
 });

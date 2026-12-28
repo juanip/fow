@@ -175,7 +175,9 @@ describe("Migrations", () => {
     expect(await listImports(pool)).toMatchObject([
       { source: "android-timeline", read: 1, new: 1, duplicates: 0, imprecise: 0, invalid: 0 },
     ]);
-    expect(await listSources(pool)).toEqual([{ name: "android-timeline", kind: "continuous" }]);
+    expect(await listSources(pool)).toEqual([
+      { name: "android-timeline", kind: "continuous", lastPointDay: "2024-05-01" },
+    ]);
   });
 
   it("keep the Live Session of the Points recorded by no Continuous Source but Live Exploration", async () => {
@@ -245,7 +247,7 @@ describe("Migrations", () => {
   it("start with the phone Timeline as the only Source, a Continuous Source", async () => {
     await migrate(pool);
 
-    expect(await listSources(pool)).toEqual([{ name: "android-timeline", kind: "continuous" }]);
+    expect(await listSources(pool)).toEqual([{ name: "android-timeline", kind: "continuous", lastPointDay: null }]);
   });
 
   it("ignore no Point of a History from before Ignored Points, and compute none of its zones again", async () => {

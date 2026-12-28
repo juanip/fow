@@ -1,4 +1,5 @@
 import type pg from "pg";
+import { withLocalDays } from "./local-day.ts";
 
 /**
  * Whether a Source's Points form Legs (continuous) or only clear their Sight Radius (sporadic). The phone Timeline
@@ -13,6 +14,12 @@ export interface Source {
   /** The name of its kind of file. */
   name: string;
   kind: SourceKind;
+  /**
+   * The local day (`YYYY-MM-DD`) of the latest Point it brought into the History, by the rule an Import Range's days
+   * follow, whichever other Sources repeat that Point, Ignored and Imprecise Points included; null while it has brought
+   * none. An incremental Import starts there.
+   */
+  lastPointDay: string | null;
 }
 
 /** The services the user can link, each a Connector of its own. */
@@ -62,9 +69,26 @@ export class AliasTakenError extends Error {
   }
 }
 
-/** The Sources of the file Connector, in the order they became known. */
+/** The Sources of the file Connector, in the order they became known, each with the day of its latest Point. */
 export async function listSources(client: pg.ClientBase | pg.Pool): Promise<Source[]> {
-  const { rows } = await client.query<Source>("SELECT name, kind FROM source WHERE connector = 'file' ORDER BY id");
+  const { rows } = await client.query<Source>(
+    `WITH latest_point AS MATERIALIZED (
+       SELECT source.id AS source_id, latest.geom, latest.recorded_at
+         FROM source
+        CROSS JOIN LATERAL (SELECT point.geom, point.recorded_at
+                              FROM point
+                              JOIN point_source ON point_source.point_id = point.id
+                             WHERE point_source.source_id = source.id
+                             ORDER BY point.recorded_at DESC
+                             LIMIT 1) AS latest
+        WHERE source.connector = 'file'
+     )
+     SELECT source.name, source.kind, to_char(dated.day, 'YYYY-MM-DD') AS "lastPointDay"
+       FROM source
+       LEFT JOIN (${withLocalDays("latest_point")}) AS dated ON dated.source_id = source.id
+      WHERE source.connector = 'file'
+      ORDER BY source.id`,
+  );
   return rows;
 }
 

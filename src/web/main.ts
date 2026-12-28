@@ -609,6 +609,9 @@ const importAction = setUpImportAction(
     redrawFromHistory();
     refreshImports().catch(console.error);
     learnHistory().catch(console.error);
+    // The file's Import Range is suggested from the day of the last Point the phone Timeline brought, which may have
+    // moved.
+    connectorsSection.relist();
   },
 );
 
@@ -837,16 +840,17 @@ const recorder = positionAvailable()
     })
   : null;
 
-// The Import action offers the links the Connectors section lists, as they change. A change of a link's kind
-// recomputes the map and the Journal without a new Import, like a change of Settings. Live Exploration's row tells
-// whether this device can record at all, and the recorder records as it is turned, here or on another device.
+// The Import action offers the links the Connectors section lists, as they change, and suggests the file's Import Range
+// from the day of the last Point its Source brought. A change of a link's kind recomputes the map and the Journal
+// without a new Import, like a change of Settings. Live Exploration's row tells whether this device can record at all,
+// and the recorder records as it is turned, here or on another device.
 const connectorsSection = setUpConnectorsSection(
   required("#settings section.connectors"),
   () => texts,
   positionAvailable(),
   pendingChanges,
-  (links) => {
-    importAction.offer(links);
+  (connectors) => {
+    importAction.offer(connectors);
   },
   // Listed anew, Live Exploration's switch keeps its Pending Change, unless it now equals the value in force.
   (live) => {
