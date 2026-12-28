@@ -82,10 +82,17 @@ describe("the summary of an Import just done", () => {
 });
 
 describe("the progress of an Import", () => {
-  test("tells how much of the file has been sent, in whole percents", () => {
+  test("tells how much of the file has been read on the device, then sent, in whole percents", () => {
     // Spanish keeps the sign apart with a no-break space.
     expect(spanish.importReading(0.429)).toBe("Leyendo el archivo… 42 %");
     expect(english.importReading(0.429)).toBe("Reading the file… 42%");
+    expect(spanish.importSending(0.429)).toBe("Enviando el archivo… 42 %");
+    expect(english.importSending(0.429)).toBe("Sending the file… 42%");
+  });
+
+  test("tells when the map is being drawn", () => {
+    expect(spanish.importDrawing).toBe("Trazando el mapa…");
+    expect(english.importDrawing).toBe("Drawing the map…");
   });
 
   test("doesn't fall a percent short of a part a hair under it in binary", () => {

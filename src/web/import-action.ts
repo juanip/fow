@@ -1,4 +1,5 @@
 import { ANDROID_TIMELINE_SOURCE } from "../shared/android-timeline.ts";
+import { NotATimelineError, trimTimeline } from "../shared/timeline-trim.ts";
 import type { Connectors, FileSource, Link } from "./connectors.ts";
 import type { Texts } from "./i18n/texts.ts";
 import type { Import, ImportFailure, ImportRange } from "./imports.ts";
@@ -79,9 +80,10 @@ const FILE = "file";
  * are links. Either imports everything, or only what was recorded on the Import Range chosen above the action, in
  * words of the Connector's own, prefilled for an incremental Import each time the Connector is chosen, and again when
  * what it is suggested from moves, but not otherwise: days changed by hand stay as they are. For the file, choosing a
- * file sends it as an Import at once, showing how much of it has been sent; for a link, its button starts an Import,
- * showing how many assets have been read. Neither starts while the days chosen make no range. Then it shows how the
- * Import went, and calls `onImported`. It speaks with the texts `texts` gives at each moment.
+ * file sends it as an Import at once, only the part around the range's days if there is one, showing how much of it
+ * has been read to trim it, then how much has been sent, then that the map is being drawn; for a link, its button
+ * starts an Import, showing how many assets have been read. Neither starts while the days chosen make no range. Then
+ * it shows how the Import went, and calls `onImported`. It speaks with the texts `texts` gives at each moment.
  */
 export function setUpImportAction(
   section: HTMLElement,
@@ -129,7 +131,12 @@ export function setUpImportAction(
     output.textContent = message(texts());
     output.dataset.state = state;
   };
-  const showProgress = (sent: number | null) => {
+  const showReading = (read: number) => {
+    progress.hidden = false;
+    progress.value = read;
+    tell((t) => t.importReading(read), "busy");
+  };
+  const showSending = (sent: number | null) => {
     progress.hidden = false;
     if (sent === null) {
       // Indeterminate: the server is still working the Points into the History.
@@ -137,8 +144,16 @@ export function setUpImportAction(
       tell((t) => t.importDrawing, "busy");
     } else {
       progress.value = sent;
-      tell((t) => t.importReading(sent), "busy");
+      tell((t) => t.importSending(sent), "busy");
     }
+  };
+
+  /** Sends the file as an Import, trimmed to the range first if there is one. */
+  const importFile = async (file: File, range: ImportRange | null): Promise<Import> => {
+    if (range) showReading(0);
+    const upload = await uploadOf(file, range, showReading);
+    showSending(0);
+    return sendImport(upload, fileImportUrl(range), showSending);
   };
   const showLibraryProgress = (assets: number) => {
     progress.hidden = false;
@@ -253,8 +268,7 @@ export function setUpImportAction(
     const file = input.files?.[0];
     const range = chosenRange();
     if (!file || range === undefined) return;
-    showProgress(0);
-    run(sendImport(file, fileImportUrl(range), showProgress));
+    run(importFile(file, range));
   });
 
   linkAction.addEventListener("click", () => {
@@ -300,10 +314,48 @@ export class ImportFailed extends Error {
 }
 
 /**
- * Sends the file as an Import of an Android Timeline where `url` says. `onProgress` gets the part of the file sent so
- * far, then null once it is all sent. XMLHttpRequest, because fetch can't tell how much of a request body has been sent.
+ * What is sent of the file for an Import: the file untouched for a complete Import; for one limited to a range, only
+ * the part of it around the range's days, which imports the same, read as a stream, never whole. `onRead` gets the
+ * part of the file read so far, up to 1. Throws ImportFailed as unrecognized if the file isn't a `Timeline.json`.
  */
-function sendImport(file: File, url: string, onProgress: (sent: number | null) => void): Promise<Import> {
+export async function uploadOf(file: Blob, range: ImportRange | null, onRead: (read: number) => void): Promise<Blob> {
+  if (!range) return file;
+  const parts: BlobPart[] = [];
+  try {
+    for await (const part of trimTimeline(chunksOf(file, onRead), range)) parts.push(part);
+  } catch (error) {
+    if (!(error instanceof NotATimelineError)) throw error;
+    // Its words, like the server's about such a file, are for the developer.
+    console.warn(error.message);
+    throw new ImportFailed({ reason: "unrecognized" });
+  }
+  return new Blob(parts);
+}
+
+/** The file's bytes as they are read, telling `onRead` the part of it read so far each time. */
+async function* chunksOf(file: Blob, onRead: (read: number) => void): AsyncGenerator<Uint8Array> {
+  const reader = file.stream().getReader();
+  let read = 0;
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      read += value.length;
+      onRead(read / file.size);
+      yield value;
+    }
+  } finally {
+    // Stops reading a file whose trimming was given up midway.
+    await reader.cancel();
+  }
+}
+
+/**
+ * Sends what is sent of the file as an Import of an Android Timeline where `url` says. `onProgress` gets the part of it
+ * sent so far, then null once it is all sent. XMLHttpRequest, because fetch can't tell how much of a request body has
+ * been sent.
+ */
+function sendImport(file: Blob, url: string, onProgress: (sent: number | null) => void): Promise<Import> {
   return new Promise((resolve, reject) => {
     const request = new XMLHttpRequest();
     request.open("POST", url);

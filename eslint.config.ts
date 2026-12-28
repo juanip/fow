@@ -16,4 +16,16 @@ export default defineConfig(
       "@typescript-eslint/no-unused-vars": ["error", { ignoreRestSiblings: true }],
     },
   },
+  {
+    // What the browser runs can't lean on the server's runtime.
+    files: ["src/web/**", "src/shared/**"],
+    rules: {
+      "no-restricted-globals": [
+        "error",
+        { name: "Buffer", message: "The browser has no Buffer: use Uint8Array." },
+        { name: "process", message: "The browser has no process." },
+      ],
+      "no-restricted-imports": ["error", { patterns: [{ regex: "^node:", message: "The browser has no Node modules." }] }],
+    },
+  },
 );

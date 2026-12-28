@@ -1,5 +1,5 @@
-import { ANDROID_TIMELINE_SOURCE } from "../../shared/android-timeline.ts";
-import { JsonObjectSyntaxError, readJsonObject } from "./json-object-stream.ts";
+import { ANDROID_TIMELINE_SOURCE, TIMELINE_ARRAYS, TIMELINE_SEGMENTS } from "../../shared/android-timeline.ts";
+import { JsonObjectSyntaxError, readJsonObject } from "../../shared/json-object-stream.ts";
 import { InvalidEntry, type SourcePoint, type SourceReader, UnrecognizedFormatError } from "./source-reader.ts";
 
 type Entry = SourcePoint | InvalidEntry;
@@ -14,13 +14,13 @@ export const androidTimeline: SourceReader = {
   async *read(contents) {
     let hasSegments = false;
     try {
-      for await (const event of readJsonObject(contents, ["semanticSegments", "rawSignals"])) {
+      for await (const event of readJsonObject(contents, TIMELINE_ARRAYS)) {
         if (event.kind === "property") {
-          if (event.key === "semanticSegments") hasSegments = event.isArray;
+          if (event.key === TIMELINE_SEGMENTS) hasSegments = event.isArray;
           continue;
         }
         if (event.kind === "malformed-element") yield new InvalidEntry(`An entry of ${event.key} isn't valid JSON`);
-        else if (event.key === "semanticSegments") yield* fromSegment(event.value);
+        else if (event.key === TIMELINE_SEGMENTS) yield* fromSegment(event.value);
         else yield* fromRawSignal(event.value);
       }
     } catch (error) {

@@ -49,7 +49,8 @@ export const en: Catalogue = {
       ],
 
       importHint: "A Timeline.json file",
-      importReading: (sent) => `Reading the file… ${percent(locale, sent)}`,
+      importReading: (read) => `Reading the file… ${percent(locale, read)}`,
+      importSending: (sent) => `Sending the file… ${percent(locale, sent)}`,
       importDrawing: "Drawing the map…",
       importFrom: "Import from",
       importLinkHint: "Its photos and videos with GPS",

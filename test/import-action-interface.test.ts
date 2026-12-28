@@ -8,6 +8,7 @@ import {
   prefilledFileRange,
   prefilledRange,
   readLinkImport,
+  uploadOf,
 } from "../src/web/import-action.ts";
 import { textsFor } from "../src/web/i18n/texts.ts";
 import type { Import, ImportFailure } from "../src/web/imports.ts";
@@ -252,5 +253,38 @@ describe("the Import Range the Import action offers for the file", () => {
 
     expect(prefilledFileRange([other, timelineSource("2026-10-01")], today)).toEqual({ from: "2026-10-01", to: today });
     expect(prefilledFileRange([other], today)).toEqual({ from: null, to: today });
+  });
+});
+
+describe("what is sent of the file", () => {
+  const segment = (day: string) => ({
+    startTime: `${day}T10:00:00.000Z`,
+    endTime: `${day}T10:00:00.000Z`,
+    timelinePath: [{ point: "1.5°, 2.5°", time: `${day}T10:00:00.000Z` }],
+  });
+  const file = new Blob([JSON.stringify({ semanticSegments: ["2020-01-01", "2026-12-10"].map(segment) }, null, 1)]);
+
+  test("is the file untouched for a complete Import, without reading it first", async () => {
+    const read: number[] = [];
+
+    expect(await uploadOf(file, null, (part) => read.push(part))).toBe(file);
+    expect(read).toEqual([]);
+  });
+
+  test("is only the part around its days for an Import limited to a range, telling how much has been read", async () => {
+    const read: number[] = [];
+
+    const sent = await uploadOf(file, { from: "2026-12-10", to: "2026-12-18" }, (part) => read.push(part));
+
+    expect(JSON.parse(await sent.text())).toEqual({ semanticSegments: [segment("2026-12-10")] });
+    expect(read.at(-1)).toBe(1);
+    expect(read).toEqual([...read].sort((a, b) => a - b));
+  });
+
+  test("fails as unrecognized when the file isn't a Timeline.json", async () => {
+    const failure = uploadOf(new Blob(["{\"locations\": []}"]), { from: "2026-12-10", to: "2026-12-18" }, () => undefined);
+
+    await expect(failure).rejects.toThrow(ImportFailed);
+    await expect(failure).rejects.toMatchObject({ failure: { reason: "unrecognized" } });
   });
 });

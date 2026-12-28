@@ -1,9 +1,11 @@
+import { concatenate } from "./bytes.ts";
+
 /** What reading a JSON object finds as it goes. */
 export type JsonObjectEvent =
   /** The value of one of the object's properties begins. */
   | { kind: "property"; key: string; isArray: boolean }
-  /** An element of one of the arrays asked for, parsed. */
-  | { kind: "element"; key: string; value: unknown }
+  /** An element of one of the arrays asked for, parsed, with its bytes as the contents hold them. */
+  | { kind: "element"; key: string; value: unknown; bytes: Uint8Array }
   /** An element of one of the arrays asked for that isn't valid JSON on its own. */
   | { kind: "malformed-element"; key: string };
 
@@ -15,6 +17,7 @@ export class JsonObjectSyntaxError extends Error {}
  * a time, so that a file of hundreds of MB is never in memory whole: only the element being read. The values of
  * other properties are scanned past, not parsed nor validated. An element that isn't valid JSON is reported and
  * skipped; anything else that isn't JSON throws `JsonObjectSyntaxError`, possibly after reporting some elements.
+ * It runs wherever the platform's standard APIs do: on the server, and in the browser.
  */
 export async function* readJsonObject(
   contents: AsyncIterable<Uint8Array>,
@@ -211,8 +214,9 @@ class Scanner {
       this.place = "after-value";
       return null;
     }
-    const text = this.decoder.decode(this.kept.length === 0 ? tail : Buffer.concat([...this.kept, tail]));
+    const bytes = this.kept.length === 0 ? tail : concatenate([...this.kept, tail]);
     this.kept = [];
+    const text = this.decoder.decode(bytes);
     if (reading === "key") {
       this.key = parseKey(text);
       this.place = "before-colon";
@@ -220,7 +224,7 @@ class Scanner {
     }
     this.place = "after-element";
     try {
-      return { kind: "element", key: this.key, value: JSON.parse(text) };
+      return { kind: "element", key: this.key, value: JSON.parse(text), bytes };
     } catch (error) {
       if (!(error instanceof SyntaxError)) throw error;
       return { kind: "malformed-element", key: this.key };

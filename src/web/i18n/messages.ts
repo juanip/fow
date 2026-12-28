@@ -27,8 +27,10 @@ export interface Messages {
   guideSteps: string[];
 
   importHint: string;
-  /** `sent` is the part of the file sent so far, from 0 to 1. */
-  importReading: (sent: number) => string;
+  /** `read` is the part of the file read so far on the device, to send only the days chosen, from 0 to 1. */
+  importReading: (read: number) => string;
+  /** `sent` is the part sent so far of what is sent of the file, from 0 to 1. */
+  importSending: (sent: number) => string;
   /** While the server works the Points into the History. */
   importDrawing: string;
   /** Over the choice of Connector to import from. */
