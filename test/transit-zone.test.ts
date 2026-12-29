@@ -26,6 +26,12 @@ const northward = (seconds: number) => [
   at(metersAway(30_000, 0), new Date(Date.parse("2024-05-01T10:00:00.000Z") + seconds * 1000).toISOString()),
 ];
 
+/** A Leg this long due north of the spot, between Points recorded at the same moment. */
+const sameMoment = (meters: number): [PathStep, PathStep] => [
+  at(metersAway(0, 0), "2024-05-01T10:00:00.000Z"),
+  at(metersAway(meters, 0), "2024-05-01T10:00:00.000Z"),
+];
+
 const aroundTheFlight = { west: spot.lon - 1, south: spot.lat - 1, east: spot.lon + 1, north: spot.lat + 1 };
 
 describe("Transit Zone", () => {
@@ -73,12 +79,42 @@ describe("Transit Zone", () => {
     expect(await zonesAt(app, ...metersAway(15_000, 0))).toEqual([zone]);
   });
 
-  it("is not what a Leg between Points recorded at the same moment clears: with no time passed, it has no speed", async () => {
+  it("is not what a Leg of up to 100 km between Points recorded at the same moment clears: it has no speed", async () => {
     await importTimeline(app, timelineJson(northward(0)));
 
     for (const along of [1_000, 15_000, 29_000]) {
       expect(await zonesAt(app, ...metersAway(along, 0)), `${String(along)} m along`).toEqual(["explored"]);
     }
+  });
+
+  it.each([
+    // The meters spot measures differ from the globe's by well under 1%.
+    ["95 km", 95_000, "explored"],
+    ["105 km", 105_000, "transit"],
+  ])("is what a Leg of %s between Points recorded at the same moment clears: %s", async (_case, meters, zone) => {
+    await importTimeline(app, timelineJson(sameMoment(meters)));
+
+    for (const along of [1_000, meters / 2, meters - 1_000]) {
+      expect(await zonesAt(app, ...metersAway(along, 0)), `${String(along)} m along`).toEqual([zone]);
+    }
+  });
+
+  it("is what a long Leg between Points recorded at the same moment clears, though each came in its own Import", async () => {
+    const [departure, arrival] = sameMoment(105_000);
+    await importTimeline(app, timelineJson([departure]));
+    await importTimeline(app, timelineJson([arrival]));
+
+    expect(await zonesAt(app, ...metersAway(52_500, 0))).toEqual(["transit"]);
+  });
+
+  it("is what a flight between Points recorded at the same moment clears, thousands of kilometers long", async () => {
+    // 4,400 km due north, along a meridian.
+    await importTimeline(
+      app,
+      timelineJson([at([-34.6, -58.4], "2024-05-01T10:00:00.000Z"), at([5.4, -58.4], "2024-05-01T10:00:00.000Z")]),
+    );
+
+    expect(await zonesAt(app, -14.6, -58.4)).toEqual(["transit"]);
   });
 
   it("comes with the outline of both zones together, for the map to cut out of the Fog", async () => {

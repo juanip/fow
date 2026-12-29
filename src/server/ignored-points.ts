@@ -99,9 +99,10 @@ export function pointsInCircle(circle: { lat: string; lon: string; radiusMeters:
  * `accuracyThresholdMeters` is the Settings' threshold of an Imprecise Point.
  *
  * Whether a Leg is faster than the Exploration Speed is what the stored Legs tell: those of the Transit Zone. So jumps
- * follow the rules of Legs as they are: Imprecise and Ignored Points make none, and neither do two Points recorded at
- * the same moment, which have no speed. Fast Legs are few, so they are found by their pieces through the circle rather
- * than by the Legs of every Point in it, which at a spot of years would take seconds.
+ * follow the rules of Legs as they are: Imprecise and Ignored Points make none, and two Points recorded at the same
+ * moment make one only when far enough apart for their Leg to be fast, and it is then faster than any other. Fast Legs
+ * are few, so they are found by their pieces through the circle rather than by the Legs of every Point in it, which at
+ * a spot of years would take seconds.
  */
 export async function daysAround(
   db: pg.ClientBase | pg.Pool,
@@ -148,7 +149,7 @@ export async function daysAround(
        SELECT DISTINCT ON (day) day, meters, seconds
          FROM (${withLocalDays("jump_end")}) AS dated
         WHERE meters > $5
-        ORDER BY day, meters / seconds DESC
+        ORDER BY day, meters / nullif(seconds, 0) DESC NULLS FIRST, meters DESC
      )
      SELECT to_char(day, 'YYYY-MM-DD') AS day, points, round(jump.meters)::int AS meters, jump.seconds
        FROM counted

@@ -145,6 +145,28 @@ describe("The jumps of the days around a spot", () => {
     expect(await jumpsAround(circleAt(0, 0, 200))).toEqual({ "2024-05-01": jumpOf(31_000, 60) });
   });
 
+  it("mark a day with a Leg longer than 100 km between Points recorded at the same moment", async () => {
+    await importPositions(position(0, 0, 1, 0), position(105_000, 0, 1, 0), position(105_000, 0, 1, 60));
+
+    // The meters spot measures differ from the globe's by well under 1%.
+    expect(await jumpsAround(circleAt(0, 0, 200))).toEqual({
+      "2024-05-01": { meters: expect.closeTo(105_000, -4) as number, seconds: 0 },
+    });
+  });
+
+  it("tell a jump between Points recorded at the same moment as faster than any other", async () => {
+    await importPositions(
+      position(0, 0, 1, 0),
+      position(300_000, 0, 1, 1),
+      position(0, 0, 1, 60),
+      position(105_000, 0, 1, 60),
+    );
+
+    expect(await jumpsAround(circleAt(0, 0, 200))).toEqual({
+      "2024-05-01": { meters: expect.closeTo(105_000, -4) as number, seconds: 0 },
+    });
+  });
+
   it("tell the fastest of a day's jumps", async () => {
     await importPositions(
       position(0, 0, 1, 0),
@@ -159,7 +181,7 @@ describe("The jumps of the days around a spot", () => {
   it.each([
     ["a fast Leg no longer than 5 km", [position(0, 0, 1, 0), position(4_000, 0, 1, 0.25), position(4_000, 0, 1, 60)]],
     ["a long Leg no faster than the Exploration Speed", [position(0, 0, 1, 0), position(31_000, 0, 1, 120)]],
-    ["two Points recorded at the same moment, which have no speed", [position(0, 0, 1, 0), position(31_000, 0, 1, 0), position(31_100, 0, 1, 60)]],
+    ["two Points recorded at the same moment no farther than 100 km apart, which have no speed", [position(0, 0, 1, 0), position(31_000, 0, 1, 0), position(31_100, 0, 1, 60)]],
     ["an Imprecise Point, which takes no part in Legs", [position(0, 0, 1, 0), position(31_000, 0, 1, 1, 5000), position(0, 0, 1, 50)]],
   ])("are none for %s", async (_case, positions) => {
     await importPositions(...positions);

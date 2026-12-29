@@ -4,7 +4,7 @@ import { cellX, cellY } from "./cell-grid.ts";
 import { refreshZoneOverview } from "./zone-overview.ts";
 
 /** Raise it whenever the same History gives different zones, so that the stored ones are recomputed. */
-const EXPLORATION_VERSION = 6;
+const EXPLORATION_VERSION = 7;
 // Arbitrary key so that concurrent recomputations run one after the other, each seeing the previous one's Points.
 const RECOMPUTE_LOCK = 4_242_002;
 
@@ -14,6 +14,12 @@ const RECOMPUTE_LOCK = 4_242_002;
  * would be projected onto a world map, which bends its arc and stretches its width.
  */
 export const LEG_PIECE_METERS = 10_000;
+
+/**
+ * How much longer than this a Leg between Points recorded at the same moment must be to be fast. Such a Leg has no
+ * speed: a short one is a Source's seam between two visits, a long one a flight it told as visits. See ADR 0010.
+ */
+const SAME_MOMENT_FAST_LEG_METERS = 100_000;
 
 /**
  * How many pieces of Legs are added to the zones at a time: those of a few weeks of an ordinary History. The first
@@ -302,9 +308,12 @@ export async function updateZones(
   await client.query("DROP TABLE changed, relegged, reinferred, remade_cell");
 }
 
-/** The parameters of `insertLegPieces`'s statement: the accuracy threshold, the Exploration Speed, a piece's length. */
+/**
+ * The parameters of `insertLegPieces`'s statement: the accuracy threshold, the Exploration Speed, a piece's length and
+ * how much longer than this a Leg between Points recorded at the same moment must be to be fast.
+ */
 function legParameters(settings: Settings): number[] {
-  return [settings.accuracyThresholdMeters, settings.explorationSpeedKmh, LEG_PIECE_METERS];
+  return [settings.accuracyThresholdMeters, settings.explorationSpeedKmh, LEG_PIECE_METERS, SAME_MOMENT_FAST_LEG_METERS];
 }
 
 /**
@@ -330,14 +339,15 @@ const IN_DIFFERENT_LIVE_SESSIONS = "coalesce(live_session <> previous_live_sessi
  * The statement that stores the pieces of the Legs arriving at the Points `consecutive` gives (each with whether it is
  * continuous, its Live Session and, if it is continuous, the continuous Point that counts before it in the History, if
  * any, with its Live Session), in the order they were recorded. Its parameters are the accuracy threshold, the
- * Exploration Speed and the length of a piece.
+ * Exploration Speed, the length of a piece and `SAME_MOMENT_FAST_LEG_METERS`.
  *
  * Only Points of Continuous Sources take part in Legs: a Point of Sporadic Sources alone clears its own Sight Radius,
  * and the Legs between continuous Points skip it. Each continuous Point brings the Leg from the one before it, if any:
  * there is none when both lie in the same place, when they lie at opposite ends of the globe, where no single
  * shortest line joins them, or when both were recorded by no Continuous Source but Live Exploration, in different
  * Live Sessions (an Inferred Leg may join those). A Leg is fast when covering its great-circle distance in the time
- * between its ends takes more than the Exploration Speed; with no time between them it has no speed, and is not fast.
+ * between its ends takes more than the Exploration Speed; with no time between them it has no speed, and is fast only
+ * when longer than `SAME_MOMENT_FAST_LEG_METERS`.
  * A slow Leg's buffer is Explored Zone and, rounded at its ends, covers the Sight Radius around both. A fast one's is
  * transited, so a Point no slow Leg arrives at clears its own Sight Radius. Legs are cut into pieces along the
  * great-circle arc (segmentizing as geography).
@@ -353,9 +363,10 @@ function insertLegPieces(consecutive: string): string {
      ), leg AS (
        SELECT *,
               has_leg
-              AND recorded_at <> previous_at
               AND ST_Distance(previous::geography, geom::geography)
-                  > $2::float8 / 3.6 * extract(epoch FROM recorded_at - previous_at) AS fast
+                  > CASE WHEN recorded_at = previous_at THEN $4::float8
+                         ELSE $2::float8 / 3.6 * extract(epoch FROM recorded_at - previous_at)
+                    END AS fast
          FROM joined
      ), piece AS (
        SELECT id, continuous, live_session, recorded_at, 0 AS piece_index, 'explored' AS kind, geom, geom AS start

@@ -245,6 +245,23 @@ describe("The Journal", () => {
     expect(await told()).toEqual(["2024-05-05…2024-05-05: Belvane", "2024-05-03…2024-05-03: Ardencia"]);
   });
 
+  it("leaves out a place passed between Points recorded at the same moment, far apart", async () => {
+    const corvel = place(3, "Corvel", 400_000, 0, asCity);
+    const nearerBelvane = place(2, "Belvane", 1_500_000, 0, asCity);
+    await startWith([ardencia, corvel, nearerBelvane]);
+
+    // A flight its Source told as visits, the end of each recorded at the same moment as the start of the next.
+    await travel(
+      at(...AT_ARDENCIA, may(3)),
+      at(...AT_ARDENCIA, may(3, 22)),
+      at(400_000, 0, may(3, 22)),
+      at(1_500_000, 0, may(3, 22)),
+      at(1_500_000, 0, may(5, 12)),
+    );
+
+    expect(await told()).toEqual(["2024-05-03…2024-05-05: Belvane via Ardencia"]);
+  });
+
   it("tells the places of photos", async () => {
     await startWith([ardencia, belvane]);
 

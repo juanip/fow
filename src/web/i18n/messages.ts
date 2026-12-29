@@ -374,9 +374,12 @@ export const jumpDistance =
       ? `${Math.round(meters).toLocaleString(locale)}\u00a0m`
       : `${(meters / 1000).toLocaleString(locale, { maximumFractionDigits: meters < 10_000 ? 1 : 0 })}\u00a0km`;
 
-/** A jump's time, in the units every language shares: in whole minutes, at least one, and in hours past an hour. */
+/**
+ * A jump's time, in the units every language shares: in whole minutes, at least one unless it took none (between Points
+ * recorded at the same moment), and in hours past an hour.
+ */
 export const jumpTime = (seconds: number): string => {
-  const minutes = Math.max(1, Math.round(seconds / 60));
+  const minutes = seconds === 0 ? 0 : Math.max(1, Math.round(seconds / 60));
   const hours = Math.floor(minutes / 60);
   const left = minutes % 60;
   if (hours === 0) return `${String(minutes)}\u00a0min`;

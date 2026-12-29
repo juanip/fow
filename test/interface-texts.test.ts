@@ -254,6 +254,11 @@ describe("the texts of editing the map", () => {
     expect(english.editJump({ meters: 9_000_000, seconds: 9 * 3_600 + 25 * 60 })).toBe("jump of 9,000\u00a0km in 9\u00a0h 25\u00a0min");
   });
 
+  test("a day's jump between Points recorded at the same moment tells it took no minutes", () => {
+    expect(spanish.editJump({ meters: 105_000, seconds: 0 })).toBe("salto de 105\u00a0km en 0\u00a0min");
+    expect(english.editJump({ meters: 105_000, seconds: 0 })).toBe("jump of 105\u00a0km in 0\u00a0min");
+  });
+
   test("a day's accessible name tells its jump too", () => {
     expect(spanish.editDayLabel("2024-05-03", 12, { meters: 31_000, seconds: 60 })).toBe(
       "3 de mayo de 2024: 12 puntos, salto de 31\u00a0km en 1\u00a0min",
