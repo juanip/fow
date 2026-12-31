@@ -332,10 +332,6 @@ export const percent = (locale: Locale, part: number): string =>
   new Intl.NumberFormat(locale, { style: "percent", maximumFractionDigits: 0 }).format(Math.floor(part * 100 + 1e-9) / 100);
 
 /**
- * A range of local dates (`YYYY-MM-DD`) in `locale`'s words, sharing what both ends share ("3–10 may 2024"); a single
- * date when they are the same. Dates are read and told in UTC, so that the device's time zone never moves them.
- */
-/**
  * A moment as the Replay's clock tells it, in `locale`'s way, in the time zone given: its day and date, or its time.
  * The formats are kept, one per time zone, since the clock is told again at every frame.
  */
@@ -355,6 +351,10 @@ export const clockOf = (locale: Locale, part: "day" | "time") => {
   };
 };
 
+/**
+ * A range of local dates (`YYYY-MM-DD`) in `locale`'s words, sharing what both ends share ("3–10 may 2024"); a single
+ * date when they are the same. Dates are read and told in UTC, so that the device's time zone never moves them.
+ */
 export const dayRange =
   (locale: Locale) =>
   (firstDay: string, lastDay: string): string => {
