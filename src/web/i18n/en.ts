@@ -127,7 +127,7 @@ export const en: Catalogue = {
       periodBar: "Days the map shows",
       periodDays: dayRange(locale),
       periodLeave: "Leave",
-      periodLeaveLabel: "Back to the full map",
+      periodLeaveLabel: "Leave for the full map",
       editMap: "Edit map",
       editSheet: "Map editing",
       editTapHint: "Tap the map where the points you want to ignore are.",

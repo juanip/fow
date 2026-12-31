@@ -527,7 +527,9 @@ describe("rediscovering a Period", () => {
     expect(spanish.periodDays("2024-12-30", "2025-01-02")).toBe("30 dic 2024 – 2 ene 2025");
     expect(english.periodDays("2024-05-03", "2024-05-10")).toBe("May 3 – 10, 2024");
     expect(spanish.periodDays("2024-05-03", "2024-05-03")).toBe("3 may 2024");
-    expect(spanish.periodLeaveLabel).toBe("Volver al mapa completo");
-    expect(english.periodLeaveLabel).toBe("Back to the full map");
+    expect(spanish.periodLeaveLabel).toBe("Salir al mapa completo");
+    expect(english.periodLeaveLabel).toBe("Leave for the full map");
+    // Its name starts with the word it shows, so that it can be called by that word.
+    for (const texts of [spanish, english]) expect(texts.periodLeaveLabel.startsWith(texts.periodLeave)).toBe(true);
   });
 });

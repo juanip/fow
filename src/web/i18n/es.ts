@@ -127,7 +127,7 @@ export const es: Catalogue = {
       periodBar: "Días que muestra el mapa",
       periodDays: dayRange(locale),
       periodLeave: "Salir",
-      periodLeaveLabel: "Volver al mapa completo",
+      periodLeaveLabel: "Salir al mapa completo",
       editMap: "Editar mapa",
       editSheet: "Edición del mapa",
       editTapHint: "Tocá en el mapa donde están los puntos que querés ignorar.",
