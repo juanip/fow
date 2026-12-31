@@ -222,16 +222,16 @@ export function replayOf(period: Period): Replay {
  * and the index of the one it starts at: that bringing it nearest to 30 seconds. When even an end of the spec's list
  * is far from it, one more step is added at that end: 1 min, or 3 months.
  */
-export function speedsFor(length: number): { speeds: readonly number[]; speed: number } {
+export function speedsFor(length: number): { speeds: readonly number[]; speedStep: number } {
   const wanted = length / STARTING_SECONDS;
   const speeds = [...SPEEDS];
   if (wanted * FAR_FROM_THE_LIST < (SPEEDS[0] ?? 0)) speeds.unshift(SLOWER_SPEED);
   if (wanted > (SPEEDS.at(-1) ?? 0) * FAR_FROM_THE_LIST) speeds.push(FASTER_SPEED);
-  if (wanted <= 0) return { speeds, speed: 0 };
-  let speed = 0;
+  if (wanted <= 0) return { speeds, speedStep: 0 };
+  let speedStep = 0;
   const away = (step: number) => Math.abs(Math.log(wanted / step));
   speeds.forEach((step, index) => {
-    if (away(step) < away(speeds[speed] ?? 0)) speed = index;
+    if (away(step) < away(speeds[speedStep] ?? 0)) speedStep = index;
   });
-  return { speeds, speed };
+  return { speeds, speedStep };
 }

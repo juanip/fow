@@ -59,9 +59,9 @@ export interface ReplayState extends ReplayMoment {
   readonly length: number;
   readonly at: number;
   readonly playing: boolean;
-  /** The speeds it can play at, in replay time per second, slowest first, and the index of the one it plays at. */
+  /** The speeds it can play at, in replay time per second, slowest first, and the step of them it plays at (an index). */
   readonly speeds: readonly number[];
-  readonly speed: number;
+  readonly speedStep: number;
 }
 
 /**
@@ -174,8 +174,8 @@ export function startRediscovering(options: {
   };
 
   /** The Replay's state at `at`, in replay time, as it plays or not, at its speed. */
-  const replayAt = (at: number, playing: boolean, speeds: Pick<ReplayState, "speeds" | "speed">): ReplayState | null =>
-    replay && { ...replay.at(at), length: replay.length, at, playing, speeds: speeds.speeds, speed: speeds.speed };
+  const replayAt = (at: number, playing: boolean, speeds: Pick<ReplayState, "speeds" | "speedStep">): ReplayState | null =>
+    replay && { ...replay.at(at), length: replay.length, at, playing, speeds: speeds.speeds, speedStep: speeds.speedStep };
 
   const stopFrames = () => {
     cancelFrame?.();
@@ -190,7 +190,7 @@ export function startRediscovering(options: {
       if (!shown?.playing || !replay) return;
       const elapsed = Math.min(LONGEST_FRAME_MS, Math.max(0, now - lastFrame));
       lastFrame = now;
-      const at = Math.min(replay.length, shown.at + (elapsed / 1000) * (shown.speeds[shown.speed] ?? 0));
+      const at = Math.min(replay.length, shown.at + (elapsed / 1000) * (shown.speeds[shown.speedStep] ?? 0));
       const playing = at < replay.length;
       if (playing) nextFrame();
       update({ replay: replayAt(at, playing, shown) });

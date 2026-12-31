@@ -108,7 +108,7 @@ async function shown(period: Period): Promise<{ mode: Rediscovering; time: FakeT
 
 /** Lets `replayMs` of the Replay go by, at the speed it plays at. */
 function playOn(time: FakeTime, replay: ReplayState, replayMs: number): void {
-  const speed = replay.speeds[replay.speed] ?? Number.NaN;
+  const speed = replay.speeds[replay.speedStep] ?? Number.NaN;
   time.pass((replayMs / speed) * 1000);
 }
 
@@ -447,7 +447,7 @@ describe("The Replay's starting speed", () => {
     ["ten years", 3650 * DAY, 90 * DAY],
   ])("brings a Replay of %s nearest to 30 seconds", async (_case, length, speed) => {
     const { replay } = await shown(lasting(length));
-    expect(replay().speeds[replay().speed]).toBe(speed);
+    expect(replay().speeds[replay().speedStep]).toBe(speed);
   });
 
   test("is one of the spec's steps, with one more at an end only when it is far from them", async () => {
