@@ -151,7 +151,7 @@ The map keeping the Current Position at its centre as it moves. Only the user st
 _Avoid_: Tracking, follow mode, locked view
 
 **Skin**:
-One of the interchangeable looks of the whole map: the base map, the Fog and the appearance of the interface (colours, typefaces, ornaments). Every Skin shares the same interface structure: the same controls in the same places. The first and default one is the antique cartographer.
+One of the interchangeable looks of the whole map: the base map, the Fog and the appearance of the interface (colours, typefaces, ornaments). Every Skin shares the same interface structure: the same controls in the same places. The first and default one is the antique cartographer. Each Skin also says how every one of its colours turns while a Period is shown, so that the whole map, marker and interface read as the past (the cartographer's is a faded sepia); leaving the Period brings back the colours as they were.
 _Avoid_: Map Style, theme, map theme
 
 **Thematic Name**:

@@ -44,6 +44,7 @@ import { fetchIgnoring, fetchPointsAround, startingRadius, startMapEditing, type
 import {
   ageFootprints,
   markerAt,
+  dressMap,
   provideImages,
   showCurrentPosition,
   showEditCircle,
@@ -69,11 +70,17 @@ import { setUpScreenSwitch, type ScreenValues } from "./screen-switch.ts";
 import { setUpSettingSliders } from "./setting-sliders.ts";
 import { fetchSettings, saveSettings, SETTING_SLIDERS, SettingsFailed, type SettingName, type Settings } from "./settings.ts";
 import { applyToInterface, DEFAULT_SKIN } from "./skins/index.ts";
+import { inThePast, type Skin } from "./skins/skin.ts";
 import { viewQuery, type View } from "./view.ts";
 import type { Visibility } from "./visibility.ts";
 
 const skin = DEFAULT_SKIN;
 applyToInterface(skin, document);
+
+/** The Skin in its tone of the past, which the map and the interface wear while a Period is shown. */
+const skinInThePast = inThePast(skin);
+/** The Skin the map, the marker and the interface wear now: the Skin itself, or its tone of the past. */
+let skinShown: Skin = skin;
 
 /** Where this device keeps the language chosen for the interface. */
 const LANGUAGE_KEY = "fow.language";
@@ -106,7 +113,7 @@ const map = new maplibregl.Map({
   locale: texts.mapControls,
   attributionControl: false,
 });
-provideImages(map, skin);
+provideImages(map, () => skinShown);
 const mapControls = setUpMapControls(map);
 
 /** The camera as MapLibre's camera options take it. */
@@ -381,7 +388,7 @@ function drawCompass(): void {
   const dimmed = currentPosition === null;
   if (dimmed === compassDimmed) return;
   compassDimmed = dimmed;
-  compassDrawing.innerHTML = skin.compass.drawing(dimmed);
+  compassDrawing.innerHTML = skinShown.compass.drawing(dimmed);
 }
 
 drawCompass();
@@ -826,6 +833,19 @@ function framePeriod(period: Period): void {
   );
 }
 
+/**
+ * Dresses the map, the marker, the compass and the interface in this Skin: the Skin itself, or its tone of the past. Before
+ * the map has loaded its style, it is dressed once it has.
+ */
+function dressIn(next: Skin): void {
+  if (next === skinShown) return;
+  skinShown = next;
+  applyToInterface(next, document);
+  compassDimmed = null;
+  drawCompass();
+  if (mapLoaded) dressMap(map, next, language);
+}
+
 /** Shows the map as rediscovering now asks: a Period alone, or the full map once more. */
 function followRediscovering(): void {
   const { shown, replay } = rediscovering.state;
@@ -841,6 +861,8 @@ function followRediscovering(): void {
   drawnReplay = replay;
   resetReplayMarker();
   document.body.toggleAttribute("data-rediscovering", shown !== null);
+  // The past reads in its own tone, which the full map brings back as it is left.
+  dressIn(shown ? skinInThePast : skin);
   inFlightPeriodNames?.abort();
   periodNamesShown = null;
   const before = periodDrawn;
@@ -940,6 +962,7 @@ map.on("move", () => {
 });
 map.on("load", () => {
   mapLoaded = true;
+  if (skinShown !== skin) dressMap(map, skinShown, language);
   if (periodDrawn) drawPeriod();
 });
 document.addEventListener("keydown", (event) => {

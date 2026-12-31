@@ -486,34 +486,72 @@ function road(id: string, classes: string[], paint: LinePaint, minzoom = 0): Lay
 
 const STANCES: readonly Stance[] = ["standing", "leftAhead", "rightAhead"];
 
+/** An image of the Skin, as the map takes it: its pixels and how the map is told to use them. */
+interface SkinImage {
+  image: ImageData;
+  options: NonNullable<Parameters<maplibregl.Map["addImage"]>[2]>;
+}
+
+/** The image of the Skin the map knows by this name, built now; undefined for a name the Skin has no image for. */
+function skinImage(skin: Skin, id: string): SkinImage | undefined {
+  const stance = STANCES.find((name) => id === CURRENT_POSITION_IMAGE_PREFIX + name);
+  if (stance) {
+    const look = skin.currentPosition;
+    return { image: look.image(stance), options: { pixelRatio: look.pixelRatio } };
+  }
+  const side = (["left", "right"] as const).find((name) => id === FOOTPRINT_IMAGE_PREFIX + name);
+  if (side) {
+    const look = skin.footprints;
+    return { image: look.image(side), options: { pixelRatio: look.pixelRatio, sdf: true } };
+  }
+  const ribbon = skin.explorerName && ribbonFor(skin.explorerName, id);
+  if (ribbon) {
+    const { image, pixelRatio, stretchX, stretchY, content } = ribbon;
+    return { image: image(), options: { pixelRatio, stretchX, stretchY, content } };
+  }
+  const build = skin.images[id];
+  return build && { image: build(), options: {} };
+}
+
 /**
  * Builds the Skin's images, its patterns', its Current Position's, its footprints' and its Explorer's Name's ribbon,
- * when the map first asks for them.
+ * when the map first asks for them: in the Skin that `skinNow` tells by then, which `dressMap` may have changed.
  */
-export function provideImages(map: maplibregl.Map, skin: Skin): void {
+export function provideImages(map: maplibregl.Map, skinNow: () => Skin): void {
   map.setMissingStyleImageResolver((id) => {
     if (map.hasImage(id)) return;
-    const stance = STANCES.find((name) => id === CURRENT_POSITION_IMAGE_PREFIX + name);
-    if (stance) {
-      const look = skin.currentPosition;
-      map.addImage(id, look.image(stance), { pixelRatio: look.pixelRatio });
-      return;
-    }
-    const side = (["left", "right"] as const).find((name) => id === FOOTPRINT_IMAGE_PREFIX + name);
-    if (side) {
-      const look = skin.footprints;
-      map.addImage(id, look.image(side), { pixelRatio: look.pixelRatio, sdf: true });
-      return;
-    }
-    const ribbon = skin.explorerName && ribbonFor(skin.explorerName, id);
-    if (ribbon) {
-      const { image, pixelRatio, stretchX, stretchY, content } = ribbon;
-      map.addImage(id, image(), { pixelRatio, stretchX, stretchY, content });
-      return;
-    }
-    const build = skin.images[id];
-    if (build) map.addImage(id, build());
+    const built = skinImage(skinNow(), id);
+    if (built) map.addImage(id, built.image, built.options);
   });
+}
+
+/** Every name the map may know an image of the Skin by. */
+function skinImageIds(skin: Skin): string[] {
+  return [
+    ...STANCES.map((stance) => CURRENT_POSITION_IMAGE_PREFIX + stance),
+    ...(["left", "right"] as const).map((side) => FOOTPRINT_IMAGE_PREFIX + side),
+    ...(skin.explorerName ? [EXPLORER_NAME_RIBBON, EXPLORER_NAME_RIBBON_FOLLOWING] : []),
+    ...Object.keys(skin.images),
+  ];
+}
+
+/** The name of a paint property of a layer, as the map takes it. */
+type PaintName = Parameters<maplibregl.Map["setPaintProperty"]>[1];
+
+/**
+ * Dresses the map already drawn in another Skin, or in the same one in another tone: every layer takes the paint the
+ * Skin gives it, and the images the map holds are drawn again. The layers, their sources and their data stay as they
+ * are. Images the map doesn't hold yet are built in the new Skin when it asks for them.
+ */
+export function dressMap(map: maplibregl.Map, skin: Skin, language: Language): void {
+  for (const layer of styleFor(skin, language).layers) {
+    for (const [name, value] of Object.entries(layer.paint ?? {})) map.setPaintProperty(layer.id, name as PaintName, value);
+  }
+  for (const id of skinImageIds(skin)) {
+    if (!map.hasImage(id)) continue;
+    const built = skinImage(skin, id);
+    if (built) map.updateImage(id, built.image);
+  }
 }
 
 /** The Skin's ribbon the map knows by this name, if it is one. */

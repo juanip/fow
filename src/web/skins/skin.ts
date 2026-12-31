@@ -7,6 +7,7 @@ import type {
 } from "maplibre-gl";
 import type { Side, Stance } from "../footprints.ts";
 import type { ThematicNames } from "../i18n/thematic-names.ts";
+import { type Tone, tonedSkin } from "./tone.ts";
 
 export type FillPaint = NonNullable<FillLayerSpecification["paint"]>;
 export type LinePaint = NonNullable<LineLayerSpecification["paint"]>;
@@ -200,7 +201,15 @@ export interface Skin {
   themeColor: string;
   /** What the interface calls the domain concepts under this Skin, by locale key. */
   thematicNames: ThematicNames;
+  /**
+   * How every colour of this Skin turns while a Period is shown, so that the map, the Fog, the marker and the interface
+   * read as the past even with the marker out of view. It says how one colour changes: `inThePast` applies it to all.
+   */
+  pastTone: Tone;
 }
+
+/** The Skin as it looks while a Period is shown: every colour of it in its own tone of the past. */
+export const inThePast = (skin: Skin): Skin => tonedSkin(skin, skin.pastTone);
 
 /** A value that changes with the zoom, through its values at world (2), country (7) and city (12) zoom. */
 export const byZoom = (world: number, country: number, city: number): ExpressionSpecification => [

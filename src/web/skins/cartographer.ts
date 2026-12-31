@@ -5,6 +5,7 @@ import { blurredFootprint, engravedFeet } from "./feet.ts";
 import { engravedRibbon, RIBBON_TEXT_SIZE } from "./ribbon.ts";
 import { byZoom, printAge, type Skin } from "./skin.ts";
 import { mix, rgb, seededRandom, tileableNoise } from "./textures.ts";
+import type { Tone } from "./tone.ts";
 
 const PARCHMENT_LIGHT = "#ead9b0";
 const PARCHMENT_DARK = "#cdb27c";
@@ -140,6 +141,25 @@ const WET_HAZE = "rgb(62 40 20 / 0.6)";
 const byPrintAge = (...stops: (number | string)[]): ExpressionSpecification =>
   ["interpolate", ["linear"], printAge, ...stops] as ExpressionSpecification;
 
+/** How far a colour is taken towards a sepia of its own lightness, and then towards the paper, in the past. */
+const SEPIA_STRENGTH = 0.55;
+const PAPER_STRENGTH = 0.1;
+const PAST_PAPER = [244, 232, 205] as const;
+
+/**
+ * A faded sepia print: each colour taken 55% of the way to a sepia of its own lightness, and then 10% towards the paper,
+ * so that nothing is as dark nor as bright as before, and the colours keep their lights and darks.
+ */
+const fadedSepia: Tone = ([r, g, b]) => {
+  const lightness = 0.3 * r + 0.59 * g + 0.11 * b;
+  const sepia = [lightness * 1.07 + 14, lightness * 0.95 + 6, lightness * 0.76] as const;
+  const towardsPaper = (value: number, i: 0 | 1 | 2) => {
+    const sepiaed = value + (sepia[i] - value) * SEPIA_STRENGTH;
+    return sepiaed + (PAST_PAPER[i] - sepiaed) * PAPER_STRENGTH;
+  };
+  return [towardsPaper(r, 0), towardsPaper(g, 1), towardsPaper(b, 2)];
+};
+
 /** The antique cartographer: a parchment world where the explored land is inked and washed in ochre watercolour. */
 export const cartographer: Skin = {
   baseMap: {
@@ -264,4 +284,5 @@ export const cartographer: Skin = {
     es: { journal: "Bitácora", settings: "Instrumentos", import: "Asentar un viaje" },
     en: { journal: "Logbook", settings: "Instruments", import: "Log a voyage" },
   },
+  pastTone: fadedSepia,
 };
