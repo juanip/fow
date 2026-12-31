@@ -147,7 +147,7 @@ The name a Skin may show beside the Current Position (the cartographer writes it
 _Avoid_: Username, nickname, display name
 
 **Following**:
-The map keeping the Current Position at its centre as it moves. Only the user starts it, by tapping their marker on the map (never the opening, nor the compass); moving the map away from the Current Position (a drag, a Journal Entry) stops it, while zooming or turning the map keeps it. The Skin shows it (the cartographer's ribbon turns bold).
+The map keeping the Current Position at its centre as it moves. Only the user starts it, by tapping their marker on the map (never the opening, nor the compass); moving the map away from the Current Position (a drag, a Journal Entry) stops it, while zooming or turning the map keeps it. The Skin shows it (the cartographer's ribbon turns bold). While a Period is shown, the same goes for the Replay's marker, which takes the Current Position's place: it is never on as a Period is shown, nor once it is left, and it doesn't start Following the Current Position.
 _Avoid_: Tracking, follow mode, locked view
 
 **Skin**:
@@ -167,5 +167,5 @@ A range of days, both included, that the user limits the map to, counted in the 
 _Avoid_: Import Range (which limits what an Import brings), date filter, window
 
 **Replay**:
-The animation of how the Fog of a Period cleared: it starts with everything covered and clears it in the order the Points were recorded, following a marker of where the user was, which never stands still: the time the user stayed in one place (within 50 m) is skipped, the way on counting from the last Point there, and a stretch that took longer than walking it at 3 km/h counts as walked at that speed, while a flight takes as long as it took. Where nothing joins two Points, not even a Leg that skips Points and passes over both, the marker jumps. The clock shown tells the local time there, and jumps over what is skipped. The user can pause it, take it to any moment of the Period, which covers again what was cleared later, and change its pace.
+The animation of how the Fog of a Period cleared: it starts with everything covered and clears it in the order the Points were recorded, following a marker of where the user was, which never stands still: the time the user stayed in one place (within 50 m) is skipped, the way on counting from the last Point there, and a stretch that took longer than walking it at 3 km/h counts as walked at that speed, while a flight takes as long as it took. Where nothing joins two Points, not even a Leg that skips Points and passes over both, the marker jumps. The clock shown tells the local time there, and jumps over what is skipped. Where the marker jumps it fades out where it was and in where it goes, so that it doesn't seem to have gone from one place to the other, and a short trail of footprints fades behind it as it walks, which a jump clears. The user can pause it, take it to any moment of the Period, which covers again what was cleared later, and change its pace.
 _Avoid_: Playback, animation, timelapse
