@@ -1432,3 +1432,118 @@ body[data-rediscovering] #compass {
   border-width: 0 4px;
   border-color: currentColor;
 }
+
+/* The Replay's track: a slider with the days' starts marked along it, the thumb's centre at either end of the marks. */
+#period-bar .track {
+  position: relative;
+  flex: 1 1 0;
+  min-width: 0;
+  height: var(--touch);
+}
+
+#period-bar .marks {
+  position: absolute;
+  top: 50%;
+  right: calc(var(--thumb) / 2);
+  left: calc(var(--thumb) / 2);
+  height: 0;
+  pointer-events: none;
+}
+
+#period-bar .marks span {
+  position: absolute;
+  top: -8px;
+  width: 1px;
+  height: 16px;
+  background: var(--ornament);
+}
+
+#period-bar .moment {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  background: transparent;
+  cursor: pointer;
+  appearance: none;
+  /* A finger dragging the track along doesn't scroll the page. */
+  touch-action: none;
+}
+
+#period-bar .moment:disabled {
+  cursor: default;
+  opacity: 0.55;
+}
+
+#period-bar .moment::-webkit-slider-runnable-track {
+  height: 4px;
+  border-radius: 2px;
+  background: var(--panel-ink);
+  opacity: 0.55;
+}
+
+#period-bar .moment::-moz-range-track {
+  height: 4px;
+  border-radius: 2px;
+  background: var(--panel-ink);
+  opacity: 0.55;
+}
+
+#period-bar .moment::-webkit-slider-thumb {
+  width: var(--thumb);
+  height: var(--thumb);
+  margin-top: calc((4px - var(--thumb)) / 2);
+  border: var(--panel-border);
+  border-radius: 50%;
+  background: var(--button-background);
+  appearance: none;
+}
+
+#period-bar .moment::-moz-range-thumb {
+  box-sizing: border-box;
+  width: var(--thumb);
+  height: var(--thumb);
+  border: var(--panel-border);
+  border-radius: 50%;
+  background: var(--button-background);
+}
+
+/* The speed, between its buttons: "−", how much recorded time goes by per second, and "+". */
+#period-bar .speed {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 2px;
+}
+
+#period-bar .speed button {
+  display: grid;
+  place-items: center;
+  width: var(--touch);
+  height: var(--touch);
+  padding: 0;
+  border: var(--panel-border);
+  border-radius: 50%;
+  background: var(--panel-background);
+  color: var(--panel-ink);
+  font-size: 22px;
+  line-height: 1;
+}
+
+#period-bar .speed button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+#period-bar .rate {
+  min-width: 4.4em;
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+  white-space: nowrap;
+}
+
+#period-bar {
+  --thumb: 20px;
+}

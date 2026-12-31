@@ -714,11 +714,13 @@ function drawPeriod(): void {
     // While the Replay plays, the zones are worked out only so often, at most, whether they changed or not: even the
     // same ones take a while to tell apart, and the map loads the tiles of new ones anew. A later frame draws them, as
     // they are then.
-    if (replay?.playing && now - periodZonesAskedAt < PLAYING_ZONES_MS) return;
+    // Held, as while dragging, it draws no later frame by itself: every draw is the latest moment, at once.
+    const running = replay?.playing === true && !replay.held;
+    if (running && now - periodZonesAskedAt < PLAYING_ZONES_MS) return;
     periodZonesAskedAt = now;
     const zones = fog.zonesAt(mercatorView(), replay?.moment ?? shown.period.size - 1);
     // Zones that show what was shown already aren't given to the map again.
-    const names = !replay?.playing || now - periodNamesShownAt >= PLAYING_NAMES_MS;
+    const names = !running || now - periodNamesShownAt >= PLAYING_NAMES_MS;
     if (zones === periodZonesShown && (!names || periodNamesShown)) return;
     showZones(map, zones, { names });
     periodZonesShown = zones;

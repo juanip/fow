@@ -552,4 +552,39 @@ describe("rediscovering a Period", () => {
     expect(spanish.replayClock).toBe("Hora local de donde estabas");
     expect(english.replayClock).toBe("Local time where you were");
   });
+
+  test("tells how much recorded time goes by per second, at each of the spec's steps", () => {
+    const MINUTE = 60_000;
+    const HOUR = 60 * MINUTE;
+    const DAY = 24 * HOUR;
+    const steps: [number, string, string][] = [
+      [MINUTE, "1 min/s", "1 min/s"],
+      [30 * MINUTE, "30 min/s", "30 min/s"],
+      [HOUR, "1 h/s", "1 h/s"],
+      [12 * HOUR, "12 h/s", "12 h/s"],
+      [DAY, "1 día/s", "1 day/s"],
+      [3 * DAY, "3 días/s", "3 days/s"],
+      [7 * DAY, "1 sem/s", "1 wk/s"],
+      [30 * DAY, "1 mes/s", "1 mo/s"],
+      [90 * DAY, "3 meses/s", "3 mo/s"],
+    ];
+    for (const [speed, inSpanish, inEnglish] of steps) {
+      expect(spanish.replaySpeed(speed)).toBe(inSpanish);
+      expect(english.replaySpeed(speed)).toBe(inEnglish);
+    }
+  });
+
+  test("names the Replay's track and speed buttons, and tells the track's moment as a date and time", () => {
+    const morning = Date.parse("2024-05-01T11:05:00Z");
+    expect(spanish.replayTrackMoment(morning, "America/Argentina/Buenos_Aires")).toBe("mié, 1 may 2024, 08:05");
+    expect(english.replayTrackMoment(morning, "America/Argentina/Buenos_Aires")).toBe("Wed, May 1, 2024, 08:05 AM");
+    expect(spanish.replayTrack).toBe("Momento de la reproducción");
+    expect(english.replayTrack).toBe("Moment of the replay");
+    expect(spanish.replaySlower).toBe("Más lento");
+    expect(english.replaySlower).toBe("Slow down");
+    expect(spanish.replayFaster).toBe("Más rápido");
+    expect(english.replayFaster).toBe("Speed up");
+    expect(spanish.replaySpeedName).toBe("Velocidad de la reproducción");
+    expect(english.replaySpeedName).toBe("Replay speed");
+  });
 });

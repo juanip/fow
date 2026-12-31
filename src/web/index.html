@@ -248,6 +248,15 @@
       </div>
       <div class="replay">
         <button type="button" class="play"><span class="icon" aria-hidden="true"></span></button>
+        <div class="track">
+          <div class="marks" aria-hidden="true"></div>
+          <input type="range" class="moment" min="0" max="10000" step="1" value="10000" data-label="replayTrack" />
+        </div>
+        <div class="speed">
+          <button type="button" class="slower" data-label="replaySlower"><span aria-hidden="true">−</span></button>
+          <output class="rate" data-label="replaySpeedName"></output>
+          <button type="button" class="faster" data-label="replayFaster"><span aria-hidden="true">+</span></button>
+        </div>
       </div>
     </section>
 

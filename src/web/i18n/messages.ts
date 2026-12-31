@@ -99,6 +99,15 @@ export interface Messages {
   /** The day and date, and the time, the Replay's clock tells, of a moment in a time zone. */
   replayClockDay: (time: number, timeZone: string) => string;
   replayClockTime: (time: number, timeZone: string) => string;
+  /** The Replay's track, as a screen reader names it, and the moment it is at, as a date and time, in a time zone. */
+  replayTrack: string;
+  replayTrackMoment: (time: number, timeZone: string) => string;
+  /** The buttons for the next slower and faster speed, by their accessible names. */
+  replaySlower: string;
+  replayFaster: string;
+  /** What tells the speed: its accessible name, and how much recorded time goes by per second at one (milliseconds). */
+  replaySpeedName: string;
+  replaySpeed: (speed: number) => string;
   /** The Journal's button that starts editing the map. */
   editMap: string;
   /** The sheet at the map's foot while editing it, as a whole. */
@@ -350,6 +359,35 @@ export const clockOf = (locale: Locale, part: "day" | "time") => {
     return format.format(time);
   };
 };
+
+/** A moment as a screen reader is told the Replay's track is at: its day and date, and its time, in a time zone. */
+export const trackMomentOf = (locale: Locale) => {
+  const day = clockOf(locale, "day");
+  const time = clockOf(locale, "time");
+  return (moment: number, timeZone: string): string => `${day(moment, timeZone)}, ${time(moment, timeZone)}`;
+};
+
+/** The units of how much recorded time goes by per second, largest first: their length in milliseconds. */
+const SPEED_UNITS = [
+  { key: "month", milliseconds: 30 * 86_400_000 },
+  { key: "week", milliseconds: 7 * 86_400_000 },
+  { key: "day", milliseconds: 86_400_000 },
+  { key: "hour", milliseconds: 3_600_000 },
+  { key: "minute", milliseconds: 60_000 },
+] as const;
+
+/**
+ * How much recorded time goes by per second at a speed (milliseconds): "30 min/s", "3 days/s". A speed is told in the
+ * largest unit that holds it whole.
+ */
+export const speedOf =
+  (locale: Locale, units: Record<(typeof SPEED_UNITS)[number]["key"], { one: string; many: string }>) =>
+  (speed: number): string => {
+    const unit = SPEED_UNITS.find((candidate) => speed >= candidate.milliseconds && speed % candidate.milliseconds === 0) ?? SPEED_UNITS[4];
+    const value = Math.round(speed / unit.milliseconds);
+    const words = units[unit.key];
+    return `${value.toLocaleString(locale)} ${value === 1 ? words.one : words.many}/s`;
+  };
 
 /**
  * A range of local dates (`YYYY-MM-DD`) in `locale`'s words, sharing what both ends share ("3–10 may 2024"); a single

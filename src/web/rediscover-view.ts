@@ -1,5 +1,14 @@
 import type { Texts } from "./i18n/texts.ts";
 import type { Rediscovering, RediscoveringState, ReplayState } from "./rediscovering.ts";
+import { marksFor } from "./replay-marks.ts";
+
+/** The track is a slider of this many steps, from the Replay's start to its end: finer than a pixel on any screen. */
+const TRACK_STEPS = 10_000;
+/** How far the arrow keys move the track, as a part of it, and Page Up and Page Down. */
+const SMALL_KEY_STEP = 0.01;
+const LARGE_KEY_STEP = 0.1;
+/** How wide the slider's thumb is, in pixels: the marks lie between its centre at either end of the track. */
+const THUMB_PX = 20;
 
 /** The dialog choosing a Period and the bar at the map's foot while one is shown, wired. */
 export interface RediscoverView {
@@ -22,7 +31,8 @@ function part<T extends HTMLElement>(within: HTMLElement, selector: string, kind
  * while preparing them, and its button showing them, the form's submit button) and the bar at the map's foot while a
  * Period is shown (`bar`: the Period's days, `.days`, the Replay's clock, `.clock` with its `.day` and its `.time`, the
  * way back to the full map, `button.leave`, which calls `onLeave`, and the button playing and pausing the Replay,
- * `button.play`) to `mode`. Escape closes the dialog as its close button does; Space plays or pauses the Replay, unless
+ * `button.play`), its track (`.track`, with the marks of the days' starts in `.marks` and the slider `input.moment`) and its
+ * speed (the buttons `button.slower` and `button.faster`, and what tells it, `.rate`) to `mode`. Escape closes the dialog as its close button does; Space plays or pauses the Replay, unless
  * it is meant for a control. It speaks with the texts `texts` gives at each moment.
  */
 export function setUpRediscoverView(
@@ -42,6 +52,12 @@ export function setUpRediscoverView(
   const clockDay = part(bar, ".clock .day", HTMLElement);
   const clockTime = part(bar, ".clock .time", HTMLElement);
   const play = part(bar, "button.play", HTMLButtonElement);
+  const track = part(bar, ".track", HTMLElement);
+  const marks = part(bar, ".marks", HTMLElement);
+  const moment = part(bar, "input.moment", HTMLInputElement);
+  const slower = part(bar, "button.slower", HTMLButtonElement);
+  const faster = part(bar, "button.faster", HTMLButtonElement);
+  const rate = part(bar, ".rate", HTMLElement);
 
   const chosen = () => {
     mode.choose({ from: from.value, to: to.value });
@@ -68,6 +84,46 @@ export function setUpRediscoverView(
     else mode.play();
   };
   play.addEventListener("click", playOrPause);
+  slower.addEventListener("click", () => {
+    mode.slower();
+  });
+  faster.addEventListener("click", () => {
+    mode.faster();
+  });
+
+  /** Goes to the moment the slider tells, or to `part` of the Replay (0 to 1). */
+  const goTo = (part: number) => {
+    const replay = mode.state.replay;
+    if (replay) mode.seek(Math.max(0, Math.min(1, part)) * replay.length);
+  };
+  moment.addEventListener("input", () => {
+    goTo(Number(moment.value) / TRACK_STEPS);
+  });
+  // Dragging holds the moment: the Replay stands where the finger is, and plays on from there once let go.
+  moment.addEventListener("pointerdown", () => {
+    mode.grab();
+  });
+  for (const event of ["pointerup", "pointercancel", "change", "blur"]) {
+    moment.addEventListener(event, () => {
+      mode.release();
+    });
+  }
+  moment.addEventListener("keydown", (event) => {
+    const steps: Record<string, number> = {
+      ArrowLeft: -SMALL_KEY_STEP,
+      ArrowDown: -SMALL_KEY_STEP,
+      ArrowRight: SMALL_KEY_STEP,
+      ArrowUp: SMALL_KEY_STEP,
+      PageDown: -LARGE_KEY_STEP,
+      PageUp: LARGE_KEY_STEP,
+    };
+    const step = steps[event.key];
+    const replay = mode.state.replay;
+    if (step === undefined || !replay || replay.length === 0) return;
+    // The slider's own step is a hair of the track: the keys move it by a part of the whole.
+    event.preventDefault();
+    goTo(replay.at / replay.length + step);
+  });
   document.addEventListener("keydown", (event) => {
     if (event.key !== " " || event.repeat || mode.state.step !== "shown" || !mode.state.replay) return;
     // Space on a control is the control's own: it presses a button, or types in a field.
@@ -82,18 +138,50 @@ export function setUpRediscoverView(
     if (element.textContent !== text) element.textContent = text;
   };
 
-  /** Shows the Replay's moment: its clock, and whether it plays. */
+  /** What was shown last. */
+  let shown: RediscoveringState | null = null;
+
+  /** The marks drawn, and what they were drawn from: they are drawn again only when either changes. */
+  let marked: { dayStarts: ReplayState["dayStarts"]; length: number; width: number } | null = null;
+
+  /** Draws where each day starts on the track, as many as stay readable at its width. */
+  const drawMarks = (replay: ReplayState) => {
+    const width = Math.max(0, track.clientWidth - THUMB_PX);
+    if (marked?.dayStarts === replay.dayStarts && marked.length === replay.length && marked.width === width) return;
+    marked = { dayStarts: replay.dayStarts, length: replay.length, width };
+    marks.replaceChildren(
+      ...marksFor(replay.dayStarts, replay.length, width).map((mark) => {
+        const element = document.createElement("span");
+        element.style.left = `${String(mark.at * 100)}%`;
+        return element;
+      }),
+    );
+  };
+  new ResizeObserver(() => {
+    if (shown?.replay) drawMarks(shown.replay);
+  }).observe(track);
+
+  /** Shows the Replay's moment: its clock, the track and the speed, and whether it plays. */
   const showReplay = (replay: ReplayState | null) => {
     const now = texts();
     write(clockDay, replay ? now.replayClockDay(replay.clock.time, replay.clock.timeZone) : "");
     write(clockTime, replay ? now.replayClockTime(replay.clock.time, replay.clock.timeZone) : "");
+    const steps = replay && replay.length > 0 ? Math.round((replay.at / replay.length) * TRACK_STEPS) : TRACK_STEPS;
+    if (Number(moment.value) !== steps) moment.value = String(steps);
+    moment.disabled = !replay || replay.length === 0;
+    // A screen reader is told the moment as a date and time, not as a part of the track.
+    const told = replay ? now.replayTrackMoment(replay.clock.time, replay.clock.timeZone) : "";
+    if (moment.getAttribute("aria-valuetext") !== told) moment.setAttribute("aria-valuetext", told);
+    write(rate, replay ? now.replaySpeed(replay.speeds[replay.speedStep] ?? 0) : "");
+    slower.disabled = !replay || replay.speedStep <= 0;
+    faster.disabled = !replay || replay.speedStep >= replay.speeds.length - 1;
+    if (replay) drawMarks(replay);
     const playing = replay?.playing ?? false;
     play.toggleAttribute("data-playing", playing);
     const label = playing ? now.replayPause : now.replayPlay;
     if (play.getAttribute("aria-label") !== label) play.setAttribute("aria-label", label);
   };
 
-  let shown: RediscoveringState | null = null;
 
   const show = (state: RediscoveringState) => {
     const before = shown;

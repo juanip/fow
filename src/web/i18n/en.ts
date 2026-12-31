@@ -1,7 +1,7 @@
 import { ANDROID_TIMELINE_SOURCE } from "../../shared/android-timeline.ts";
 import type { ConnectionOutcome, LinkableConnector, SourceKind } from "../connectors.ts";
 import type { Jump } from "../map-editing.ts";
-import { ago, areaValue, clockOf, counter, dateOf, dayRange, importRangeText, jumpDistance, jumpTime, listed, percent, radiusValue, settingValue, someListed, sourceName, type Catalogue } from "./messages.ts";
+import { ago, areaValue, clockOf, counter, dateOf, dayRange, importRangeText, jumpDistance, jumpTime, listed, percent, radiusValue, settingValue, someListed, sourceName, speedOf, trackMomentOf, type Catalogue } from "./messages.ts";
 
 const nameOf = sourceName({ [ANDROID_TIMELINE_SOURCE]: "Android Timeline" });
 
@@ -133,6 +133,18 @@ export const en: Catalogue = {
       replayClock: "Local time where you were",
       replayClockDay: clockOf(locale, "day"),
       replayClockTime: clockOf(locale, "time"),
+      replayTrack: "Moment of the replay",
+      replayTrackMoment: trackMomentOf(locale),
+      replaySlower: "Slow down",
+      replayFaster: "Speed up",
+      replaySpeedName: "Replay speed",
+      replaySpeed: speedOf(locale, {
+        month: { one: "mo", many: "mo" },
+        week: { one: "wk", many: "wk" },
+        day: { one: "day", many: "days" },
+        hour: { one: "h", many: "h" },
+        minute: { one: "min", many: "min" },
+      }),
       editMap: "Edit map",
       editSheet: "Map editing",
       editTapHint: "Tap the map where the points you want to ignore are.",
