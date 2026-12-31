@@ -57,7 +57,7 @@ import {
 import { showTexts } from "./page-texts.ts";
 import { boundsOf, periodFog, type MercatorView, type PeriodFog } from "./period-fog.ts";
 import { setUpRediscoverView } from "./rediscover-view.ts";
-import { fetchPeriod, startRediscovering, type ShownPeriod } from "./rediscovering.ts";
+import { fetchPeriod, PeriodRequestFailed, startRediscovering, type ShownPeriod } from "./rediscovering.ts";
 import { setUpPanels } from "./panels.ts";
 import { setUpPendingBar } from "./pending-bar.ts";
 import { startPendingChanges, type ValueStore } from "./pending-changes.ts";
@@ -632,6 +632,24 @@ document.addEventListener("keydown", (event) => {
 const rediscoverButton = required("#journal .rediscover");
 /** The Settings in force, as the server last told them: what the zones of a Period follow. */
 let settingsInForce: Settings | null = null;
+
+/**
+ * The Settings in force, asked for again if they aren't known yet: a Period is shown only with them. Failing to have
+ * them fails as asking for the Period does.
+ */
+async function knownSettings(): Promise<Settings> {
+  if (settingsInForce) return settingsInForce;
+  try {
+    settingsInForce = await fetchSettings();
+  } catch (error) {
+    throw new PeriodRequestFailed(
+      error instanceof SettingsFailed && error.status !== null
+        ? { reason: "failed", status: error.status }
+        : { reason: "unreachable" },
+    );
+  }
+  return settingsInForce;
+}
 /** The Period shown, and its Fog, once drawn. */
 let periodDrawn: { shown: ShownPeriod; fog: PeriodFog } | null = null;
 let periodDrawPending = false;
@@ -699,13 +717,9 @@ function followRediscovering(): void {
   document.body.toggleAttribute("data-rediscovering", shown !== null);
   if (shown === periodDrawn?.shown) return;
   const before = periodDrawn;
-  periodDrawn = shown && {
-    shown,
-    fog: periodFog(shown.period, {
-      sightRadiusMeters: settingsInForce?.sightRadiusMeters ?? 100,
-      minimumVisibleSizePx: settingsInForce?.minimumVisibleSizePx ?? 12,
-    }),
-  };
+  // A Period is told only once the Settings are known (see `knownSettings`).
+  if (shown && !settingsInForce) throw new Error("A Period is shown before the Settings are known");
+  periodDrawn = shown && settingsInForce && { shown, fog: periodFog(shown.period, settingsInForce) };
   if (shown) {
     panels.dispatch("close");
     // The user asked for these days: the Current Position mustn't take the map away from them, nor the following,
@@ -731,7 +745,10 @@ function followRediscovering(): void {
 }
 
 const rediscovering = startRediscovering({
-  askPeriod: fetchPeriod,
+  async askPeriod(days, signal) {
+    const [period] = await Promise.all([fetchPeriod(days, signal), knownSettings()]);
+    return period;
+  },
   today,
   onChange() {
     rediscoverView.show(rediscovering.state);
