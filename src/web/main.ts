@@ -629,6 +629,11 @@ let settingsInForce: Settings | null = null;
 /** The Period shown, and its Fog, once drawn. */
 let periodDrawn: { shown: ShownPeriod; fog: PeriodFog } | null = null;
 let periodDrawPending = false;
+/**
+ * Whether the map has loaded its style, and so can take zones. Not `isStyleLoaded()`, which also waits for every tile
+ * in view: the Period must follow the map while it moves into places still loading.
+ */
+let mapLoaded = false;
 
 /** Whether the map shows a Period rather than the full map. */
 function periodShown(): boolean {
@@ -648,13 +653,16 @@ function mercatorView(): MercatorView {
   return { x0: (west + 180) / 360, y0: y(north), x1: (east + 180) / 360, y1: y(south), zoom };
 }
 
-/** Draws the Period's zones in view at the next frame: once, however often asked. */
+/**
+ * Draws the Period's zones in view at the next frame: once, however often asked. Before the map has loaded its style,
+ * it can't take them: they are drawn once it has.
+ */
 function drawPeriod(): void {
   if (periodDrawPending) return;
   periodDrawPending = true;
   requestAnimationFrame(() => {
     periodDrawPending = false;
-    if (!periodDrawn || !map.isStyleLoaded()) return;
+    if (!periodDrawn || !mapLoaded) return;
     const { shown, fog } = periodDrawn;
     showZones(map, fog.zonesAt(mercatorView(), shown.period.size - 1));
   });
@@ -745,6 +753,7 @@ map.on("move", () => {
   if (periodDrawn) drawPeriod();
 });
 map.on("load", () => {
+  mapLoaded = true;
   if (periodDrawn) drawPeriod();
 });
 document.addEventListener("keydown", (event) => {
