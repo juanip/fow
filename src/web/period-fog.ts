@@ -796,7 +796,14 @@ function within(px: number, py: number, ring: number[]): boolean {
   return inside;
 }
 
-/** Each ring with how deep it lies within the others, which never cross, and the one it lies directly within. */
+/** How many cells across, at most, the boxes of the rings are sorted into, to find which rings may lie around another. */
+const NEST_CELLS = 64;
+
+/**
+ * Each ring with how deep it lies within the others, which never cross, and the one it lies directly within: the
+ * smallest of those around it. The rings that may be around one are found by the cells of a grid its first vertex is
+ * in, which hold the rings whose boxes touch them.
+ */
 function nest(rings: number[][]): Nested[] {
   const items = rings.map((ring) => {
     let x0 = Infinity;
@@ -812,19 +819,52 @@ function nest(rings: number[][]): Nested[] {
     return { ring, area: Math.abs(areaOf(ring)), box: [x0, y0, x1, y1] as const, depth: 0, parent: -1 };
   });
   const largestFirst = items.map((_, at) => at).sort((a, b) => (items[b]?.area ?? 0) - (items[a]?.area ?? 0));
+  let width = 0;
+  let height = 0;
+  for (const { box } of items) {
+    width = Math.max(width, box[2]);
+    height = Math.max(height, box[3]);
+  }
+  const cellSize = Math.max(1, Math.max(width, height) / NEST_CELLS);
+  const columns = Math.floor(width / cellSize) + 1;
+  const rows = Math.floor(height / cellSize) + 1;
+  const cell = (x: number, y: number) =>
+    Math.min(rows - 1, Math.max(0, Math.floor(y / cellSize))) * columns +
+    Math.min(columns - 1, Math.max(0, Math.floor(x / cellSize)));
+  /** Each cell's rings, by their positions in `largestFirst`, from the largest. */
+  const cells = new Map<number, number[]>();
+  for (let position = 0; position < largestFirst.length; position++) {
+    const item = items[largestFirst[position] ?? 0];
+    if (!item) continue;
+    const [x0, y0, x1, y1] = item.box;
+    const first = cell(x0, y0);
+    const last = cell(x1, y1);
+    for (let row = Math.floor(first / columns); row <= Math.floor(last / columns); row++) {
+      for (let column = first % columns; column <= last % columns; column++) {
+        const at = row * columns + column;
+        const list = cells.get(at);
+        if (list) list.push(position);
+        else cells.set(at, [position]);
+      }
+    }
+  }
   for (let position = 0; position < largestFirst.length; position++) {
     const item = items[largestFirst[position] ?? 0];
     if (!item) continue;
     const px = item.ring[0] ?? 0;
     const py = item.ring[1] ?? 0;
-    // The smallest of the larger rings around it.
-    for (let larger = position - 1; larger >= 0; larger--) {
-      const around = items[largestFirst[larger] ?? 0];
+    const candidates = cells.get(cell(px, py)) ?? [];
+    // The smallest of the larger rings around it: the last of them before it, from the largest.
+    let from = candidates.length - 1;
+    while (from >= 0 && (candidates[from] ?? 0) >= position) from--;
+    for (let at = from; at >= 0; at--) {
+      const larger = largestFirst[candidates[at] ?? 0] ?? 0;
+      const around = items[larger];
       if (!around) continue;
       const [x0, y0, x1, y1] = around.box;
       if (px < x0 || px > x1 || py < y0 || py > y1) continue;
       if (within(px, py, around.ring)) {
-        item.parent = largestFirst[larger] ?? -1;
+        item.parent = larger;
         item.depth = around.depth + 1;
         break;
       }
