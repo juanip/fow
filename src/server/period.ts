@@ -52,29 +52,28 @@ export async function periodOf(pool: pg.Pool, settings: Settings, days: DayRange
      ), dated AS MATERIALIZED (
        ${withLocalDays("candidate")}
      ), period AS MATERIALIZED (
-       SELECT id, geom, recorded_at, continuous, live_session, day, time_zone,
-              (row_number() OVER (ORDER BY recorded_at, id) - 1)::int AS index
+       -- Each Point is known by its index in the order of the History, which keeps that order: the Legs tell the
+       -- Points they join by it.
+       SELECT (row_number() OVER (ORDER BY recorded_at, id) - 1)::int AS id,
+              geom, recorded_at, continuous, live_session, day, time_zone
          FROM dated
         WHERE day BETWEEN $2::date AND $3::date
      ), leg AS (
        ${legsArriving(consecutiveForLegs("period"), "$4")}
      ), inferred AS (
        ${inferredLegsArriving(consecutiveForInferredLegs("period"), "$5", "$7")}
-     ), joining AS (
-       SELECT previous_id, id, CASE WHEN fast THEN 'transit' ELSE 'explored' END AS kind FROM leg WHERE has_leg
+     ), joined AS (
+       SELECT previous_id AS from_index, id AS to_index, CASE WHEN fast THEN 'transit' ELSE 'explored' END AS kind
+         FROM leg
+        WHERE has_leg
         UNION ALL
        SELECT previous_id, id, 'inferred' FROM inferred
-     ), joined AS (
-       SELECT departure.index AS from_index, arrival.index AS to_index, joining.kind
-         FROM joining
-         JOIN period AS departure ON departure.id = joining.previous_id
-         JOIN period AS arrival ON arrival.id = joining.id
      )
-     SELECT (SELECT array_agg(ST_Y(geom) ORDER BY index) FROM period) AS lat,
-            (SELECT array_agg(ST_X(geom) ORDER BY index) FROM period) AS lon,
-            (SELECT array_agg(floor(extract(epoch FROM recorded_at))::float8 ORDER BY index) FROM period) AS seconds,
-            (SELECT array_agg(to_char(day, 'YYYY-MM-DD') ORDER BY index) FROM period) AS day,
-            (SELECT array_agg(time_zone ORDER BY index) FROM period) AS time_zone,
+     SELECT (SELECT array_agg(ST_Y(geom) ORDER BY id) FROM period) AS lat,
+            (SELECT array_agg(ST_X(geom) ORDER BY id) FROM period) AS lon,
+            (SELECT array_agg(floor(extract(epoch FROM recorded_at))::float8 ORDER BY id) FROM period) AS seconds,
+            (SELECT array_agg(to_char(day, 'YYYY-MM-DD') ORDER BY id) FROM period) AS day,
+            (SELECT array_agg(time_zone ORDER BY id) FROM period) AS time_zone,
             (SELECT array_agg(from_index ORDER BY to_index, from_index) FROM joined) AS leg_from,
             (SELECT array_agg(to_index ORDER BY to_index, from_index) FROM joined) AS leg_to,
             (SELECT array_agg(kind ORDER BY to_index, from_index) FROM joined) AS leg_kind`,
