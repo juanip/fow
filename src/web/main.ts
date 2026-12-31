@@ -666,16 +666,16 @@ async function knownSettings(): Promise<Settings> {
 let periodDrawn: { shown: ShownPeriod; fog: PeriodFog } | null = null;
 let drawnReplay: ReplayState | null = null;
 /**
- * The Period's zones last given to the map, whether the streets' names were shown for them, and when they last were.
- * While the Replay plays, the names follow the zones only now and then: working them out at every frame would slow the
- * map down.
+ * The Period's zones last given to the map, whether the streets' names were shown for them, and when the names last
+ * followed them and the zones were last worked out. While the Replay plays, the names follow the zones only now and
+ * then: working them out at every frame would slow the map down.
  */
 let periodZonesShown: FogQueryResult | null = null;
 let periodNamesShown = false;
 let periodNamesShownAt = -Infinity;
-let periodZonesShownAt = -Infinity;
+let periodZonesAskedAt = -Infinity;
 /**
- * How often, at most, the map takes in the zones while the Replay plays, and the streets' names follow the Explored
+ * How often, at most, the zones are worked out while the Replay plays, and the streets' names follow the Explored
  * Zone, in milliseconds. Paused, or once it ends, they are shown at once.
  */
 const PLAYING_ZONES_MS = 50;
@@ -711,16 +711,17 @@ function drawPeriod(): void {
     const { shown, fog } = periodDrawn;
     const { replay } = rediscovering.state;
     const now = performance.now();
-    // While the Replay plays, the map takes in new zones only so often, at most: each time, it loads their tiles anew.
-    // The next frame draws them, as they are then.
-    if (replay?.playing && now - periodZonesShownAt < PLAYING_ZONES_MS) return;
+    // While the Replay plays, the zones are worked out only so often, at most, whether they changed or not: even the
+    // same ones take a while to tell apart, and the map loads the tiles of new ones anew. A later frame draws them, as
+    // they are then.
+    if (replay?.playing && now - periodZonesAskedAt < PLAYING_ZONES_MS) return;
+    periodZonesAskedAt = now;
     const zones = fog.zonesAt(mercatorView(), replay?.moment ?? shown.period.size - 1);
     // Zones that show what was shown already aren't given to the map again.
     const names = !replay?.playing || now - periodNamesShownAt >= PLAYING_NAMES_MS;
     if (zones === periodZonesShown && (!names || periodNamesShown)) return;
     showZones(map, zones, { names });
     periodZonesShown = zones;
-    periodZonesShownAt = now;
     periodNamesShown = names;
     if (names) periodNamesShownAt = now;
   });
