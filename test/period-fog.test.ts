@@ -209,6 +209,8 @@ describe("A Period's Fog", () => {
     );
     const view = viewAround(far / 2, far / 2, 14);
 
+    // On the way to the Point it skips, which nothing else joins its start to, it doesn't grow either.
+    expect(clears(fog.zonesAt(view, 0.5), "explored", [0, far / 4])).toBe(false);
     const halfway = fog.zonesAt(view, 1.5);
     expect(clears(halfway, "explored", [0, far / 4])).toBe(false);
     expect(clears(halfway, "inferred", [(3 * far) / 4, (5 * far) / 8])).toBe(true);

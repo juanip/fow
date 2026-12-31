@@ -1,4 +1,4 @@
-import { timeZoneOf, type Period } from "../shared/period.ts";
+import { timeZoneOf, type Period, type PeriodLeg } from "../shared/period.ts";
 import { mercatorX, mercatorY } from "../shared/web-mercator.ts";
 import type { LatLon } from "./lat-lon.ts";
 import { arc, pointAlong, type Path } from "./period-arc.ts";
@@ -100,16 +100,28 @@ function placeAt(x: number, y: number): LatLon {
  *   Point before, the marker goes along it in the time since that Point (the last one at the anchor: the time stayed
  *   there isn't part of the way), but never longer than walking the distance from the anchor at 3 km/h. A flight thus
  *   takes as long as it took. Where nothing joins them, the marker jumps there, taking no time.
+ * - A Leg that skips Points (of Sporadic Sources) joins, as it would, each stretch between them that nothing of its own
+ *   joins: a flight with a photo on the way still takes as long as it took. A stretch's own Leg or Inferred Leg always
+ *   wins over it. The Leg itself clears whole once the marker gets to its end.
  * - The clock runs with the recorded time up to each stretch's end, jumping over what is shortened, and tells it in the
  *   time zone of the end nearer the marker.
  */
 export function replayOf(period: Period): Replay {
   const { size } = period;
+  const linkOf = (leg: PeriodLeg) => (leg.kind === "transit" ? TRANSITED : JOINED);
+  // What joins each Point with the one before: a Leg or an Inferred Leg of its own; or else, a Leg that skips Points
+  // and passes over both.
   const joined = new Uint8Array(size);
+  const passedOver = new Uint8Array(size);
   for (const leg of period.legs) {
-    if (leg.from !== leg.to - 1) continue;
-    joined[leg.to] = Math.max(joined[leg.to] ?? UNJOINED, leg.kind === "transit" ? TRANSITED : JOINED);
+    if (leg.from === leg.to - 1) joined[leg.to] = Math.max(joined[leg.to] ?? UNJOINED, linkOf(leg));
+    else {
+      for (let point = leg.from + 1; point <= leg.to; point++) {
+        passedOver[point] = Math.max(passedOver[point] ?? UNJOINED, linkOf(leg));
+      }
+    }
   }
+  for (let point = 1; point < size; point++) if (joined[point] === UNJOINED) joined[point] = passedOver[point] ?? UNJOINED;
 
   /** When the marker reaches each Point, in replay time; the anchor it stands at once there; and where it faces. */
   const reachedAt = new Float64Array(size);

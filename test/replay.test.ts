@@ -333,6 +333,77 @@ describe("Playing the Replay", () => {
     expect(replay().moment).toBe(2);
   });
 
+  describe("goes along a Leg that skips Points, on each stretch it covers that nothing of its own joins", () => {
+    // A flight of 1000 km east, from 10:00 to 14:00, skipping a photo, which nothing else joins.
+    const flight = (photo: SyntheticPoint, arrival: string) =>
+      periodOf([{ eastMeters: 0, at: "2024-05-01T10:00:00Z" }, photo, { eastMeters: 1_000_000, at: arrival }], [[0, 2, "transit"]]);
+
+    test("with a photo near the departure", async () => {
+      const { mode, time, replay } = await shown(
+        flight({ eastMeters: 0, northMeters: 300, at: "2024-05-01T11:30:00Z" }, "2024-05-01T14:00:00Z"),
+      );
+      // To the gate, 300 m as walked, then the flight as long as it took from there.
+      expect(replay().length).toBeCloseTo((300 / 3000) * HOUR + 2.5 * HOUR, -3);
+      mode.play();
+      expect(replay().moment).toBe(0);
+      playOn(time, replay(), (300 / 3000) * HOUR + 1.25 * HOUR);
+      expect(replay().moment).toBeCloseTo(1.5, 4);
+      expect(eastOf(replay())).toBeCloseTo(500_000, -3);
+    });
+
+    test("with a photo near the arrival", async () => {
+      const { mode, time, replay } = await shown(
+        flight({ eastMeters: 1_000_000, northMeters: 300, at: "2024-05-01T14:05:00Z" }, "2024-05-01T14:10:00Z"),
+      );
+      // The flight as long as it took, then 5 minutes on, quicker than walking 300 m.
+      expect(replay().length).toBeCloseTo(4 * HOUR + 10 * MINUTE, -3);
+      mode.play();
+      playOn(time, replay(), (4 * HOUR + 5 * MINUTE) / 2);
+      expect(replay().moment).toBeCloseTo(0.5, 4);
+      expect(eastOf(replay())).toBeCloseTo(500_000, -3);
+    });
+
+    test("with two photos on the way", async () => {
+      const { mode, time, replay } = await shown(
+        periodOf(
+          [
+            { eastMeters: 0, at: "08:00" },
+            { eastMeters: 1000, at: "08:10" },
+            { eastMeters: 2000, at: "08:20" },
+            { eastMeters: 3000, at: "08:30" },
+          ],
+          [[0, 3, "explored"]],
+        ),
+      );
+      expect(replay().length).toBe(30 * MINUTE);
+      mode.play();
+      playOn(time, replay(), 15 * MINUTE);
+      expect(replay().moment).toBeCloseTo(1.5, 4);
+      expect(eastOf(replay())).toBeCloseTo(1500, 0);
+    });
+
+    test("a stretch keeping what joins it of its own", async () => {
+      // A photo 30 m from the departure, joined to it by an Inferred Leg: skipped, as it would be without the flight.
+      const { mode, replay } = await shown(
+        periodOf(
+          [
+            { eastMeters: 0, at: "2024-05-01T10:00:00Z" },
+            { eastMeters: 0, northMeters: 30, at: "2024-05-01T10:10:00Z" },
+            { eastMeters: 1_000_000, at: "2024-05-01T14:00:00Z" },
+          ],
+          [
+            [0, 1, "inferred"],
+            [0, 2, "transit"],
+          ],
+        ),
+      );
+      expect(replay().length).toBeCloseTo(3 * HOUR + 50 * MINUTE, -3);
+      mode.play();
+      expect(replay().moment).toBe(1);
+      expect(eastOf(replay())).toBeCloseTo(0, 0);
+    });
+  });
+
   test("a Period of a single Point plays at once to its end", async () => {
     const { mode, time, replay } = await shown(periodOf([{ eastMeters: 0, at: "08:00" }]));
     expect(replay()).toMatchObject({ length: 0, at: 0, moment: 0, playing: false });
