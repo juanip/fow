@@ -20,6 +20,7 @@ function periodOf(size: number): Period {
       back: Array.from({ length: Math.max(size - 1, 0) }, () => 1),
       kinds: "e".repeat(Math.max(size - 1, 0)),
     },
+    places: { id: [], kinds: "", lat: [], lon: [], name: [], point: [], leg: [], along: [] },
   });
 }
 

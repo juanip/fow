@@ -1,12 +1,12 @@
 import { expect } from "vitest";
 import type { App } from "../../src/server/app.ts";
-import { expandPeriod, pointOf, type CompactPeriod, type PeriodPoint } from "../../src/shared/period.ts";
+import { expandPeriod, knownAt, pointOf, type CompactPeriod, type PeriodPoint } from "../../src/shared/period.ts";
 import type { ZoneKind } from "../../src/shared/zone-kind.ts";
 import { withClient } from "./database.ts";
 
 /** Asks the API for a Period, sending whatever the query holds. */
 export function sendPeriod(app: App, query: Record<string, string>, headers: Record<string, string> = {}) {
-  return app.inject({ method: "GET", url: "/api/period", query, headers });
+  return app.inject({ method: "GET", url: "/api/period", query: { lang: "es", ...query }, headers });
 }
 
 /** A Leg or an Inferred Leg as a test tells it: from where to where (latitude, longitude), and its kind. */
@@ -69,4 +69,38 @@ export function storedLegs(databaseUrl: string): Promise<ToldLeg[]> {
 /** Legs told as one line each, sorted, for comparing sets of them. */
 export function linesOf(legs: readonly ToldLeg[]): string[] {
   return legs.map(({ from, to, kind }) => `${kind} ${from.join(",")} → ${to.join(",")}`).sort();
+}
+
+/** A Known Place of a Period as a test tells it: what it is called, and where the Point or the Leg that made it known is. */
+export interface ToldPlace {
+  name: string;
+  kind: string;
+  /** The Point that made it known, by its position (latitude, longitude), or the Leg, by where it leaves and arrives. */
+  madeBy: { point: [number, number] } | { leg: { from: [number, number]; to: [number, number] }; along: number };
+  /** When the Replay's marker has cleared enough for it to be known: a Point's index, and the fraction on to the next. */
+  moment: number;
+}
+
+/** The Known Places of the Period of these days, in the language asked for, in the order the API gives them. */
+export async function askPlaces(app: App, from: string, to: string, lang = "es"): Promise<ToldPlace[]> {
+  const response = await sendPeriod(app, { from, to, lang });
+  expect(response.statusCode, response.body).toBe(200);
+  const period = expandPeriod(response.json<CompactPeriod>());
+  const positionOf = (index: number): [number, number] => near([period.lat[index] ?? Number.NaN, period.lon[index] ?? Number.NaN]);
+  return period.places.map((place) => {
+    const leg = period.legs[place.leg];
+    return {
+      name: place.name,
+      kind: place.kind,
+      madeBy: leg
+        ? { leg: { from: positionOf(leg.from), to: positionOf(leg.to) }, along: place.along }
+        : { point: positionOf(place.point) },
+      moment: knownAt(period, place),
+    };
+  });
+}
+
+/** The names of the Known Places of the Period of these days, sorted. */
+export async function placeNames(app: App, from: string, to: string, lang = "es"): Promise<string[]> {
+  return (await askPlaces(app, from, to, lang)).map((place) => place.name).sort();
 }

@@ -200,7 +200,11 @@ function importRangeOf({ from, to }: { from?: string; to?: string }): ImportRang
 }
 
 const periodSchema = {
-  querystring: { type: "object", required: ["from", "to"], properties: { from: dayProperty, to: dayProperty } },
+  querystring: {
+    type: "object",
+    required: ["from", "to", "lang"],
+    properties: { from: dayProperty, to: dayProperty, lang: languageProperty },
+  },
 } as const;
 
 const gzipped = promisify(gzip);
@@ -650,12 +654,12 @@ export async function buildApp(options: AppOptions): Promise<App> {
   );
 
   // The Period of the days given, both included: its Points and what joins them, as if they were the only ones of the
-  // History, written compactly. It may be the whole History: compressed, if the client takes it so.
-  app.get<{ Querystring: { from: string; to: string } }>("/api/period", { schema: periodSchema }, async (request, reply) => {
-    const { from, to } = request.query;
+  // History, and the Known Places they make, named in the language asked for, written compactly. It may be the whole History: compressed, if the client takes it so.
+  app.get<{ Querystring: { from: string; to: string; lang: NameLanguage } }>("/api/period", { schema: periodSchema }, async (request, reply) => {
+    const { from, to, lang } = request.query;
     if (!isDay(from) || !isDay(to)) return reply.code(400).send({ error: "A Period's days must be days of the calendar" });
     if (from > to) return reply.code(400).send({ error: "A Period can't end before it starts" });
-    const body = JSON.stringify(await periodOf(pool, settings, { from, to }));
+    const body = JSON.stringify(await periodOf(pool, settings, { from, to }, lang));
     reply.type("application/json").header("vary", "accept-encoding");
     if (!takesGzip(request.headers["accept-encoding"])) return reply.send(body);
     return reply.header("content-encoding", "gzip").send(await gzipped(body));
