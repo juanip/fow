@@ -72,6 +72,15 @@ describe("a print", () => {
     expect(print && ageOf(print, 1700)).toBe(1200);
   });
 
+  // The Replay's marker leaves prints that go sooner, which the Skin's paints read as ageing through their whole life.
+  test("left to go sooner ages through the whole of a print's life in the time it is given", () => {
+    const [print] = walked([500]).prints;
+    const sooner = print && { ...print, life: PRINT_LIFE / 2 };
+
+    expect(sooner && ageOf(sooner, 500 + 750)).toBe(1500);
+    expect(sooner && ageOf(sooner, 500 + 1500)).toBe(PRINT_LIFE);
+  });
+
   test("while moving, no more than three show at once", () => {
     const trail = walked([0, 1000, 2000, 3000, 4000]);
 

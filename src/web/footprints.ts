@@ -28,6 +28,8 @@ export interface Print {
   side: Side;
   /** When it was left. */
   bornAt: number;
+  /** How long it shows, in milliseconds, when it goes sooner than the usual: it ages through its whole life in that. */
+  life?: number;
 }
 
 /** How the marker's two feet stand: side by side, or one of them a step ahead. */
@@ -62,8 +64,12 @@ export function heard(trail: Trail, at: number, moving: boolean): Trail {
 /** Whether the explorer is taken to be moving at `now`. */
 const isMoving = (trail: Trail, now: number): boolean => trail.movingUntil !== null && now < trail.movingUntil;
 
-/** How old the print is at `now`, in milliseconds. */
-export const ageOf = (print: Print, now: number): number => now - print.bornAt;
+/**
+ * How old the print is at `now`, in milliseconds, as the Skin reads it: a print that shows for less than the usual
+ * time is as old as it would be at the usual pace, so that it still ages through all of its look.
+ */
+export const ageOf = (print: Print, now: number): number =>
+  print.life === undefined ? now - print.bornAt : ((now - print.bornAt) * PRINT_LIFE) / print.life;
 
 /**
  * The trail at `now`, with the explorer where they are (`null` while the Current Position is unknown): the prints gone
