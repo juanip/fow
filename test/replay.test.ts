@@ -1,0 +1,388 @@
+import { describe, expect, test } from "vitest";
+import { compactPeriod, expandPeriod, type Period, type PeriodLeg } from "../src/shared/period.ts";
+import type { ZoneKind } from "../src/shared/zone-kind.ts";
+import { startRediscovering, type Rediscovering, type ReplayState } from "../src/web/rediscovering.ts";
+import { MINUTE, HOUR, DAY } from "../src/web/replay.ts";
+
+/** The Earth's mean radius, as the distances of the Replay take it. */
+const GLOBE_RADIUS_METERS = 6_371_009;
+/** Degrees of longitude along the equator, or of latitude anywhere, that `meters` span. */
+const degrees = (meters: number) => (meters / GLOBE_RADIUS_METERS) * (180 / Math.PI);
+
+const BUENOS_AIRES = "America/Argentina/Buenos_Aires";
+const MADRID = "Europe/Madrid";
+
+/** A synthetic Point: how far east of where the Period starts, on the equator, and when, in Buenos Aires' time. */
+interface SyntheticPoint {
+  eastMeters: number;
+  northMeters?: number;
+  /** As `HH:MM` on 1 May 2024, Buenos Aires' time (UTC−3), or a whole moment as `toISOString` writes it. */
+  at: string;
+  timeZone?: string;
+}
+
+/** The moment a synthetic Point was recorded, in milliseconds since 1970. */
+const momentOf = (at: string) => Date.parse(at.length === 5 ? `2024-05-01T${at}:00-03:00` : at);
+
+/** A synthetic Period of these Points, joined by these Legs and Inferred Legs (`[from, to, kind]`). */
+function periodOf(points: readonly SyntheticPoint[], legs: readonly (readonly [number, number, ZoneKind])[] = []): Period {
+  return expandPeriod(
+    compactPeriod(
+      {
+        lat: points.map((point) => degrees(point.northMeters ?? 0)),
+        lon: points.map((point) => degrees(point.eastMeters)),
+        seconds: points.map((point) => momentOf(point.at) / 1000),
+        day: points.map(() => "2024-05-01"),
+        timeZone: points.map((point) => point.timeZone ?? BUENOS_AIRES),
+      },
+      legs.map(([from, to, kind]): PeriodLeg => ({ from, to, kind })),
+    ),
+  );
+}
+
+/** Joins each Point of `count` with the one before it, by a Leg of this kind. */
+const chained = (count: number, kind: ZoneKind = "explored") =>
+  Array.from({ length: count - 1 }, (_, index) => [index, index + 1, kind] as const);
+
+/** A time the test lets go by: frames come only when it does, every 10 ms of it. */
+class FakeTime {
+  now = 0;
+  private next = 0;
+  private readonly frames = new Map<number, () => void>();
+
+  readonly time = {
+    now: () => this.now,
+    nextFrame: (callback: () => void) => {
+      const id = ++this.next;
+      this.frames.set(id, callback);
+      return () => {
+        this.frames.delete(id);
+      };
+    },
+  };
+
+  /** Lets `ms` milliseconds go by. */
+  pass(ms: number): void {
+    const end = this.now + ms;
+    while (this.now < end) {
+      this.now = Math.min(end, this.now + 10);
+      const due = [...this.frames.values()];
+      this.frames.clear();
+      for (const frame of due) frame();
+    }
+  }
+
+  /** How many frames are asked for and not yet come. */
+  get waiting(): number {
+    return this.frames.size;
+  }
+}
+
+/** Lets every promise pending settle. */
+const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+/** The mode, with this Period shown, as it opens. */
+async function shown(period: Period): Promise<{ mode: Rediscovering; time: FakeTime; replay: () => ReplayState }> {
+  const time = new FakeTime();
+  const answers: ((period: Period) => void)[] = [];
+  const mode = startRediscovering({
+    askPeriod: () =>
+      new Promise<Period>((resolve) => {
+        answers.push(resolve);
+      }),
+    today: () => "2024-05-20",
+    time: time.time,
+  });
+  mode.open();
+  mode.choose({ from: "2024-05-01", to: "2024-05-01" });
+  mode.accept();
+  answers.at(-1)?.(period);
+  await settle();
+  const replay = () => {
+    const { replay } = mode.state;
+    if (!replay) throw new Error("No Replay");
+    return replay;
+  };
+  return { mode, time, replay };
+}
+
+/** Lets `replayMs` of the Replay go by, at the speed it plays at. */
+function playOn(time: FakeTime, replay: ReplayState, replayMs: number): void {
+  const speed = replay.speeds[replay.speed] ?? Number.NaN;
+  time.pass((replayMs / speed) * 1000);
+}
+
+/** How far east of where the Period starts the marker is, in meters. */
+const eastOf = (replay: ReplayState) => (replay.marker.position.lon * Math.PI * GLOBE_RADIUS_METERS) / 180;
+
+describe("Playing the Replay", () => {
+  // Home, then a walk of 1 km east in 10 minutes.
+  const walk = () =>
+    periodOf(
+      [
+        { eastMeters: 0, at: "08:00" },
+        { eastMeters: 1000, at: "08:10" },
+      ],
+      chained(2),
+    );
+
+  test("opens all cleared and paused, at its last Point", async () => {
+    const { replay } = await shown(walk());
+    expect(replay()).toMatchObject({ playing: false, at: 10 * MINUTE, length: 10 * MINUTE, moment: 1 });
+    expect(eastOf(replay())).toBeCloseTo(1000, 0);
+    expect(replay().clock).toEqual({ time: momentOf("08:10"), timeZone: BUENOS_AIRES });
+  });
+
+  test("play covers the map and starts from the first Point", async () => {
+    const { mode, replay } = await shown(walk());
+    mode.play();
+    expect(replay()).toMatchObject({ playing: true, at: 0, moment: 0 });
+    expect(eastOf(replay())).toBeCloseTo(0, 0);
+    expect(replay().clock.time).toBe(momentOf("08:00"));
+  });
+
+  test("advances the marker gradually along a Leg, clearing as it goes, the clock running with it", async () => {
+    const { mode, time, replay } = await shown(walk());
+    mode.play();
+    playOn(time, replay(), 5 * MINUTE);
+    expect(replay().moment).toBeCloseTo(0.5, 6);
+    expect(eastOf(replay())).toBeCloseTo(500, 0);
+    expect(replay().marker.heading).toBeCloseTo(90, 3);
+    expect(replay().clock.time).toBeCloseTo(momentOf("08:05"), -1);
+  });
+
+  test("ends all cleared and paused, asking for no more frames, and play then starts again", async () => {
+    const { mode, time, replay } = await shown(walk());
+    mode.play();
+    playOn(time, replay(), 15 * MINUTE);
+    expect(replay()).toMatchObject({ playing: false, at: 10 * MINUTE, moment: 1 });
+    expect(time.waiting).toBe(0);
+
+    mode.play();
+    expect(replay()).toMatchObject({ playing: true, at: 0, moment: 0 });
+  });
+
+  test("pausing keeps the moment, and play goes on from it", async () => {
+    const { mode, time, replay } = await shown(walk());
+    mode.play();
+    playOn(time, replay(), 3 * MINUTE);
+    mode.pause();
+    const paused = replay();
+    expect(paused.playing).toBe(false);
+    expect(paused.moment).toBeCloseTo(0.3, 6);
+    time.pass(60_000);
+    expect(replay()).toBe(paused);
+    expect(time.waiting).toBe(0);
+
+    mode.play();
+    expect(replay().moment).toBeCloseTo(0.3, 6);
+    playOn(time, replay(), 2 * MINUTE);
+    expect(replay().moment).toBeCloseTo(0.5, 6);
+  });
+
+  test("skips a Point within 50 m of where the marker stopped: it clears at once, without moving the marker", async () => {
+    const { mode, replay } = await shown(
+      periodOf(
+        [
+          { eastMeters: 0, at: "08:00" },
+          { eastMeters: 45, at: "08:30" },
+          { eastMeters: 1000, at: "08:40" },
+        ],
+        chained(3),
+      ),
+    );
+    // Only the walk from the second Point: 10 minutes.
+    expect(replay().length).toBe(10 * MINUTE);
+    mode.play();
+    expect(replay().moment).toBe(1);
+    expect(eastOf(replay())).toBeCloseTo(0, 0);
+  });
+
+  test("goes to a Point past 50 m from where the marker stopped, as walked", async () => {
+    const { replay } = await shown(
+      periodOf(
+        [
+          { eastMeters: 0, at: "08:00" },
+          { eastMeters: 55, at: "08:30" },
+          { eastMeters: 1000, at: "08:40" },
+        ],
+        chained(3),
+      ),
+    );
+    // 55 m at 3 km/h, and then 10 minutes.
+    expect(replay().length).toBeCloseTo((55 / 3000) * HOUR + 10 * MINUTE, -3);
+  });
+
+  test("counts a departure from the last Point where the marker stopped, not the first, the clock jumping over the stay", async () => {
+    const { mode, time, replay } = await shown(
+      periodOf(
+        [
+          { eastMeters: 0, at: "08:00" },
+          { eastMeters: 10, at: "08:30" },
+          { eastMeters: 5, at: "08:50" },
+          { eastMeters: 1000, at: "09:00" },
+        ],
+        chained(4),
+      ),
+    );
+    // Not the 20 minutes of walking 1 km: the explorer left at 08:50.
+    expect(replay().length).toBe(10 * MINUTE);
+    mode.play();
+    expect(replay().clock.time).toBe(momentOf("08:50"));
+    playOn(time, replay(), 5 * MINUTE);
+    expect(replay().clock.time).toBeCloseTo(momentOf("08:55"), -1);
+  });
+
+  test("never takes a stretch longer than walking it at 3 km/h, the clock jumping over the rest", async () => {
+    const { mode, time, replay } = await shown(
+      periodOf(
+        [
+          { eastMeters: 0, at: "08:00" },
+          { eastMeters: 300, at: "10:00" },
+        ],
+        chained(2),
+      ),
+    );
+    expect(replay().length).toBeCloseTo(6 * MINUTE, -2);
+    mode.play();
+    playOn(time, replay(), 3 * MINUTE);
+    expect(replay().moment).toBeCloseTo(0.5, 4);
+    expect(replay().clock.time).toBeCloseTo(momentOf("09:57"), -2);
+  });
+
+  test("takes a flight as long as it took, telling the time where the marker is", async () => {
+    const { mode, time, replay } = await shown(
+      periodOf(
+        [
+          { eastMeters: 0, at: "2024-05-01T12:00:00Z" },
+          { eastMeters: 1_000_000, at: "2024-05-01T14:00:00Z", timeZone: MADRID },
+        ],
+        chained(2, "transit"),
+      ),
+    );
+    expect(replay().length).toBe(2 * HOUR);
+    mode.play();
+    playOn(time, replay(), 30 * MINUTE);
+    expect(replay().clock).toEqual({ time: expect.closeTo(Date.parse("2024-05-01T12:30:00Z"), -1) as number, timeZone: BUENOS_AIRES });
+    playOn(time, replay(), 60 * MINUTE);
+    expect(replay().clock.timeZone).toBe(MADRID);
+    expect(eastOf(replay())).toBeCloseTo(750_000, -3);
+  });
+
+  test("moves the marker along a Transit Leg however short", async () => {
+    const { mode, time, replay } = await shown(
+      periodOf(
+        [
+          { eastMeters: 0, at: "08:00" },
+          { eastMeters: 20, at: "08:01" },
+        ],
+        chained(2, "transit"),
+      ),
+    );
+    expect(replay().length).toBeCloseTo((20 / 3000) * HOUR, -2);
+    mode.play();
+    playOn(time, replay(), replay().length / 2);
+    expect(eastOf(replay())).toBeCloseTo(10, 0);
+  });
+
+  test("jumps where nothing joins two Points, taking no time", async () => {
+    const { mode, time, replay } = await shown(
+      periodOf(
+        [
+          { eastMeters: 0, at: "08:00" },
+          { eastMeters: 2000, at: "09:00" },
+          { eastMeters: 3000, at: "09:10" },
+        ],
+        [[1, 2, "explored"]],
+      ),
+    );
+    expect(replay().length).toBe(10 * MINUTE);
+    mode.play();
+    expect(replay().moment).toBe(1);
+    expect(eastOf(replay())).toBeCloseTo(2000, 0);
+    expect(replay().clock.time).toBe(momentOf("09:00"));
+    playOn(time, replay(), 5 * MINUTE);
+    expect(eastOf(replay())).toBeCloseTo(2500, 0);
+  });
+
+  test("goes along Inferred Legs, and reaches the end of a Leg skipping Points as it reaches its last Point", async () => {
+    // A walk with a photo taken halfway, aside: the Leg skips it, and Inferred Legs join it.
+    const { mode, time, replay } = await shown(
+      periodOf(
+        [
+          { eastMeters: 0, at: "08:00" },
+          { eastMeters: 500, northMeters: 100, at: "08:05" },
+          { eastMeters: 1000, at: "08:10" },
+        ],
+        [
+          [0, 1, "inferred"],
+          [1, 2, "inferred"],
+          [0, 2, "explored"],
+        ],
+      ),
+    );
+    expect(replay().length).toBe(10 * MINUTE);
+    mode.play();
+    playOn(time, replay(), 5 * MINUTE);
+    expect(replay().moment).toBeCloseTo(1, 6);
+    expect(eastOf(replay())).toBeCloseTo(500, 0);
+    playOn(time, replay(), 2.5 * MINUTE);
+    // Halfway to the last Point: the Leg that skips the photo clears only once it is reached.
+    expect(replay().moment).toBeCloseTo(1.5, 6);
+    playOn(time, replay(), 5 * MINUTE);
+    expect(replay().moment).toBe(2);
+  });
+
+  test("a Period of a single Point plays at once to its end", async () => {
+    const { mode, time, replay } = await shown(periodOf([{ eastMeters: 0, at: "08:00" }]));
+    expect(replay()).toMatchObject({ length: 0, at: 0, moment: 0, playing: false });
+    mode.play();
+    time.pass(100);
+    expect(replay()).toMatchObject({ at: 0, moment: 0, playing: false });
+    expect(time.waiting).toBe(0);
+  });
+
+  test("leaving stops it", async () => {
+    const { mode, time } = await shown(walk());
+    mode.play();
+    mode.leave();
+    expect(mode.state.replay).toBeNull();
+    expect(time.waiting).toBe(0);
+  });
+});
+
+describe("The Replay's starting speed", () => {
+  /**
+   * A Replay that lasts `length`: flights back and forth, each of a day at most, which take as long as they took
+   * (walking 1000 km would take longer).
+   */
+  const lasting = (length: number) => {
+    const flights = Math.ceil(length / DAY);
+    const start = Date.parse("2024-05-01T12:00:00Z");
+    const points = Array.from({ length: flights + 1 }, (_, index) => ({
+      eastMeters: index % 2 === 0 ? 0 : 1_000_000,
+      at: new Date(start + (index * length) / flights).toISOString(),
+    }));
+    return periodOf(points, chained(points.length, "transit"));
+  };
+
+  test.each([
+    ["half an hour", 30 * MINUTE, 1 * MINUTE],
+    ["half a day", 12 * HOUR, 30 * MINUTE],
+    ["a day", DAY, HOUR],
+    ["a week", 7 * DAY, 6 * HOUR],
+    ["a month", 30 * DAY, DAY],
+    ["a year", 365 * DAY, 7 * DAY],
+    ["ten years", 3650 * DAY, 90 * DAY],
+  ])("brings a Replay of %s nearest to 30 seconds", async (_case, length, speed) => {
+    const { replay } = await shown(lasting(length));
+    expect(replay().speeds[replay().speed]).toBe(speed);
+  });
+
+  test("is one of the spec's steps, with one more at an end only when it is far from them", async () => {
+    const steps = [5, 15, 30].map((minutes) => minutes * MINUTE).concat([1, 3, 6, 12].map((hours) => hours * HOUR), [DAY, 3 * DAY, 7 * DAY, 30 * DAY]);
+    expect((await shown(lasting(DAY))).replay().speeds).toEqual(steps);
+    expect((await shown(lasting(10 * MINUTE))).replay().speeds).toEqual([MINUTE, ...steps]);
+    expect((await shown(lasting(3650 * DAY))).replay().speeds).toEqual([...steps, 90 * DAY]);
+  });
+});

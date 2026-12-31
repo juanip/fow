@@ -88,3 +88,10 @@ export function cut(path: Path, fraction: number): Path {
   }
   return out;
 }
+
+/** Where a path is `fraction` of its length along it, on the map: its x, y and latitude. */
+export function pointAlong(path: Path, fraction: number): { x: number; y: number; lat: number } {
+  const part = cut(path, Math.min(1, fraction));
+  const last = part.x.length - 1;
+  return { x: part.x[last] ?? 0, y: part.y[last] ?? 0, lat: part.lat[last] ?? 0 };
+}

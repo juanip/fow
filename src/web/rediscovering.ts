@@ -1,5 +1,6 @@
 import { expandPeriod, type CompactPeriod, type Period } from "../shared/period.ts";
 import type { RequestFailure } from "./map-editing.ts";
+import { replayOf, speedsFor, type Replay, type ReplayMoment } from "./replay.ts";
 
 /** A range of local days, both included, as `YYYY-MM-DD`; a day the user hasn't given yet is empty. */
 export interface DayRange {
@@ -52,6 +53,40 @@ export interface ShownPeriod {
  */
 export type RediscoveringStep = "off" | "choosing" | "shown";
 
+/** The Replay of the Period shown: where it is, whether it plays, at what speed, and what it shows there. */
+export interface ReplayState extends ReplayMoment {
+  /** How long it lasts, and the moment of it shown, in replay time (milliseconds). */
+  readonly length: number;
+  readonly at: number;
+  readonly playing: boolean;
+  /** The speeds it can play at, in replay time per second, slowest first, and the index of the one it plays at. */
+  readonly speeds: readonly number[];
+  readonly speed: number;
+}
+
+/**
+ * The time the Replay plays in: what time it is, in milliseconds, and a way to be called at the next frame drawn,
+ * which gives a way to cancel it.
+ */
+export interface ReplayTime {
+  now(): number;
+  nextFrame(callback: () => void): () => void;
+}
+
+/** The page's time: its clock, and its frames. */
+const PAGE_TIME: ReplayTime = {
+  now: () => performance.now(),
+  nextFrame(callback) {
+    const frame = requestAnimationFrame(callback);
+    return () => {
+      cancelAnimationFrame(frame);
+    };
+  },
+};
+
+/** The longest a frame may take, in milliseconds, before the Replay counts it as shorter: it never leaps ahead. */
+const LONGEST_FRAME_MS = 250;
+
 /** What rediscovering shows. */
 export interface RediscoveringState {
   readonly step: RediscoveringStep;
@@ -63,6 +98,8 @@ export interface RediscoveringState {
   readonly problem: PeriodProblem | null;
   /** The Period on the map, while one is: never one without Points. */
   readonly shown: ShownPeriod | null;
+  /** The Replay of the Period on the map, while one is. */
+  readonly replay: ReplayState | null;
 }
 
 /** Rediscovering a Period: its steps, as the page tells what the user does. */
@@ -78,6 +115,10 @@ export interface Rediscovering {
   close(): void;
   /** The user left: the full map comes back, and everything but the days chosen is dropped. */
   leave(): void;
+  /** The user asked to play the Replay: from where it is, or from its first Point once it has ended. */
+  play(): void;
+  /** The user asked to pause the Replay: the moment shown stays. */
+  pause(): void;
 }
 
 /** The day `days` before `day`, both as `YYYY-MM-DD`. */
@@ -95,20 +136,29 @@ const STARTING_DAYS = 7;
  * the map, and keeps everything in memory only: reloading the page starts it off.
  *
  * An answer for days changed since, or once the dialog closed or the user left, is dropped, and its request cancelled.
+ *
+ * A Period opens all cleared, its Replay paused at its end. While it plays, the Replay moves on at every frame `time`
+ * gives (the page's, unless told), by the time gone since the frame before, at its speed, and stops at its end.
  */
 export function startRediscovering(options: {
   askPeriod: (days: DayRange, signal: AbortSignal) => Promise<Period>;
   today: () => string;
   onChange?: () => void;
+  time?: ReplayTime;
 }): Rediscovering {
-  const { askPeriod, today, onChange = () => undefined } = options;
+  const { askPeriod, today, onChange = () => undefined, time = PAGE_TIME } = options;
   let state: RediscoveringState = {
     step: "off",
     days: { from: "", to: "" },
     asking: false,
     problem: null,
     shown: null,
+    replay: null,
   };
+  /** The Replay of the Period shown, the frame it waits for while it plays, and when the frame before came. */
+  let replay: Replay | null = null;
+  let cancelFrame: (() => void) | null = null;
+  let lastFrame = 0;
   let opened = false;
   /** The request for the Period last asked for, if it hasn't been answered. */
   let request: AbortController | null = null;
@@ -121,6 +171,30 @@ export function startRediscovering(options: {
   const cancel = () => {
     request?.abort();
     request = null;
+  };
+
+  /** The Replay's state at `at`, in replay time, as it plays or not, at its speed. */
+  const replayAt = (at: number, playing: boolean, speeds: Pick<ReplayState, "speeds" | "speed">): ReplayState | null =>
+    replay && { ...replay.at(at), length: replay.length, at, playing, speeds: speeds.speeds, speed: speeds.speed };
+
+  const stopFrames = () => {
+    cancelFrame?.();
+    cancelFrame = null;
+  };
+
+  const nextFrame = () => {
+    cancelFrame = time.nextFrame(() => {
+      cancelFrame = null;
+      const now = time.now();
+      const shown = state.replay;
+      if (!shown?.playing || !replay) return;
+      const elapsed = Math.min(LONGEST_FRAME_MS, Math.max(0, now - lastFrame));
+      lastFrame = now;
+      const at = Math.min(replay.length, shown.at + (elapsed / 1000) * (shown.speeds[shown.speed] ?? 0));
+      const playing = at < replay.length;
+      if (playing) nextFrame();
+      update({ replay: replayAt(at, playing, shown) });
+    });
   };
 
   const ask = (days: DayRange) => {
@@ -136,8 +210,18 @@ export function startRediscovering(options: {
     askPeriod(days, controller.signal).then(
       (period) => {
         if (!stillWanted()) return;
-        if (period.size === 0) update({ asking: false, problem: { reason: "empty" } });
-        else update({ step: "shown", asking: false, shown: { days, period } });
+        if (period.size === 0) {
+          update({ asking: false, problem: { reason: "empty" } });
+          return;
+        }
+        stopFrames();
+        replay = replayOf(period);
+        update({
+          step: "shown",
+          asking: false,
+          shown: { days, period },
+          replay: replayAt(replay.length, false, speedsFor(replay.length)),
+        });
       },
       (reason: unknown) => {
         if (!stillWanted()) return;
@@ -179,7 +263,22 @@ export function startRediscovering(options: {
     leave() {
       if (state.step === "off") return;
       cancel();
-      update({ step: "off", asking: false, problem: null, shown: null });
+      stopFrames();
+      replay = null;
+      update({ step: "off", asking: false, problem: null, shown: null, replay: null });
+    },
+    play() {
+      const shown = state.replay;
+      if (!shown || shown.playing) return;
+      lastFrame = time.now();
+      nextFrame();
+      update({ replay: replayAt(shown.at >= shown.length ? 0 : shown.at, true, shown) });
+    },
+    pause() {
+      const shown = state.replay;
+      if (!shown?.playing) return;
+      stopFrames();
+      update({ replay: { ...shown, playing: false } });
     },
   };
 }
