@@ -1360,7 +1360,8 @@ body[data-rediscovering] #compass {
   font-style: italic;
 }
 
-#rediscover .see:disabled {
+/* While its days are being prepared: it stays focusable, so that the focus isn't lost. */
+#rediscover .see[aria-disabled="true"] {
   opacity: 0.55;
   cursor: progress;
 }

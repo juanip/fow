@@ -893,6 +893,9 @@ function followRediscovering(): void {
     framePeriod(shown.period);
     drawPeriod();
     drawCurrentPosition();
+    // The Journal, where the dialog was opened from, gives way to the bar: the focus goes to its play button. A Period
+    // changed from the bar leaves it on the bar.
+    if (!before) required("#period-bar .play").focus();
   } else {
     showFootprints(map, drawnPrints);
     drawCurrentPosition();

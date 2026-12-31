@@ -262,7 +262,8 @@ export function setUpRediscoverView(
     if (from.value !== state.days.from) from.value = state.days.from;
     if (to.value !== state.days.to) to.value = state.days.to;
     form.toggleAttribute("aria-busy", state.asking);
-    see.disabled = state.asking;
+    // Disabled, the focused button would drop the focus: it tells it instead, and asking twice does nothing.
+    see.setAttribute("aria-disabled", String(state.asking));
     progress.hidden = !state.asking;
     if (state.asking) {
       status.textContent = now.rediscoverPreparing;
