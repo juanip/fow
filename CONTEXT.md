@@ -161,3 +161,11 @@ _Avoid_: Label, alias, custom name
 **Fog as of Date**:
 The Fog computed only from Points recorded up to a given date; the current state is the Fog as of today.
 _Avoid_: Snapshot, historical view
+
+**Period**:
+A range of days, both included, that the user limits the map to, counted in the local time of where each Point was recorded: the map shows only what the Points recorded on them clear, as if the rest of the History didn't exist, whether or not those places were explored before. A Leg or an Inferred Leg with an end outside it doesn't count, and only the places its own Points make known show their names. It changes neither the History nor the Journal. Unlike the Fog as of Date, it leaves out what came before its first day.
+_Avoid_: Import Range (which limits what an Import brings), date filter, window
+
+**Replay**:
+The animation of how the Fog of a Period cleared: it starts with everything covered and clears it in the order the Points were recorded, following a marker of where the user was, which never stands still: the time the user stayed in one place (within 50 m) is skipped, and a stretch that took longer than walking it at 3 km/h counts as walked at that speed. The clock shown tells the local time there, and jumps over what is skipped. The user can pause it, take it to any moment of the Period, which covers again what was cleared later, and change its pace.
+_Avoid_: Playback, animation, timelapse
