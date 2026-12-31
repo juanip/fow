@@ -347,12 +347,12 @@ function resetReplayMarker(): void {
 /** Moves the trail on to this frame: leaves and drops prints, ages them, and steps the marker's feet. */
 function animateTrail(now: number): void {
   trail = nextTrail(trail, now, currentPosition && { position: currentPosition, heading: heading.degrees ?? 0 });
+  // While a Period is shown, the prints on the map are its Replay's marker's, left as they are: the Current Position's
+  // come back once it is left.
   if (trail.prints !== drawnPrints) {
     drawnPrints = trail.prints;
-    // While a Period is shown, only its own marker is on the map.
-    showFootprints(map, periodShown() ? [] : drawnPrints);
+    if (!periodShown()) showFootprints(map, drawnPrints);
   }
-  // The Replay's marker has the prints on the map while a Period is shown.
   if (!periodShown()) ageFootprints(map, trail.prints, now);
   if (stanceOf(trail, now) !== drawnStance) drawCurrentPosition();
   trailAnimating = !settled(trail, now);
