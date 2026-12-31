@@ -241,8 +241,14 @@
     </dialog>
 
     <section id="period-bar" data-label="periodBar" hidden>
-      <p class="days"></p>
-      <button type="button" class="leave" data-text="periodLeave" data-label="periodLeaveLabel"></button>
+      <div class="period">
+        <p class="days"></p>
+        <p class="clock" role="timer" data-label="replayClock"><span class="day"></span> <span class="time"></span></p>
+        <button type="button" class="leave" data-text="periodLeave" data-label="periodLeaveLabel"></button>
+      </div>
+      <div class="replay">
+        <button type="button" class="play"><span class="icon" aria-hidden="true"></span></button>
+      </div>
     </section>
 
     <output id="told-briefly" aria-live="polite"></output>

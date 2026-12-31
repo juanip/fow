@@ -91,6 +91,14 @@ export interface Messages {
   periodLeave: string;
   /** Its accessible name. */
   periodLeaveLabel: string;
+  /** The Replay's button, as it plays it or pauses it. */
+  replayPlay: string;
+  replayPause: string;
+  /** What the Replay's clock tells: the local time of where the marker was. */
+  replayClock: string;
+  /** The day and date, and the time, the Replay's clock tells, of a moment in a time zone. */
+  replayClockDay: (time: number, timeZone: string) => string;
+  replayClockTime: (time: number, timeZone: string) => string;
   /** The Journal's button that starts editing the map. */
   editMap: string;
   /** The sheet at the map's foot while editing it, as a whole. */
@@ -327,6 +335,26 @@ export const percent = (locale: Locale, part: number): string =>
  * A range of local dates (`YYYY-MM-DD`) in `locale`'s words, sharing what both ends share ("3–10 may 2024"); a single
  * date when they are the same. Dates are read and told in UTC, so that the device's time zone never moves them.
  */
+/**
+ * A moment as the Replay's clock tells it, in `locale`'s way, in the time zone given: its day and date, or its time.
+ * The formats are kept, one per time zone, since the clock is told again at every frame.
+ */
+export const clockOf = (locale: Locale, part: "day" | "time") => {
+  const formats = new Map<string, Intl.DateTimeFormat>();
+  const options: Intl.DateTimeFormatOptions =
+    part === "day"
+      ? { weekday: "short", day: "numeric", month: "short", year: "numeric" }
+      : { hour: "2-digit", minute: "2-digit" };
+  return (time: number, timeZone: string): string => {
+    let format = formats.get(timeZone);
+    if (!format) {
+      format = new Intl.DateTimeFormat(locale, { ...options, timeZone });
+      formats.set(timeZone, format);
+    }
+    return format.format(time);
+  };
+};
+
 export const dayRange =
   (locale: Locale) =>
   (firstDay: string, lastDay: string): string => {

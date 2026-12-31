@@ -57,7 +57,7 @@ import {
 import { showTexts } from "./page-texts.ts";
 import { boundsOf, periodFog, type MercatorView, type PeriodFog } from "./period-fog.ts";
 import { setUpRediscoverView } from "./rediscover-view.ts";
-import { fetchPeriod, PeriodRequestFailed, startRediscovering, type ShownPeriod } from "./rediscovering.ts";
+import { fetchPeriod, PeriodRequestFailed, startRediscovering, type ReplayState, type ShownPeriod } from "./rediscovering.ts";
 import { setUpPanels } from "./panels.ts";
 import { setUpPendingBar } from "./pending-bar.ts";
 import { startPendingChanges, type ValueStore } from "./pending-changes.ts";
@@ -248,7 +248,19 @@ function drawCurrentPosition(): void {
     markerDrawPending = false;
     drawnHeading = heading.degrees;
     drawnStance = stanceOf(trail, now);
-    // While a Period is shown, the Current Position is hidden: only one marker is ever on the map.
+    // While a Period is shown, the Current Position is hidden, and its Replay's marker shows where the explorer was:
+    // only one marker is ever on the map.
+    const { replay } = rediscovering.state;
+    if (replay) {
+      showCurrentPosition(map, {
+        position: replay.marker.position,
+        heading: replay.marker.heading,
+        stance: "standing",
+        name: explorerName,
+        following: false,
+      });
+      return;
+    }
     showCurrentPosition(
       map,
       currentPosition && !periodShown()
@@ -650,8 +662,24 @@ async function knownSettings(): Promise<Settings> {
   }
   return settingsInForce;
 }
-/** The Period shown, and its Fog, once drawn. */
+/** The Period shown, and its Fog, once drawn; and the moment of its Replay last asked to be drawn. */
 let periodDrawn: { shown: ShownPeriod; fog: PeriodFog } | null = null;
+let drawnReplay: ReplayState | null = null;
+/**
+ * The Period's zones last given to the map, whether the streets' names were shown for them, and when they last were.
+ * While the Replay plays, the names follow the zones only now and then: working them out at every frame would slow the
+ * map down.
+ */
+let periodZonesShown: FogQueryResult | null = null;
+let periodNamesShown = false;
+let periodNamesShownAt = -Infinity;
+let periodZonesShownAt = -Infinity;
+/**
+ * How often, at most, the map takes in the zones while the Replay plays, and the streets' names follow the Explored
+ * Zone, in milliseconds. Paused, or once it ends, they are shown at once.
+ */
+const PLAYING_ZONES_MS = 50;
+const PLAYING_NAMES_MS = 1500;
 let periodDrawPending = false;
 /**
  * Whether the map has loaded its style, and so can take zones. Not `isStyleLoaded()`, which also waits for every tile
@@ -681,7 +709,20 @@ function drawPeriod(): void {
     periodDrawPending = false;
     if (!periodDrawn || !mapLoaded) return;
     const { shown, fog } = periodDrawn;
-    showZones(map, fog.zonesAt(mercatorView(), shown.period.size - 1));
+    const { replay } = rediscovering.state;
+    const now = performance.now();
+    // While the Replay plays, the map takes in new zones only so often, at most: each time, it loads their tiles anew.
+    // The next frame draws them, as they are then.
+    if (replay?.playing && now - periodZonesShownAt < PLAYING_ZONES_MS) return;
+    const zones = fog.zonesAt(mercatorView(), replay?.moment ?? shown.period.size - 1);
+    // Zones that show what was shown already aren't given to the map again.
+    const names = !replay?.playing || now - periodNamesShownAt >= PLAYING_NAMES_MS;
+    if (zones === periodZonesShown && (!names || periodNamesShown)) return;
+    showZones(map, zones, { names });
+    periodZonesShown = zones;
+    periodZonesShownAt = now;
+    periodNamesShown = names;
+    if (names) periodNamesShownAt = now;
   });
 }
 
@@ -706,9 +747,18 @@ function framePeriod(period: Period): void {
 
 /** Shows the map as rediscovering now asks: a Period alone, or the full map once more. */
 function followRediscovering(): void {
-  const { shown } = rediscovering.state;
+  const { shown, replay } = rediscovering.state;
+  if (shown === periodDrawn?.shown) {
+    // The Replay moved on: its marker and the Fog it has cleared, drawn at the next frame, as it is then.
+    if (replay !== drawnReplay) {
+      drawnReplay = replay;
+      drawPeriod();
+      drawCurrentPosition();
+    }
+    return;
+  }
+  drawnReplay = replay;
   document.body.toggleAttribute("data-rediscovering", shown !== null);
-  if (shown === periodDrawn?.shown) return;
   const before = periodDrawn;
   // A Period is told only once the Settings are known (see `knownSettings`).
   if (shown && !settingsInForce) throw new Error("A Period is shown before the Settings are known");
@@ -724,10 +774,10 @@ function followRediscovering(): void {
       inFlightKnownPlaces?.abort();
       showKnownPlaces(map, { type: "FeatureCollection", features: [] });
       showFootprints(map, []);
-      drawCurrentPosition();
     }
     framePeriod(shown.period);
     drawPeriod();
+    drawCurrentPosition();
   } else {
     showFootprints(map, drawnPrints);
     drawCurrentPosition();

@@ -1325,7 +1325,8 @@ body[data-rediscovering] #compass {
   cursor: progress;
 }
 
-/* The bar lies across the map's foot, leaving most of the map in view; the Period's days are never cut. */
+/* The bar lies across the map's foot, leaving most of the map in view, in two rows: the Period's days, never cut, the
+   clock and the way out; then the Replay's controls. */
 #period-bar {
   position: fixed;
   z-index: 10;
@@ -1333,21 +1334,59 @@ body[data-rediscovering] #compass {
   bottom: 0;
   left: 0;
   display: flex;
-  align-items: center;
-  gap: 12px;
+  flex-direction: column;
+  gap: 4px;
   box-sizing: border-box;
-  padding: 6px calc(16px + var(--inset-right)) calc(6px + var(--inset-bottom)) calc(16px + var(--inset-left));
+  padding: 4px calc(12px + var(--inset-right)) calc(6px + var(--inset-bottom)) calc(12px + var(--inset-left));
   border-top: var(--panel-border);
   background: var(--panel-background);
   box-shadow: 0 -6px 18px rgb(0 0 0 / 0.3);
   color: var(--panel-ink);
 }
 
+#period-bar .period,
+#period-bar .replay {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+#period-bar .period {
+  border-bottom: 1px solid var(--ornament);
+}
+
 #period-bar .days {
-  flex: 1 0 auto;
+  flex: none;
   margin: 0;
   font-size: 17px;
   font-style: italic;
+  white-space: nowrap;
+}
+
+/* The clock: the day and date above the time, so that it fits beside the days on a phone. */
+#period-bar .clock {
+  display: flex;
+  flex: 1 1 auto;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: flex-end;
+  column-gap: 8px;
+  min-width: 0;
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.15;
+  text-align: end;
+}
+
+#period-bar .clock .day {
+  font-size: 13px;
+  font-variant: small-caps;
+  letter-spacing: 0.3px;
+  white-space: nowrap;
+}
+
+#period-bar .clock .time {
+  font-size: 17px;
   white-space: nowrap;
 }
 
@@ -1355,11 +1394,41 @@ body[data-rediscovering] #compass {
   flex: none;
   min-width: var(--touch);
   min-height: var(--touch);
-  margin-left: auto;
   padding: 0 14px;
   border: var(--panel-border);
   border-radius: var(--panel-radius);
   background: var(--panel-background);
   color: var(--panel-ink);
   font-style: italic;
+}
+
+#period-bar .play {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: var(--touch);
+  height: var(--touch);
+  padding: 0;
+  border: var(--panel-border);
+  border-radius: 50%;
+  background: var(--button-background);
+  color: var(--button-ink);
+}
+
+/* Play, a triangle; pause, two bars: drawn, so that they look the same everywhere. */
+#period-bar .play .icon {
+  box-sizing: border-box;
+  width: 14px;
+  height: 16px;
+  margin-left: 3px;
+  border-width: 8px 0 8px 14px;
+  border-style: solid;
+  border-color: transparent transparent transparent currentColor;
+}
+
+#period-bar .play[data-playing] .icon {
+  width: 12px;
+  margin-left: 0;
+  border-width: 0 4px;
+  border-color: currentColor;
 }

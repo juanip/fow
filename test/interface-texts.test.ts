@@ -532,4 +532,24 @@ describe("rediscovering a Period", () => {
     // Its name starts with the word it shows, so that it can be called by that word.
     for (const texts of [spanish, english]) expect(texts.periodLeaveLabel.startsWith(texts.periodLeave)).toBe(true);
   });
+
+  test("plays and pauses the Replay", () => {
+    expect(spanish.replayPlay).toBe("Reproducir");
+    expect(english.replayPlay).toBe("Play");
+    expect(spanish.replayPause).toBe("Pausar");
+    expect(english.replayPause).toBe("Pause");
+  });
+
+  test("tells the day, the date and the local time of where the marker is, in the time zone of there", () => {
+    const morning = Date.parse("2024-05-01T11:05:00Z");
+    expect(spanish.replayClockDay(morning, "America/Argentina/Buenos_Aires")).toBe("mié, 1 may 2024");
+    expect(spanish.replayClockTime(morning, "America/Argentina/Buenos_Aires")).toBe("08:05");
+    expect(english.replayClockDay(morning, "America/Argentina/Buenos_Aires")).toBe("Wed, May 1, 2024");
+    expect(english.replayClockTime(morning, "America/Argentina/Buenos_Aires")).toBe("08:05 AM");
+    // The same moment, in Madrid: another day there.
+    expect(spanish.replayClockDay(Date.parse("2024-05-01T22:30:00Z"), "Europe/Madrid")).toBe("jue, 2 may 2024");
+    expect(spanish.replayClockTime(Date.parse("2024-05-01T22:30:00Z"), "Europe/Madrid")).toBe("00:30");
+    expect(spanish.replayClock).toBe("Hora local de donde estabas");
+    expect(english.replayClock).toBe("Local time where you were");
+  });
 });

@@ -1,5 +1,5 @@
 import type { Texts } from "./i18n/texts.ts";
-import type { Rediscovering, RediscoveringState } from "./rediscovering.ts";
+import type { Rediscovering, RediscoveringState, ReplayState } from "./rediscovering.ts";
 
 /** The dialog choosing a Period and the bar at the map's foot while one is shown, wired. */
 export interface RediscoverView {
@@ -20,9 +20,10 @@ function part<T extends HTMLElement>(within: HTMLElement, selector: string, kind
  * Wires the dialog choosing a Period's days (`dialog`: its close button, `button.close`, its first and last day,
  * `input[name=from]` and `input[name=to]`, what it is doing or why the days can't be shown, `.status`, a `progress`
  * while preparing them, and its button showing them, the form's submit button) and the bar at the map's foot while a
- * Period is shown (`bar`: the Period's days, `.days`, and the way back to the full map, `button.leave`, which calls
- * `onLeave`) to `mode`. Escape closes the dialog as its close button does. It speaks with the texts `texts` gives at
- * each moment.
+ * Period is shown (`bar`: the Period's days, `.days`, the Replay's clock, `.clock` with its `.day` and its `.time`, the
+ * way back to the full map, `button.leave`, which calls `onLeave`, and the button playing and pausing the Replay,
+ * `button.play`) to `mode`. Escape closes the dialog as its close button does; Space plays or pauses the Replay, unless
+ * it is meant for a control. It speaks with the texts `texts` gives at each moment.
  */
 export function setUpRediscoverView(
   dialog: HTMLDialogElement,
@@ -38,6 +39,9 @@ export function setUpRediscoverView(
   const progress = part(dialog, "progress", HTMLElement);
   const see = part(dialog, "button.see", HTMLButtonElement);
   const days = part(bar, ".days", HTMLElement);
+  const clockDay = part(bar, ".clock .day", HTMLElement);
+  const clockTime = part(bar, ".clock .time", HTMLElement);
+  const play = part(bar, "button.play", HTMLButtonElement);
 
   const chosen = () => {
     mode.choose({ from: from.value, to: to.value });
@@ -59,10 +63,46 @@ export function setUpRediscoverView(
   });
   part(bar, "button.leave", HTMLButtonElement).addEventListener("click", onLeave);
 
+  const playOrPause = () => {
+    if (mode.state.replay?.playing) mode.pause();
+    else mode.play();
+  };
+  play.addEventListener("click", playOrPause);
+  document.addEventListener("keydown", (event) => {
+    if (event.key !== " " || event.repeat || mode.state.step !== "shown" || !mode.state.replay) return;
+    // Space on a control is the control's own: it presses a button, or types in a field.
+    if (event.target instanceof Element && event.target.closest("button, input, select, textarea, a[href], [contenteditable]"))
+      return;
+    event.preventDefault();
+    playOrPause();
+  });
+
+  /** Writes `text` into `element`, only if it isn't there already: the Replay tells it again at every frame. */
+  const write = (element: HTMLElement, text: string) => {
+    if (element.textContent !== text) element.textContent = text;
+  };
+
+  /** Shows the Replay's moment: its clock, and whether it plays. */
+  const showReplay = (replay: ReplayState | null) => {
+    const now = texts();
+    write(clockDay, replay ? now.replayClockDay(replay.clock.time, replay.clock.timeZone) : "");
+    write(clockTime, replay ? now.replayClockTime(replay.clock.time, replay.clock.timeZone) : "");
+    const playing = replay?.playing ?? false;
+    play.toggleAttribute("data-playing", playing);
+    const label = playing ? now.replayPause : now.replayPlay;
+    if (play.getAttribute("aria-label") !== label) play.setAttribute("aria-label", label);
+  };
+
   let shown: RediscoveringState | null = null;
 
   const show = (state: RediscoveringState) => {
+    const before = shown;
     shown = state;
+    // While the Replay plays, only it changes, at every frame: nothing else is told again.
+    if (before && before.replay !== state.replay && sameBut(before, state)) {
+      showReplay(state.replay);
+      return;
+    }
     const now = texts();
     const choosing = state.step === "choosing";
     if (choosing && !dialog.open) {
@@ -86,7 +126,8 @@ export function setUpRediscoverView(
       delete status.dataset.state;
     }
     bar.hidden = state.shown === null;
-    days.textContent = state.shown ? now.periodDays(state.shown.days.from, state.shown.days.to) : "";
+    write(days, state.shown ? now.periodDays(state.shown.days.from, state.shown.days.to) : "");
+    showReplay(state.replay);
   };
 
   return {
@@ -95,4 +136,9 @@ export function setUpRediscoverView(
       if (shown) show(shown);
     },
   };
+}
+
+/** Whether two states of rediscovering differ in their Replay alone. */
+function sameBut(a: RediscoveringState, b: RediscoveringState): boolean {
+  return a.step === b.step && a.days === b.days && a.asking === b.asking && a.problem === b.problem && a.shown === b.shown;
 }

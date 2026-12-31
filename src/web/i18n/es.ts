@@ -1,7 +1,7 @@
 import { ANDROID_TIMELINE_SOURCE } from "../../shared/android-timeline.ts";
 import type { ConnectionOutcome, LinkableConnector, SourceKind } from "../connectors.ts";
 import type { Jump } from "../map-editing.ts";
-import { ago, areaValue, counter, dateOf, dayRange, importRangeText, jumpDistance, jumpTime, listed, percent, radiusValue, settingValue, someListed, sourceName, type Catalogue } from "./messages.ts";
+import { ago, areaValue, clockOf, counter, dateOf, dayRange, importRangeText, jumpDistance, jumpTime, listed, percent, radiusValue, settingValue, someListed, sourceName, type Catalogue } from "./messages.ts";
 
 const nameOf = sourceName({ [ANDROID_TIMELINE_SOURCE]: "Cronología de Android" });
 
@@ -128,6 +128,11 @@ export const es: Catalogue = {
       periodDays: dayRange(locale),
       periodLeave: "Salir",
       periodLeaveLabel: "Salir al mapa completo",
+      replayPlay: "Reproducir",
+      replayPause: "Pausar",
+      replayClock: "Hora local de donde estabas",
+      replayClockDay: clockOf(locale, "day"),
+      replayClockTime: clockOf(locale, "time"),
       editMap: "Editar mapa",
       editSheet: "Edición del mapa",
       editTapHint: "Tocá en el mapa donde están los puntos que querés ignorar.",

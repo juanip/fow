@@ -517,14 +517,16 @@ function ribbonFor(look: ExplorerNameLook, id: string): StretchableImage | undef
 
 /**
  * Shows the zones a Fog Query found. A street's name shows whole above the Fog where its segment lies in the Explored
- * Zone, and not at all elsewhere.
+ * Zone, and not at all elsewhere; unless told to leave the names as they are, which spares the map working out again
+ * which names to show.
  */
-export function showZones(map: maplibregl.Map, zones: FogQueryResult): void {
+export function showZones(map: maplibregl.Map, zones: FogQueryResult, options: { names: boolean } = { names: true }): void {
   const explored = exploredFrom(zones);
   void map.getSource<maplibregl.GeoJSONSource>(FOG)?.setData(fogFrom(zones));
   void map.getSource<maplibregl.GeoJSONSource>(INFERRED_FOG)?.setData(inferredFogFrom(zones));
   void map.getSource<maplibregl.GeoJSONSource>(TRANSIT_FOG)?.setData(transitFogFrom(zones));
   void map.getSource<maplibregl.GeoJSONSource>(EXPLORED)?.setData(explored);
+  if (!options.names) return;
 
   const within: FilterSpecification = explored.geometry.coordinates.length > 0 ? ["within", explored.geometry] : false;
   map.setFilter(STREET_NAMES, within);
