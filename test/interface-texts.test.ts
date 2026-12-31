@@ -588,3 +588,27 @@ describe("rediscovering a Period", () => {
     expect(english.replaySpeedName).toBe("Replay speed");
   });
 });
+
+describe("the dialog choosing a Period", () => {
+  test("tells what the days chosen hold, in the singular and the plural", () => {
+    expect(spanish.rediscoverHolds(3, 12_345)).toBe("3 días con puntos · 12.345 puntos");
+    expect(spanish.rediscoverHolds(1, 1)).toBe("1 día con puntos · 1 punto");
+    expect(english.rediscoverHolds(3, 12_345)).toBe("3 days with points · 12,345 points");
+    expect(english.rediscoverHolds(1, 1)).toBe("1 day with points · 1 point");
+  });
+
+  test("offers the nearest days with Points by their dates, with the year", () => {
+    expect(spanish.rediscoverStartOn("2024-03-10")).toBe("Empezar el 10 mar 2024");
+    expect(spanish.rediscoverEndOn("2024-06-01")).toBe("Terminar el 1 jun 2024");
+    expect(english.rediscoverStartOn("2024-03-10")).toBe("Start on Mar 10, 2024");
+    expect(english.rediscoverEndOn("2024-06-01")).toBe("End on Jun 1, 2024");
+  });
+
+  test("names the way to change the Period shown by its days", () => {
+    // Whatever space the locale puts between the dates.
+    const plain = (text: string) => text.replace(/\s/g, " ");
+    expect(plain(spanish.periodChange("2024-05-01", "2024-05-03"))).toBe("1–3 may 2024: cambiar los días");
+    expect(plain(english.periodChange("2024-05-01", "2024-05-03"))).toBe("May 1 – 3, 2024: change the days");
+    expect(english.periodChange("2024-05-01", "2024-05-01")).toBe("May 1, 2024: change the days");
+  });
+});

@@ -1266,6 +1266,46 @@ body[data-rediscovering] #compass {
   line-height: 1;
 }
 
+/* The shortcuts and the nearest days with Points are small buttons, as tall as a finger. */
+#rediscover .shortcuts,
+#rediscover .nearest {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+#rediscover .shortcuts button,
+#rediscover .nearest button {
+  flex: 1 1 auto;
+  min-height: var(--touch);
+  padding: 0 12px;
+  border: var(--panel-border);
+  border-radius: var(--panel-radius);
+  background: var(--panel-background);
+  color: var(--panel-ink);
+  font-size: 14px;
+  font-style: italic;
+}
+
+#rediscover .shortcuts button:disabled {
+  opacity: 0.55;
+}
+
+#rediscover .nearest[hidden],
+#rediscover .nearest button[hidden] {
+  display: none;
+}
+
+/* What the days hold. */
+#rediscover .holds {
+  margin: 0;
+  font-size: 14px;
+}
+
+#rediscover .holds:empty {
+  display: none;
+}
+
 #rediscover .days {
   display: grid;
   grid-template-columns: 1fr 1fr;
@@ -1355,11 +1395,20 @@ body[data-rediscovering] #compass {
   border-bottom: 1px solid var(--ornament);
 }
 
+/* The days are a button too: they open the dialog to change them. */
 #period-bar .days {
   flex: none;
+  min-height: var(--touch);
   margin: 0;
+  padding: 0 4px;
+  border: 0;
+  border-radius: var(--panel-radius);
+  background: none;
+  color: inherit;
   font-size: 17px;
   font-style: italic;
+  text-decoration: underline dotted;
+  text-underline-offset: 4px;
   white-space: nowrap;
 }
 

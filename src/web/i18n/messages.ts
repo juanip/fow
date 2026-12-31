@@ -77,6 +77,22 @@ export interface Messages {
   rediscoverFrom: string;
   /** Over a Period's last day, in the dialog. */
   rediscoverTo: string;
+  /** The dialog's shortcuts to some days, as a group, and each one. */
+  rediscoverShortcuts: string;
+  rediscoverLastDays: string;
+  rediscoverMonth: string;
+  rediscoverYear: string;
+  /** While the days that have Points are counted, and when they couldn't be. */
+  rediscoverCounting: string;
+  rediscoverCountFailed: string;
+  /** What the days chosen hold: how many days with Points, and how many Points. */
+  rediscoverHolds: (days: number, points: number) => string;
+  /** When the days chosen hold no Points. */
+  rediscoverHoldsNothing: string;
+  /** The days with Points nearest to days without any, as a group, and the buttons widening them to one, by its date. */
+  rediscoverNearest: string;
+  rediscoverStartOn: (day: string) => string;
+  rediscoverEndOn: (day: string) => string;
   /** The dialog's button that shows the Period of the days chosen. */
   rediscoverSee: string;
   /** While the Period of the days chosen is prepared. */
@@ -87,6 +103,8 @@ export interface Messages {
   periodBar: string;
   /** A Period's days, from the first to the last, in the bar. */
   periodDays: (from: string, to: string) => string;
+  /** What the button of a Period's days in the bar does, told with the days: it opens the dialog to change them. */
+  periodChange: (from: string, to: string) => string;
   /** The bar's button back to the full map. */
   periodLeave: string;
   /** Its accessible name. */

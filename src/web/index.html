@@ -224,6 +224,11 @@
           <h2 id="rediscover-heading" data-text="rediscover"></h2>
           <button type="button" class="close" data-label="close">×</button>
         </header>
+        <div class="shortcuts" role="group" data-label="rediscoverShortcuts">
+          <button type="button" data-shortcut="lastDays" data-text="rediscoverLastDays"></button>
+          <button type="button" data-shortcut="month" data-text="rediscoverMonth"></button>
+          <button type="button" data-shortcut="year" data-text="rediscoverYear"></button>
+        </div>
         <div class="days">
           <label>
             <span data-text="rediscoverFrom"></span>
@@ -234,6 +239,11 @@
             <input type="date" name="to" required />
           </label>
         </div>
+        <p class="holds" role="status"></p>
+        <div class="nearest" role="group" data-label="rediscoverNearest" hidden>
+          <button type="button" class="before"></button>
+          <button type="button" class="after"></button>
+        </div>
         <p class="status" role="status"></p>
         <progress hidden></progress>
         <button type="submit" class="see" data-text="rediscoverSee"></button>
@@ -242,7 +252,7 @@
 
     <section id="period-bar" data-label="periodBar" hidden>
       <div class="period">
-        <p class="days"></p>
+        <button type="button" class="days" aria-haspopup="dialog"></button>
         <p class="clock" role="timer" data-label="replayClock"><span class="day"></span> <span class="time"></span></p>
         <button type="button" class="leave" data-text="periodLeave" data-label="periodLeaveLabel"></button>
       </div>

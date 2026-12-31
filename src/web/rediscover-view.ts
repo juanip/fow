@@ -1,5 +1,6 @@
 import type { Texts } from "./i18n/texts.ts";
-import type { Rediscovering, RediscoveringState, ReplayState } from "./rediscovering.ts";
+import { nearestDaysWithPoints, rangeHolds } from "./period-choice.ts";
+import type { DayShortcut, Rediscovering, RediscoveringState, ReplayState } from "./rediscovering.ts";
 import { marksFor } from "./replay-marks.ts";
 
 /** The track is a slider of this many steps, from the Replay's start to its end: finer than a pixel on any screen. */
@@ -26,10 +27,12 @@ function part<T extends HTMLElement>(within: HTMLElement, selector: string, kind
 }
 
 /**
- * Wires the dialog choosing a Period's days (`dialog`: its close button, `button.close`, its first and last day,
- * `input[name=from]` and `input[name=to]`, what it is doing or why the days can't be shown, `.status`, a `progress`
- * while preparing them, and its button showing them, the form's submit button) and the bar at the map's foot while a
- * Period is shown (`bar`: the Period's days, `.days`, the Replay's clock, `.clock` with its `.day` and its `.time`, the
+ * Wires the dialog choosing a Period's days (`dialog`: its close button, `button.close`, its shortcuts, the buttons
+ * `button[data-shortcut]`, its first and last day, `input[name=from]` and `input[name=to]`, what the days hold, `.holds`,
+ * the buttons widening them to the nearest days that have Points, `.nearest` with `button.before` and `button.after`, what
+ * it is doing or why the days can't be shown, `.status`, a `progress` while preparing them, and its button showing them,
+ * the form's submit button) and the bar at the map's foot while a Period is shown (`bar`: the button of the Period's
+ * days, `button.days`, which changes them, the Replay's clock, `.clock` with its `.day` and its `.time`, the
  * way back to the full map, `button.leave`, which calls `onLeave`, and the button playing and pausing the Replay,
  * `button.play`), its track (`.track`, with the marks of the days' starts in `.marks` and the slider `input.moment`) and its
  * speed (the buttons `button.slower` and `button.faster`, and what tells it, `.rate`) to `mode`. Escape closes the dialog as its close button does; Space plays or pauses the Replay, unless
@@ -48,7 +51,13 @@ export function setUpRediscoverView(
   const status = part(dialog, ".status", HTMLElement);
   const progress = part(dialog, "progress", HTMLElement);
   const see = part(dialog, "button.see", HTMLButtonElement);
-  const days = part(bar, ".days", HTMLElement);
+  const holds = part(dialog, ".holds", HTMLElement);
+  const nearest = part(dialog, ".nearest", HTMLElement);
+  const before = part(nearest, "button.before", HTMLButtonElement);
+  const after = part(nearest, "button.after", HTMLButtonElement);
+  const shortcuts = [...dialog.querySelectorAll<HTMLButtonElement>("button[data-shortcut]")];
+  if (shortcuts.length === 0) throw new Error("#rediscover is missing its shortcuts");
+  const days = part(bar, "button.days", HTMLButtonElement);
   const clockDay = part(bar, ".clock .day", HTMLElement);
   const clockTime = part(bar, ".clock .time", HTMLElement);
   const play = part(bar, "button.play", HTMLButtonElement);
@@ -77,7 +86,25 @@ export function setUpRediscoverView(
     event.preventDefault();
     mode.close();
   });
+  for (const shortcut of shortcuts) {
+    shortcut.addEventListener("click", () => {
+      mode.shortcut(shortcut.dataset.shortcut as DayShortcut);
+    });
+  }
+  // Widening the days to one that has Points: the day each button offers is the one it was last given.
+  for (const button of [before, after]) {
+    button.addEventListener("click", () => {
+      const day = button.dataset.day;
+      if (day) mode.widen(day);
+      // The buttons go away with what they answered, and the way on is to see the days.
+      see.focus();
+    });
+  }
   part(bar, "button.leave", HTMLButtonElement).addEventListener("click", onLeave);
+  // The days in the bar change the Period shown: the dialog opens with them.
+  days.addEventListener("click", () => {
+    mode.open();
+  });
 
   const playOrPause = () => {
     if (mode.state.replay?.playing) mode.pause();
@@ -183,6 +210,40 @@ export function setUpRediscoverView(
   };
 
 
+  /** Tells what the days chosen hold, from the days that have Points, and the nearest of them when they hold none. */
+  const showWhatDaysHold = (state: RediscoveringState) => {
+    const now = texts();
+    const { available } = state;
+    let told = "";
+    let near: { before: string | null; after: string | null } | null = null;
+    if (available.status === "asking") told = now.rediscoverCounting;
+    else if (available.status === "failed") told = now.rediscoverCountFailed;
+    else if (available.status === "told") {
+      const held = rangeHolds(available.days, state.days);
+      if (held) {
+        // The Period asked for and found empty says so itself.
+        if (held.days > 0) told = now.rediscoverHolds(held.days, held.points);
+        else if (state.problem?.reason !== "empty") told = now.rediscoverHoldsNothing;
+        if (held.days === 0) near = nearestDaysWithPoints(available.days, state.days);
+      }
+    }
+    write(holds, told);
+    const offer = (button: HTMLButtonElement, day: string | null | undefined, text: (day: string) => string) => {
+      button.hidden = !day;
+      if (day) {
+        write(button, text(day));
+        button.dataset.day = day;
+      } else delete button.dataset.day;
+    };
+    offer(before, near?.before, now.rediscoverStartOn);
+    offer(after, near?.after, now.rediscoverEndOn);
+    nearest.hidden = !near || (!near.before && !near.after);
+    // The last days with Points can be chosen once they are known.
+    for (const shortcut of shortcuts) {
+      if (shortcut.dataset.shortcut === "lastDays") shortcut.disabled = available.status !== "told" || available.days.length === 0;
+    }
+  };
+
   const show = (state: RediscoveringState) => {
     const before = shown;
     shown = state;
@@ -215,6 +276,11 @@ export function setUpRediscoverView(
     }
     bar.hidden = state.shown === null;
     write(days, state.shown ? now.periodDays(state.shown.days.from, state.shown.days.to) : "");
+    // Told with its days, as the visible text is, and as what it does.
+    const change = state.shown ? now.periodChange(state.shown.days.from, state.shown.days.to) : "";
+    if (change) days.setAttribute("aria-label", change);
+    else days.removeAttribute("aria-label");
+    showWhatDaysHold(state);
     showReplay(state.replay);
   };
 
@@ -228,5 +294,12 @@ export function setUpRediscoverView(
 
 /** Whether two states of rediscovering differ in their Replay alone. */
 function sameBut(a: RediscoveringState, b: RediscoveringState): boolean {
-  return a.step === b.step && a.days === b.days && a.asking === b.asking && a.problem === b.problem && a.shown === b.shown;
+  return (
+    a.step === b.step &&
+    a.days === b.days &&
+    a.available === b.available &&
+    a.asking === b.asking &&
+    a.problem === b.problem &&
+    a.shown === b.shown
+  );
 }
