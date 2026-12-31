@@ -1,6 +1,6 @@
 import type { Texts } from "./i18n/texts.ts";
-import { nearestDaysWithPoints, rangeHolds } from "./period-choice.ts";
-import type { DayShortcut, Rediscovering, RediscoveringState, ReplayState } from "./rediscovering.ts";
+import { nearestDaysWithPoints, rangeHolds, type DayRange, type NearestDays, type RangeHolds } from "./period-choice.ts";
+import type { AvailableDays, DayShortcut, Rediscovering, RediscoveringState, ReplayState } from "./rediscovering.ts";
 import { marksFor } from "./replay-marks.ts";
 
 /** The track is a slider of this many steps, from the Replay's start to its end: finer than a pixel on any screen. */
@@ -212,18 +212,16 @@ export function setUpRediscoverView(
   const showWhatDaysHold = (state: RediscoveringState) => {
     const now = texts();
     const { available } = state;
+    const held = daysHeld(available, state.days);
     let told = "";
-    let near: { before: string | null; after: string | null } | null = null;
-    if (available.status === "asking") told = now.rediscoverCounting;
-    else if (available.status === "failed") told = now.rediscoverCountFailed;
-    else if (available.status === "told") {
-      const held = rangeHolds(available.days, state.days);
-      if (held) {
-        // The Period asked for and found empty says so itself.
-        if (held.days > 0) told = now.rediscoverHolds(held.days, held.points);
-        else if (state.problem?.reason !== "empty") told = now.rediscoverHoldsNothing;
-        if (held.days === 0) near = nearestDaysWithPoints(available.days, state.days);
-      }
+    let near: NearestDays | null = null;
+    if (held.told === "counting") told = now.rediscoverCounting;
+    else if (held.told === "countFailed") told = now.rediscoverCountFailed;
+    else if (held.told === "holds") {
+      if (held.days > 0) told = now.rediscoverHolds(held.days, held.points);
+      // The Period asked for and found empty says so itself.
+      else if (state.problem?.reason !== "empty") told = now.rediscoverHoldsNothing;
+      if (held.days === 0) near = held.near;
     }
     write(holds, told);
     const offer = (button: HTMLButtonElement, day: string | null | undefined, text: (day: string) => string) => {
@@ -236,9 +234,9 @@ export function setUpRediscoverView(
     offer(before, near?.before, now.rediscoverStartOn);
     offer(after, near?.after, now.rediscoverEndOn);
     nearest.hidden = !near || (!near.before && !near.after);
-    // The last days with Points can be chosen once they are known.
+    // The last days with Points can be chosen once they are known, also while they are asked for again.
     for (const shortcut of shortcuts) {
-      if (shortcut.dataset.shortcut === "lastDays") shortcut.disabled = available.status !== "told" || available.days.length === 0;
+      if (shortcut.dataset.shortcut === "lastDays") shortcut.disabled = available.days.length === 0;
     }
   };
 
@@ -289,6 +287,32 @@ export function setUpRediscoverView(
       if (shown) show(shown);
     },
   };
+}
+
+/**
+ * What the dialog tells the days chosen hold: still being counted, with no days with Points known yet; not to be
+ * counted; what they hold, with the nearest days with Points when they hold none; or nothing, while they lack a day or
+ * are the wrong way round.
+ */
+export type DaysHeld =
+  | { told: "counting" }
+  | { told: "countFailed" }
+  | ({ told: "holds"; near: NearestDays | null } & RangeHolds)
+  | { told: "nothing" };
+
+/**
+ * What the days chosen hold, as the days with Points last told tell it: those are kept, and told, while they are asked
+ * for again, as at each opening of the dialog.
+ */
+export function daysHeld(available: AvailableDays, range: DayRange): DaysHeld {
+  const known = available.status === "told" || available.days.length > 0;
+  if (!known) {
+    if (available.status === "asking") return { told: "counting" };
+    return available.status === "failed" ? { told: "countFailed" } : { told: "nothing" };
+  }
+  const held = rangeHolds(available.days, range);
+  if (!held) return { told: "nothing" };
+  return { told: "holds", ...held, near: held.days === 0 ? nearestDaysWithPoints(available.days, range) : null };
 }
 
 /** What a key can be pressed on, as far as Space needs to know: an element finds its closest one matching a selector. */

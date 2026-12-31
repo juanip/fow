@@ -347,6 +347,22 @@ describe("Choosing the days of a Period", () => {
     expect(mode.state.available.days).toHaveLength(SOME_DAYS.length + 1);
   });
 
+  test("takes the shortcut to the last days with Points as last told while it asks for them again, and keeps them once told", async () => {
+    const { server, mode } = start("2024-05-20");
+    mode.open();
+    await server.dayRequest.answer(SOME_DAYS);
+    mode.choose({ from: "2024-01-01", to: "2024-01-02" });
+    mode.close();
+    mode.open();
+    mode.shortcut("lastDays");
+
+    expect(mode.state.available).toMatchObject({ status: "asking" });
+    expect(mode.state.days).toEqual({ from: "2024-02-05", to: "2024-04-02" });
+    // A later day with Points changes what the shortcut means, not the days the user chose with it.
+    await server.dayRequest.answer([...SOME_DAYS, { day: "2024-05-19", points: 4 }]);
+    expect(mode.state.days).toEqual({ from: "2024-02-05", to: "2024-04-02" });
+  });
+
   test("drops the days with Points that come once the dialog closed", async () => {
     const { server, mode } = start("2024-05-20");
     mode.open();

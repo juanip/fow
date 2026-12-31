@@ -151,7 +151,10 @@ export interface Rediscovering {
   open(): void;
   /** The user changed the days in the dialog. */
   choose(days: DayRange): void;
-  /** The user took a shortcut to some days: the last days with Points, this month or this year. */
+  /**
+   * The user took a shortcut to some days: the last days with Points (as last told, while they are asked for again),
+   * this month or this year.
+   */
   shortcut(shortcut: DayShortcut): void;
   /** The user widened the days chosen to a day with Points outside them. */
   widen(day: string): void;
@@ -371,11 +374,10 @@ export function startRediscovering(options: {
     },
     choose,
     shortcut(shortcut) {
+      // The last days with Points are those last told, also while they are asked for again.
       const days =
         shortcut === "lastDays"
-          ? state.available.status === "told"
-            ? lastDaysWithPoints(state.available.days)
-            : null
+          ? lastDaysWithPoints(state.available.days)
           : shortcut === "month"
             ? thisMonth(today())
             : thisYear(today());
