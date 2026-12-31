@@ -3,6 +3,7 @@ import type { Period } from "../shared/period.ts";
 import { EARTH_RADIUS_METERS, MAX_LATITUDE, mercatorX, mercatorY, worldSizePx } from "../shared/web-mercator.ts";
 import type { ZoneKind } from "../shared/zone-kind.ts";
 import type { FogQueryResult } from "./fog.ts";
+import { arc, cut, type Path } from "./period-arc.ts";
 
 /**
  * A part of the map, in Web Mercator normalized to the world: x from 0 at 180° W to 1 at 180° E, y from 0 at the top
@@ -57,16 +58,12 @@ const MOST_CELLS = 4;
  * meter at the equator, less elsewhere. No cell `distinct` sorts shapes by is finer, so that they fit in its numbers.
  */
 const SAME_PLACE = 1 / (2 * Math.PI * EARTH_RADIUS_METERS);
-/** How long the straight stretches drawing a great-circle arc are, at most. */
-const ARC_STEP_METERS = 50_000;
 /** How long, in normalized Web Mercator, a Leg is when its arc is drawn in several stretches: about 50 km at the equator. */
 const LONG_LEG = 50_000 / (2 * Math.PI * EARTH_RADIUS_METERS);
 /** The highest zoom level the index of shapes is made for; closer, the one for it is used. */
 const MAX_INDEX_ZOOM = 18;
 /** How far the edge of a zone may stray from the samples' isoline, in samples, once simplified. */
 const SIMPLIFY_SAMPLES = 0.3;
-/** The Earth's mean radius, as the server's distances on the globe take it. */
-const GLOBE_RADIUS_METERS = 6_371_009;
 
 const KINDS: readonly ZoneKind[] = ["explored", "inferred", "transit"];
 const EXPLORED = 0;
@@ -82,12 +79,6 @@ const lonLatOf = (x: number, y: number): Position => [
 const mercatorLength = (meters: number, lat: number) =>
   meters / (2 * Math.PI * EARTH_RADIUS_METERS * Math.cos((Math.min(Math.abs(lat), MAX_LATITUDE) * Math.PI) / 180));
 
-/** A line on the map, in normalized Web Mercator (its x running on past the world's edges, so as not to jump), and the latitude of each vertex. */
-interface Path {
-  x: number[];
-  y: number[];
-  lat: number[];
-}
 
 /** The index of the shapes that clear the Fog at a zoom level, those that would draw as one with another dropped. */
 interface ShapeIndex {
@@ -494,79 +485,6 @@ function stampCapsule(
       if (value > (field[at] ?? 0)) field[at] = value;
     }
   }
-}
-
-/** The path of a Leg between two Points of a Period: its great-circle arc, in straight stretches where it is long. */
-function arc(period: Period, from: number, to: number): Path {
-  const radians = Math.PI / 180;
-  const lat1 = (period.lat[from] ?? 0) * radians;
-  const lon1 = (period.lon[from] ?? 0) * radians;
-  const lat2 = (period.lat[to] ?? 0) * radians;
-  const lon2 = (period.lon[to] ?? 0) * radians;
-  const haversine =
-    Math.sin((lat2 - lat1) / 2) ** 2 + Math.cos(lat1) * Math.cos(lat2) * Math.sin((lon2 - lon1) / 2) ** 2;
-  const angle = 2 * Math.asin(Math.min(1, Math.sqrt(haversine)));
-  const stretches = Math.max(1, Math.ceil((angle * GLOBE_RADIUS_METERS) / ARC_STEP_METERS));
-  const path: Path = { x: [], y: [], lat: [] };
-  let previousLon: number | null = null;
-  for (let at = 0; at <= stretches; at++) {
-    let lat: number;
-    let lon: number;
-    if (stretches === 1 || angle === 0) {
-      lat = at === 0 ? lat1 : lat2;
-      lon = at === 0 ? lon1 : lon2;
-    } else {
-      const share = at / stretches;
-      const a = Math.sin((1 - share) * angle) / Math.sin(angle);
-      const b = Math.sin(share * angle) / Math.sin(angle);
-      const cx = a * Math.cos(lat1) * Math.cos(lon1) + b * Math.cos(lat2) * Math.cos(lon2);
-      const cy = a * Math.cos(lat1) * Math.sin(lon1) + b * Math.cos(lat2) * Math.sin(lon2);
-      const cz = a * Math.sin(lat1) + b * Math.sin(lat2);
-      lat = Math.atan2(cz, Math.hypot(cx, cy));
-      lon = Math.atan2(cy, cx);
-    }
-    let degrees = lon / radians;
-    // Past the antimeridian, the longitude runs on rather than jumping back.
-    if (previousLon !== null) {
-      while (degrees - previousLon > 180) degrees -= 360;
-      while (degrees - previousLon < -180) degrees += 360;
-    }
-    previousLon = degrees;
-    path.x.push(mercatorX(degrees));
-    path.y.push(mercatorY(lat / radians));
-    path.lat.push(lat / radians);
-  }
-  return path;
-}
-
-/** The first part of a path, `fraction` of its length on the map. */
-function cut(path: Path, fraction: number): Path {
-  const out: Path = { x: [path.x[0] ?? 0], y: [path.y[0] ?? 0], lat: [path.lat[0] ?? 0] };
-  if (fraction <= 0 || path.x.length < 2) return out;
-  const lengths = [0];
-  for (let at = 1; at < path.x.length; at++) {
-    lengths.push(
-      (lengths[at - 1] ?? 0) +
-        Math.hypot((path.x[at] ?? 0) - (path.x[at - 1] ?? 0), (path.y[at] ?? 0) - (path.y[at - 1] ?? 0)),
-    );
-  }
-  const target = fraction * (lengths.at(-1) ?? 0);
-  for (let at = 1; at < path.x.length; at++) {
-    const reached = lengths[at] ?? 0;
-    if (reached >= target) {
-      const before = lengths[at - 1] ?? 0;
-      const share = (target - before) / (reached - before || 1);
-      const mix = (values: number[]) => (values[at - 1] ?? 0) + ((values[at] ?? 0) - (values[at - 1] ?? 0)) * share;
-      out.x.push(mix(path.x));
-      out.y.push(mix(path.y));
-      out.lat.push(mix(path.lat));
-      break;
-    }
-    out.x.push(path.x[at] ?? 0);
-    out.y.push(path.y[at] ?? 0);
-    out.lat.push(path.lat[at] ?? 0);
-  }
-  return out;
 }
 
 // Marching squares: the half-cleared isoline of a field, as closed rings of flat [x, y, x, y…] in samples.
