@@ -153,9 +153,7 @@ export function setUpRediscoverView(
   });
   document.addEventListener("keydown", (event) => {
     if (event.key !== " " || event.repeat || mode.state.step !== "shown" || !mode.state.replay) return;
-    // Space on a control is the control's own: it presses a button, or types in a field.
-    if (event.target instanceof Element && event.target.closest("button, input, select, textarea, a[href], [contenteditable]"))
-      return;
+    if (!spacePlaysOn(event.target)) return;
     event.preventDefault();
     playOrPause();
   });
@@ -291,6 +289,28 @@ export function setUpRediscoverView(
       if (shown) show(shown);
     },
   };
+}
+
+/** What a key can be pressed on, as far as Space needs to know: an element finds its closest one matching a selector. */
+interface Pressed {
+  closest: (selectors: string) => unknown;
+}
+
+const isPressed = (target: unknown): target is Pressed =>
+  typeof target === "object" && target !== null && typeof (target as Partial<Pressed>).closest === "function";
+
+/** The controls Space is the own key of: it presses a button, or types in a field. */
+const SPACE_CONTROLS = "button, input, select, textarea, a[href], [contenteditable]";
+/** The Replay's track, a control Space has no use of its own on. */
+const TRACK = "input.moment";
+
+/**
+ * Whether Space pressed on `target` plays or pauses the Replay: anywhere but on a control, whose own key it is, or on
+ * the track, which has none, as after dragging it.
+ */
+export function spacePlaysOn(target: EventTarget | null): boolean {
+  if (!isPressed(target)) return true;
+  return Boolean(target.closest(TRACK)) || !target.closest(SPACE_CONTROLS);
 }
 
 /** Whether two states of rediscovering differ in their Replay alone. */
