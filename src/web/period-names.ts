@@ -10,8 +10,9 @@ export type PlaceNames = FeatureCollection<Point, { id: number; kind: PlaceKind;
 export interface PeriodNames {
   /**
    * The names the map shows at a moment of the Replay (as `PeriodFog.zonesAt` takes it) with the map as it is in `view`:
-   * those of the places known by then, as the full map shows them: only the kinds its zoom level shows, those in view,
-   * and at most as many as it is given at once, the larger kinds first. Going back to an earlier moment drops the
+   * those of the places known by then, as the full map shows them: only the kinds its zoom level shows, those in view
+   * or within half its size of it (so that panning the map doesn't change them at every step), and at most as many as it
+   * is given at once, the larger kinds first. Going back to an earlier moment drops the
    * places known later. The Period's last Point's index, or more, shows all of them.
    *
    * While what shows stays as it was, it answers the same names again, the very same object: the map needn't take
@@ -24,6 +25,9 @@ export interface PeriodNames {
    */
   named(told: readonly PeriodPlace[]): PeriodNames;
 }
+
+/** How much of the view's size, on each side, the places beyond it still have their names given. */
+const VIEW_MARGIN = 0.5;
 
 /**
  * The names of the Known Places of a Period, in the order the API gives them (the larger kinds first, the most
@@ -39,10 +43,15 @@ export function periodNames(places: readonly PeriodPlace[], period: Pick<Period,
     }),
   );
   let shown: PlaceNames = { type: "FeatureCollection", features: [] };
+  const margin = (from: number, to: number) => (to - from) * VIEW_MARGIN;
 
   return {
     at(moment, view) {
       const kinds = new Set(kindsShownAt(view.zoom));
+      const west = view.west - margin(view.west, view.east);
+      const east = view.east + margin(view.west, view.east);
+      const south = view.south - margin(view.south, view.north);
+      const north = view.north + margin(view.south, view.north);
       const now: PlaceNames["features"] = [];
       for (let index = 0; index < places.length && now.length < MAX_PLACES_LISTED; index++) {
         const place = places[index];
@@ -52,10 +61,10 @@ export function periodNames(places: readonly PeriodPlace[], period: Pick<Period,
           feature &&
           (moments[index] ?? Infinity) <= moment &&
           kinds.has(place.kind) &&
-          place.lon >= view.west &&
-          place.lon <= view.east &&
-          place.lat >= view.south &&
-          place.lat <= view.north
+          place.lon >= west &&
+          place.lon <= east &&
+          place.lat >= south &&
+          place.lat <= north
         ) {
           now.push(feature);
         }

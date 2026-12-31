@@ -122,9 +122,12 @@ describe("The names of a Period's Known Places", () => {
   test("are only those in view", () => {
     const period = periodOf(1, [known(1, "Ardencia", { point: 0 }, { lon: 0 }), known(2, "Belvane", { point: 0 }, { lon: 10 })]);
 
-    expect(namesAt(period, 0, { ...WORLD, east: 5 })).toEqual(["Ardencia"]);
-    expect(namesAt(period, 0, { ...WORLD, west: 5 })).toEqual(["Belvane"]);
-    expect(namesAt(period, 0, { ...WORLD, north: -1 })).toEqual([]);
+    const around = (west: number, east: number): View => ({ west, east, south: -1, north: 1, zoom: 14 });
+    // The view's width is a degree: places up to half of it beyond it are given as well.
+    expect(namesAt(period, 0, around(-0.5, 0.5))).toEqual(["Ardencia"]);
+    expect(namesAt(period, 0, around(9.6, 10.4))).toEqual(["Belvane"]);
+    expect(namesAt(period, 0, { ...WORLD, west: 20, east: 21, north: 1, south: -1 })).toEqual([]);
+    expect(namesAt(period, 0, { west: -1, east: 1, south: 5, north: 6, zoom: 14 })).toEqual([]);
   });
 
   test("are at most as many as the full map gives at once, the first in order", () => {
@@ -144,6 +147,10 @@ describe("The names of a Period's Known Places", () => {
     const first = names.at(0, WORLD);
     expect(names.at(0.5, WORLD)).toBe(first);
     expect(names.at(1.9, { ...WORLD, west: -170 })).toBe(first);
+    // Panning within the margin gives the same names.
+    const small: View = { west: -1, south: -1, east: 1, north: 1, zoom: 14 };
+    const there = names.at(0, small);
+    expect(names.at(0, { ...small, west: -1.2, east: 0.8 })).toBe(there);
     expect(names.at(2, WORLD)).not.toBe(first);
     expect(names.at(2, WORLD).features).toHaveLength(2);
   });

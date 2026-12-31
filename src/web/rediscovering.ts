@@ -1,4 +1,5 @@
 import { expandPeriod, type CompactPeriod, type Period } from "../shared/period.ts";
+import type { Language } from "./i18n/locale.ts";
 import type { RequestFailure } from "./map-editing.ts";
 import { replayOf, speedsFor, type DayStart, type Replay, type ReplayMoment } from "./replay.ts";
 
@@ -17,9 +18,9 @@ export class PeriodRequestFailed extends Error {
   }
 }
 
-/** The Period of these days, as the API tells it. */
-export async function fetchPeriod(days: DayRange, signal: AbortSignal): Promise<Period> {
-  const query = new URLSearchParams({ from: days.from, to: days.to });
+/** The Period of these days, as the API tells it, its places named in `language`. */
+export async function fetchPeriod(days: DayRange, language: Language, signal: AbortSignal): Promise<Period> {
+  const query = new URLSearchParams({ from: days.from, to: days.to, lang: language });
   let response: Response;
   try {
     response = await fetch(`/api/period?${query.toString()}`, { signal });

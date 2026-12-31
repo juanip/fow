@@ -56,6 +56,7 @@ import {
 } from "./map-layers.ts";
 import { showTexts } from "./page-texts.ts";
 import { boundsOf, periodFog, type MercatorView, type PeriodFog } from "./period-fog.ts";
+import { periodNames, type PeriodNames, type PlaceNames } from "./period-names.ts";
 import { setUpRediscoverView } from "./rediscover-view.ts";
 import { lookAt, settledLook, startLook, type MarkerLook } from "./replay-marker.ts";
 import { fetchPeriod, PeriodRequestFailed, startRediscovering, type ReplayState, type ShownPeriod } from "./rediscovering.ts";
@@ -723,17 +724,25 @@ async function knownSettings(): Promise<Settings> {
   }
   return settingsInForce;
 }
-/** The Period shown, and its Fog, once drawn; and the moment of its Replay last asked to be drawn. */
-let periodDrawn: { shown: ShownPeriod; fog: PeriodFog } | null = null;
+/**
+ * The Period shown, its Fog, and the names of its Known Places (told anew in another language as it changes), once
+ * drawn; and the moment of its Replay last asked to be drawn.
+ */
+let periodDrawn: { shown: ShownPeriod; fog: PeriodFog; names: PeriodNames } | null = null;
 let drawnReplay: ReplayState | null = null;
+/** The language each Period's places were named in when the API told it. */
+const periodLanguages = new WeakMap<Period, Language>();
+/** The names of the Known Places last given to the map for the Period, and the request that tells them in another language. */
+let periodNamesShown: PlaceNames | null = null;
+let inFlightPeriodNames: AbortController | undefined;
 /**
  * The Period's zones last given to the map, whether the streets' names were shown for them, and when the names last
  * followed them and the zones were last worked out. While the Replay plays, the names follow the zones only now and
  * then: working them out at every frame would slow the map down.
  */
 let periodZonesShown: FogQueryResult | null = null;
-let periodNamesShown = false;
-let periodNamesShownAt = -Infinity;
+let periodStreetNamesShown = false;
+let periodStreetNamesShownAt = -Infinity;
 let periodZonesAskedAt = -Infinity;
 /**
  * How often, at most, the zones are worked out while the Replay plays, and the streets' names follow the Explored
@@ -769,7 +778,7 @@ function drawPeriod(): void {
   requestAnimationFrame(() => {
     periodDrawPending = false;
     if (!periodDrawn || !mapLoaded) return;
-    const { shown, fog } = periodDrawn;
+    const { shown, fog, names: placeNames } = periodDrawn;
     const { replay } = rediscovering.state;
     const now = performance.now();
     // While the Replay plays, the zones are worked out only so often, at most, whether they changed or not: even the
@@ -779,14 +788,22 @@ function drawPeriod(): void {
     const running = replay?.playing === true && !replay.held;
     if (running && now - periodZonesAskedAt < PLAYING_ZONES_MS) return;
     periodZonesAskedAt = now;
-    const zones = fog.zonesAt(mercatorView(), replay?.moment ?? shown.period.size - 1);
+    const moment = replay?.moment ?? shown.period.size - 1;
+    const zones = fog.zonesAt(mercatorView(), moment);
     // Zones that show what was shown already aren't given to the map again.
-    const names = !running || now - periodNamesShownAt >= PLAYING_NAMES_MS;
-    if (zones === periodZonesShown && (!names || periodNamesShown)) return;
-    showZones(map, zones, { names });
-    periodZonesShown = zones;
-    periodNamesShown = names;
-    if (names) periodNamesShownAt = now;
+    const streetNames = !running || now - periodStreetNamesShownAt >= PLAYING_NAMES_MS;
+    if (zones !== periodZonesShown || (streetNames && !periodStreetNamesShown)) {
+      showZones(map, zones, { names: streetNames });
+      periodZonesShown = zones;
+      periodStreetNamesShown = streetNames;
+      if (streetNames) periodStreetNamesShownAt = now;
+    }
+    // The Known Places the Replay has made known by this moment: the same names aren't given to the map again.
+    const told = placeNames.at(moment, currentView());
+    if (told !== periodNamesShown) {
+      showKnownPlaces(map, told);
+      periodNamesShown = told;
+    }
   });
 }
 
@@ -824,11 +841,20 @@ function followRediscovering(): void {
   drawnReplay = replay;
   resetReplayMarker();
   document.body.toggleAttribute("data-rediscovering", shown !== null);
+  inFlightPeriodNames?.abort();
+  periodNamesShown = null;
   const before = periodDrawn;
   // A Period is told only once the Settings are known (see `knownSettings`).
   if (shown && !settingsInForce) throw new Error("A Period is shown before the Settings are known");
-  periodDrawn = shown && settingsInForce && { shown, fog: periodFog(shown.period, settingsInForce) };
+  periodDrawn = shown &&
+    settingsInForce && {
+      shown,
+      fog: periodFog(shown.period, settingsInForce),
+      names: periodNames(shown.period.places, shown.period),
+    };
   if (shown) {
+    // Asked in a language the interface has left since, its places are named again in the one it speaks now.
+    if (periodLanguages.get(shown.period) !== language) renamePeriodPlaces();
     panels.dispatch("close");
     // The user asked for these days: the Current Position mustn't take the map away from them, nor the following,
     // which this stops.
@@ -855,7 +881,9 @@ function followRediscovering(): void {
 
 const rediscovering = startRediscovering({
   async askPeriod(days, signal) {
-    const [period] = await Promise.all([fetchPeriod(days, signal), knownSettings()]);
+    const asked = language;
+    const [period] = await Promise.all([fetchPeriod(days, asked, signal), knownSettings()]);
+    periodLanguages.set(period, asked);
     return period;
   },
   today: () => dayOf(new Date()),
@@ -871,6 +899,29 @@ const rediscoverView = setUpRediscoverView(
   rediscovering,
   leaveRediscovering,
 );
+
+/**
+ * Names the Known Places of the Period shown in the interface's language, as the API tells them for its days: the
+ * places and the moments they become known at stay as they were.
+ */
+function renamePeriodPlaces(): void {
+  inFlightPeriodNames?.abort();
+  const drawn = periodDrawn;
+  if (!drawn) return;
+  const controller = new AbortController();
+  inFlightPeriodNames = controller;
+  const asked = language;
+  fetchPeriod(drawn.shown.days, asked, controller.signal).then(
+    (told) => {
+      if (controller.signal.aborted || periodDrawn !== drawn) return;
+      drawn.names = drawn.names.named(told.places);
+      drawPeriod();
+    },
+    (error: unknown) => {
+      if (!controller.signal.aborted) console.error(error);
+    },
+  );
+}
 
 /** Leaves the Period for the full map, with the focus back on the Journal's flap. */
 function leaveRediscovering(): void {
@@ -1213,6 +1264,7 @@ function switchLanguage(chosen: Language): void {
   connectorsSection.retell();
   mapControls.localize(texts);
   void refreshKnownPlaces();
+  if (periodShown()) renamePeriodPlaces();
   void refreshJournal();
   // The style takes the names' language from its start; until it is loaded, it can't take another.
   if (map.isStyleLoaded()) showNamesIn(map, chosen);
