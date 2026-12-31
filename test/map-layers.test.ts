@@ -193,6 +193,34 @@ describe("the Explorer's Name", () => {
   });
 });
 
+// The Replay's marker fades out and in where it jumps: the Skin's marker, its ribbon and its name, all together.
+describe("the marker fading", () => {
+  const OPACITY = ["coalesce", ["get", "opacity"], 1];
+
+  test("is drawn as opaque as it is told, and as opaque as ever when it isn't", () => {
+    const { source } = currentPositionLayer();
+    const { map, data } = recordingMap();
+
+    showCurrentPosition(map, { position: here, heading: 0, stance: "standing", name: "Ana", following: false, opacity: 0.4 });
+    expect(source && data.get(source)).toMatchObject({ properties: { opacity: 0.4 } });
+
+    showCurrentPosition(map, { position: here, heading: 0, stance: "standing", name: "Ana", following: false });
+    expect(source && data.get(source)).not.toHaveProperty("properties.opacity");
+  });
+
+  test("makes the feet, the ribbon and the name that opaque", () => {
+    const feet = currentPositionLayer().layer;
+    const name = layerOf("explorer-name").layer;
+
+    expect(feet?.type === "symbol" && feet.paint).toMatchObject({ "icon-opacity": OPACITY });
+    expect(name?.type === "symbol" && name.paint).toMatchObject({
+      "icon-opacity": OPACITY,
+      "text-opacity": OPACITY,
+      "text-color": expect.anything() as unknown,
+    });
+  });
+});
+
 describe("while the map follows the explorer", () => {
   test("the Current Position is drawn knowing it", () => {
     const { source } = currentPositionLayer();

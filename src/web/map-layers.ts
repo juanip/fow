@@ -232,6 +232,7 @@ export function styleFor(skin: Skin, language: Language): StyleSpecification {
         "icon-allow-overlap": true,
         "icon-ignore-placement": true,
       },
+      paint: { "icon-opacity": opacityProperty },
     },
     ...(skin.explorerName ? [explorerNameLayer(skin.explorerName)] : []),
   ];
@@ -260,6 +261,9 @@ export function styleFor(skin: Skin, language: Language): StyleSpecification {
     layers,
   };
 }
+
+/** How opaque the marker is, as the Current Position's feature tells it: as opaque as ever when it doesn't. */
+const opacityProperty: ExpressionSpecification = ["coalesce", ["get", "opacity"], 1];
 
 /** Whether the map follows the explorer, as the Current Position's feature tells it. */
 const followingProperty: ExpressionSpecification = ["get", "following"];
@@ -292,7 +296,8 @@ function explorerNameLayer(look: ExplorerNameLook): LayerSpecification {
       "icon-pitch-alignment": "viewport",
       "icon-allow-overlap": true,
     },
-    paint: look.paint,
+    // The ribbon and the name fade with the marker.
+    paint: { ...look.paint, "icon-opacity": opacityProperty, "text-opacity": opacityProperty },
   };
 }
 
@@ -323,6 +328,8 @@ export interface ExplorerOnMap {
   stance: Stance;
   name: string;
   following: boolean;
+  /** From 0 (out of sight) to 1, as opaque as ever when not told: the Replay's marker fades where it jumps. */
+  opacity?: number;
 }
 
 /**
@@ -340,6 +347,7 @@ export function showCurrentPosition(map: maplibregl.Map, explorer: ExplorerOnMap
           stance: explorer.stance,
           name: explorer.name,
           following: explorer.following,
+          ...(explorer.opacity === undefined ? {} : { opacity: explorer.opacity }),
         },
         geometry: { type: "Point", coordinates: [explorer.position.lon, explorer.position.lat] },
       }
