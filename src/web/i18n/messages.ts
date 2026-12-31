@@ -2,6 +2,7 @@ import type { ConnectionOutcome, Link, LinkFailure, LiveExploration, SourceKind 
 import type { GazetteerFailure } from "../gazetteer.ts";
 import type { Import, ImportFailure, ImportRange } from "../imports.ts";
 import type { DaysFailure, Jump, RequestFailure } from "../map-editing.ts";
+import type { PeriodProblem } from "../rediscovering.ts";
 import type { SettingName } from "../settings.ts";
 import type { Language, Locale } from "./locale.ts";
 import type { ConceptNames } from "./thematic-names.ts";
@@ -70,6 +71,26 @@ export interface Messages {
   /** What tapping a Journal Entry does. */
   journalShow: string;
 
+  /** The Journal's button that opens the dialog choosing a Period, and that dialog's heading. */
+  rediscover: string;
+  /** Over a Period's first day, in the dialog. */
+  rediscoverFrom: string;
+  /** Over a Period's last day, in the dialog. */
+  rediscoverTo: string;
+  /** The dialog's button that shows the Period of the days chosen. */
+  rediscoverSee: string;
+  /** While the Period of the days chosen is prepared. */
+  rediscoverPreparing: string;
+  /** Why the days chosen can't be shown. */
+  rediscoverProblem: (problem: PeriodProblem) => string;
+  /** The bar at the map's foot while a Period is shown, as a whole. */
+  periodBar: string;
+  /** A Period's days, from the first to the last, in the bar. */
+  periodDays: (from: string, to: string) => string;
+  /** The bar's button back to the full map. */
+  periodLeave: string;
+  /** Its accessible name. */
+  periodLeaveLabel: string;
   /** The Journal's button that starts editing the map. */
   editMap: string;
   /** The sheet at the map's foot while editing it, as a whole. */

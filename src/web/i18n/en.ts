@@ -105,6 +105,29 @@ export const en: Catalogue = {
       journalEmpty: "No known places yet.",
       journalShow: "Show on the map",
 
+      rediscover: "Rediscover",
+      rediscoverFrom: "From",
+      rediscoverTo: "To",
+      rediscoverSee: "See those days",
+      rediscoverPreparing: "Preparing those days…",
+      rediscoverProblem: (problem) => {
+        switch (problem.reason) {
+          case "incomplete":
+            return "Choose the first day and the last.";
+          case "backwards":
+            return "The first day is after the last.";
+          case "empty":
+            return "There are no points on those days.";
+          case "failed":
+            return problem.failure.reason === "unreachable"
+              ? "No connection to the server: those days couldn't be brought."
+              : `Something failed on the server (error ${String(problem.failure.status)}): those days couldn't be brought.`;
+        }
+      },
+      periodBar: "Days the map shows",
+      periodDays: dayRange(locale),
+      periodLeave: "Leave",
+      periodLeaveLabel: "Back to the full map",
       editMap: "Edit map",
       editSheet: "Map editing",
       editTapHint: "Tap the map where the points you want to ignore are.",

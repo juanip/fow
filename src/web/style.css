@@ -897,6 +897,18 @@ ul.connector-list input[role="switch"],
 
 /* ---------- Editing the map ---------- */
 
+/* What the Journal offers to do with the map: rediscover a Period, and edit it. */
+.map-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.map-actions:not(:has(button:not([hidden]))) {
+  display: none;
+}
+
+.rediscover,
 .edit-map {
   min-height: var(--touch);
   padding: 0 16px;
@@ -1197,4 +1209,157 @@ body[data-editing] #compass {
 
 #told-briefly:empty {
   visibility: hidden;
+}
+
+/* ---------- Rediscovering a Period ---------- */
+
+/* While a Period is shown, the panels, their flaps and the compass give way to the bar. */
+body[data-rediscovering] #drawer,
+body[data-rediscovering] #compass {
+  display: none;
+}
+
+#rediscover {
+  width: min(360px, calc(100vw - 32px));
+  box-sizing: border-box;
+  padding: 4px 16px 16px;
+  border: var(--panel-border);
+  border-radius: var(--panel-radius);
+  background: var(--panel-background);
+  box-shadow: 0 6px 18px rgb(0 0 0 / 0.3);
+  color: var(--panel-ink);
+}
+
+#rediscover::backdrop {
+  background: rgb(0 0 0 / 0.25);
+}
+
+#rediscover form {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+#rediscover header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  border-bottom: 1px solid var(--ornament);
+}
+
+#rediscover h2 {
+  margin: 0;
+  font-size: 20px;
+  font-style: italic;
+  font-weight: 400;
+}
+
+#rediscover .close {
+  min-width: var(--touch);
+  min-height: var(--touch);
+  margin-right: -10px;
+  padding: 0;
+  border: 0;
+  background: none;
+  font-size: 30px;
+  line-height: 1;
+}
+
+#rediscover .days {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+#rediscover .days label {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  font-size: 14px;
+}
+
+#rediscover .days input {
+  min-width: 0;
+  min-height: var(--touch);
+  padding: 0 8px;
+  border: var(--panel-border);
+  border-radius: var(--panel-radius);
+  background: var(--panel-background);
+  color: var(--panel-ink);
+  font: inherit;
+}
+
+#rediscover .status {
+  margin: 0;
+  font-style: italic;
+}
+
+#rediscover .status:empty {
+  display: none;
+}
+
+#rediscover .status[data-state="error"] {
+  color: var(--error-ink);
+}
+
+#rediscover progress {
+  width: 100%;
+  accent-color: var(--accent);
+}
+
+#rediscover .see {
+  align-self: flex-end;
+  min-height: var(--touch);
+  padding: 0 16px;
+  border: var(--panel-border);
+  border-radius: var(--panel-radius);
+  background: var(--button-background);
+  color: var(--button-ink);
+  font-style: italic;
+}
+
+#rediscover .see:disabled {
+  opacity: 0.55;
+  cursor: progress;
+}
+
+/* The bar lies across the map's foot, leaving most of the map in view; the Period's days are never cut. */
+#period-bar {
+  position: fixed;
+  z-index: 10;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  box-sizing: border-box;
+  padding: 6px calc(16px + var(--inset-right)) calc(6px + var(--inset-bottom)) calc(16px + var(--inset-left));
+  border-top: var(--panel-border);
+  background: var(--panel-background);
+  box-shadow: 0 -6px 18px rgb(0 0 0 / 0.3);
+  color: var(--panel-ink);
+}
+
+#period-bar .days {
+  flex: 1 0 auto;
+  margin: 0;
+  font-size: 17px;
+  font-style: italic;
+  white-space: nowrap;
+}
+
+#period-bar .leave {
+  flex: none;
+  min-width: var(--touch);
+  min-height: var(--touch);
+  margin-left: auto;
+  padding: 0 14px;
+  border: var(--panel-border);
+  border-radius: var(--panel-radius);
+  background: var(--panel-background);
+  color: var(--panel-ink);
+  font-style: italic;
 }

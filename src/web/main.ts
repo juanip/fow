@@ -1,6 +1,7 @@
 import * as maplibregl from "maplibre-gl";
 import workerUrl from "maplibre-gl/dist/maplibre-gl-worker.mjs?url";
 import { MAX_LATITUDE } from "../shared/web-mercator.ts";
+import type { Period } from "../shared/period.ts";
 import {
   compassMove,
   nextFollowing,
@@ -54,6 +55,9 @@ import {
   styleFor,
 } from "./map-layers.ts";
 import { showTexts } from "./page-texts.ts";
+import { boundsOf, periodFog, type MercatorView, type PeriodFog } from "./period-fog.ts";
+import { setUpRediscoverView } from "./rediscover-view.ts";
+import { fetchPeriod, startRediscovering, type ShownPeriod } from "./rediscovering.ts";
 import { setUpPanels } from "./panels.ts";
 import { setUpPendingBar } from "./pending-bar.ts";
 import { startPendingChanges, type ValueStore } from "./pending-changes.ts";
@@ -211,7 +215,7 @@ map.on("moveend", () => {
   });
 });
 map.on("click", (event) => {
-  if (!editingMap() && markerAt(map, event.point)) duringFollowing("markerTapped");
+  if (!editingMap() && !periodShown() && markerAt(map, event.point)) duringFollowing("markerTapped");
 });
 
 // The Current Position, drawn where it is known for as long as the app is open, turned to where the explorer faces:
@@ -244,15 +248,18 @@ function drawCurrentPosition(): void {
     markerDrawPending = false;
     drawnHeading = heading.degrees;
     drawnStance = stanceOf(trail, now);
+    // While a Period is shown, the Current Position is hidden: only one marker is ever on the map.
     showCurrentPosition(
       map,
-      currentPosition && {
-        position: currentPosition,
-        heading: heading.degrees,
-        stance: drawnStance,
-        name: explorerName,
-        following: following.on,
-      },
+      currentPosition && !periodShown()
+        ? {
+            position: currentPosition,
+            heading: heading.degrees,
+            stance: drawnStance,
+            name: explorerName,
+            following: following.on,
+          }
+        : null,
     );
   });
 }
@@ -262,7 +269,8 @@ function animateTrail(now: number): void {
   trail = nextTrail(trail, now, currentPosition && { position: currentPosition, heading: heading.degrees ?? 0 });
   if (trail.prints !== drawnPrints) {
     drawnPrints = trail.prints;
-    showFootprints(map, drawnPrints);
+    // While a Period is shown, only its own marker is on the map.
+    showFootprints(map, periodShown() ? [] : drawnPrints);
   }
   ageFootprints(map, trail.prints, now);
   if (stanceOf(trail, now) !== drawnStance) drawCurrentPosition();
@@ -405,8 +413,12 @@ async function refreshKnownPlaces(): Promise<void> {
   }
 }
 
-/** Shows the map anew, as the History, the Settings or the Gazetteer now make it. */
+/**
+ * Shows the map anew, as the History, the Settings or the Gazetteer now make it; once back on the full map, while a
+ * Period is shown.
+ */
 function refreshMap(): void {
+  if (periodShown()) return;
   void refreshFog();
   void refreshKnownPlaces();
 }
@@ -456,8 +468,9 @@ let journalHasEntries = false;
 function showJournalOrGuide(): void {
   guide.hidden = !historyEmpty;
   entriesSection.hidden = historyEmpty && !journalHasEntries;
-  // Editing an empty History's map would have no effect.
+  // Editing an empty History's map, or rediscovering any of its days, would have no effect.
   editMapButton.hidden = !historyKnown || historyEmpty;
+  rediscoverButton.hidden = !historyKnown || historyEmpty;
 }
 
 let inFlightJournal: AbortController | undefined;
@@ -580,6 +593,8 @@ function tellBriefly(text: string): void {
 }
 
 editMapButton.addEventListener("click", () => {
+  // Editing the map and rediscovering a Period are never on at once.
+  if (rediscovering.state.step !== "off") return;
   panels.dispatch("close");
   // The user is about to choose a place: the Current Position mustn't take the map away from it.
   duringOpening("userMoved");
@@ -600,6 +615,140 @@ map.on("click", (event) => {
 });
 document.addEventListener("keydown", (event) => {
   if (event.key === "Escape" && editingMap()) leaveEditing();
+});
+
+// Rediscovering a Period: "Rediscover", in the Journal, opens a dialog choosing a first and a last day; once their
+// Period is told, the map shows only what its Points clear, as if the rest of the History didn't exist, all of it
+// cleared and framed, with a bar at its foot holding the Period's days and the way back to the full map. The panels,
+// their flaps and the compass give way to the bar, the Current Position is hidden, and Following stops; Live
+// Exploration goes on recording, and what it records shows once back on the full map. The Period is kept in memory
+// only: reloading the page opens the full map.
+const rediscoverButton = required("#journal .rediscover");
+/** The Settings in force, as the server last told them: what the zones of a Period follow. */
+let settingsInForce: Settings | null = null;
+/** The Period shown, and its Fog, once drawn. */
+let periodDrawn: { shown: ShownPeriod; fog: PeriodFog } | null = null;
+let periodDrawPending = false;
+
+/** Whether the map shows a Period rather than the full map. */
+function periodShown(): boolean {
+  return rediscovering.state.shown !== null;
+}
+
+/** Today, on this device, as `YYYY-MM-DD`. */
+function today(): string {
+  const now = new Date();
+  return [now.getFullYear(), now.getMonth() + 1, now.getDate()].map((part) => String(part).padStart(2, "0")).join("-");
+}
+
+/** What the map shows now, in normalized Web Mercator. */
+function mercatorView(): MercatorView {
+  const { west, south, east, north, zoom } = currentView();
+  const y = (lat: number) => (1 - Math.log(Math.tan(Math.PI / 4 + (lat * Math.PI) / 360)) / Math.PI) / 2;
+  return { x0: (west + 180) / 360, y0: y(north), x1: (east + 180) / 360, y1: y(south), zoom };
+}
+
+/** Draws the Period's zones in view at the next frame: once, however often asked. */
+function drawPeriod(): void {
+  if (periodDrawPending) return;
+  periodDrawPending = true;
+  requestAnimationFrame(() => {
+    periodDrawPending = false;
+    if (!periodDrawn || !map.isStyleLoaded()) return;
+    const { shown, fog } = periodDrawn;
+    showZones(map, fog.zonesAt(mercatorView(), shown.period.size - 1));
+  });
+}
+
+/** The room the bar takes at the map's foot, in pixels, for framing what lies above it. */
+function barHeight(): number {
+  return required("#period-bar").getBoundingClientRect().height;
+}
+
+/** Frames everything the Period clears, above the bar. */
+function framePeriod(period: Period): void {
+  const bounds = boundsOf(period);
+  if (!bounds) return;
+  const [west, south, east, north] = bounds;
+  map.fitBounds(
+    [
+      [west, south],
+      [east, north],
+    ],
+    { padding: { top: 48, right: 32, bottom: 32 + barHeight(), left: 32 }, maxZoom: 16 },
+  );
+}
+
+/** Shows the map as rediscovering now asks: a Period alone, or the full map once more. */
+function followRediscovering(): void {
+  const { shown } = rediscovering.state;
+  document.body.toggleAttribute("data-rediscovering", shown !== null);
+  if (shown === periodDrawn?.shown) return;
+  const before = periodDrawn;
+  periodDrawn = shown && {
+    shown,
+    fog: periodFog(shown.period, {
+      sightRadiusMeters: settingsInForce?.sightRadiusMeters ?? 100,
+      minimumVisibleSizePx: settingsInForce?.minimumVisibleSizePx ?? 12,
+    }),
+  };
+  if (shown) {
+    panels.dispatch("close");
+    // The user asked for these days: the Current Position mustn't take the map away from them, nor the following,
+    // which this stops.
+    duringOpening("userMoved");
+    duringFollowing("movedAway");
+    if (!before) {
+      inFlightFogQuery?.abort();
+      inFlightKnownPlaces?.abort();
+      showKnownPlaces(map, { type: "FeatureCollection", features: [] });
+      showFootprints(map, []);
+      drawCurrentPosition();
+    }
+    framePeriod(shown.period);
+    drawPeriod();
+  } else {
+    showFootprints(map, drawnPrints);
+    drawCurrentPosition();
+    refreshMap();
+  }
+}
+
+const rediscovering = startRediscovering({
+  askPeriod: fetchPeriod,
+  today,
+  onChange() {
+    rediscoverView.show(rediscovering.state);
+    followRediscovering();
+  },
+});
+const rediscoverView = setUpRediscoverView(
+  required("#rediscover") as HTMLDialogElement,
+  required("#period-bar"),
+  () => texts,
+  rediscovering,
+  leaveRediscovering,
+);
+
+/** Leaves the Period for the full map, with the focus back on the Journal's flap. */
+function leaveRediscovering(): void {
+  const wasShown = periodShown();
+  rediscovering.leave();
+  if (wasShown) required('#drawer .flap[data-panel="journal"]').focus();
+}
+
+rediscoverButton.addEventListener("click", () => {
+  if (editingMap()) return;
+  rediscovering.open();
+});
+map.on("move", () => {
+  if (periodDrawn) drawPeriod();
+});
+map.on("load", () => {
+  if (periodDrawn) drawPeriod();
+});
+document.addEventListener("keydown", (event) => {
+  if (event.key === "Escape" && rediscovering.state.step === "shown") leaveRediscovering();
 });
 
 const importAction = setUpImportAction(
@@ -669,6 +818,7 @@ const settingsStore: ValueStore<PanelValues, SettingName> = {
     storing("settings", (error) => (error instanceof SettingsFailed ? error.status : undefined), async () => {
       // Every Setting is known before any can be changed.
       const settings = await saveSettings({ ...(inForce as Settings), ...changes });
+      settingsInForce = settings;
       redrawFromHistory();
       return settings;
     }),
@@ -769,6 +919,7 @@ panels.onChange((open, before) => {
 });
 fetchSettings()
   .then((settings) => {
+    settingsInForce = settings;
     pendingChanges.know(settings);
   })
   .catch(console.error);
@@ -909,6 +1060,7 @@ function switchLanguage(chosen: Language): void {
   importAction.retell();
   journalList.retell();
   editingSheet.retell();
+  rediscoverView.retell();
   // The bar and the marks are told anew as the Pending Changes are shown once the language is in force.
   settingSliders.retell();
   explorerSection.retell();

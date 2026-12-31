@@ -105,6 +105,29 @@ export const es: Catalogue = {
       journalEmpty: "Ningún lugar conocido todavía.",
       journalShow: "Ver en el mapa",
 
+      rediscover: "Redescubrir",
+      rediscoverFrom: "Desde",
+      rediscoverTo: "Hasta",
+      rediscoverSee: "Ver esos días",
+      rediscoverPreparing: "Preparando esos días…",
+      rediscoverProblem: (problem) => {
+        switch (problem.reason) {
+          case "incomplete":
+            return "Elegí el primer día y el último.";
+          case "backwards":
+            return "El primer día es posterior al último.";
+          case "empty":
+            return "No hay puntos en esos días.";
+          case "failed":
+            return problem.failure.reason === "unreachable"
+              ? "Sin conexión con el servidor: no se pudieron traer esos días."
+              : `Algo falló en el servidor (error ${String(problem.failure.status)}): no se pudieron traer esos días.`;
+        }
+      },
+      periodBar: "Días que muestra el mapa",
+      periodDays: dayRange(locale),
+      periodLeave: "Salir",
+      periodLeaveLabel: "Volver al mapa completo",
       editMap: "Editar mapa",
       editSheet: "Edición del mapa",
       editTapHint: "Tocá en el mapa donde están los puntos que querés ignorar.",

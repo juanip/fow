@@ -80,7 +80,10 @@
           <output aria-live="polite"></output>
         </section>
 
-        <button type="button" class="edit-map" data-text="editMap" hidden></button>
+        <div class="map-actions">
+          <button type="button" class="rediscover" data-text="rediscover" aria-haspopup="dialog" hidden></button>
+          <button type="button" class="edit-map" data-text="editMap" hidden></button>
+        </div>
 
         <section class="entries" data-label="journal" hidden>
           <p class="empty" data-text="journalEmpty" hidden></p>
@@ -213,6 +216,33 @@
       <button type="button" class="retry" data-text="editRetry" hidden></button>
       <div class="days" role="group" data-label="editDays" hidden></div>
       <output class="told visually-hidden" aria-live="polite"></output>
+    </section>
+
+    <dialog id="rediscover" aria-labelledby="rediscover-heading">
+      <form method="dialog" novalidate>
+        <header>
+          <h2 id="rediscover-heading" data-text="rediscover"></h2>
+          <button type="button" class="close" data-label="close">×</button>
+        </header>
+        <div class="days">
+          <label>
+            <span data-text="rediscoverFrom"></span>
+            <input type="date" name="from" required />
+          </label>
+          <label>
+            <span data-text="rediscoverTo"></span>
+            <input type="date" name="to" required />
+          </label>
+        </div>
+        <p class="status" role="status"></p>
+        <progress hidden></progress>
+        <button type="submit" class="see" data-text="rediscoverSee"></button>
+      </form>
+    </dialog>
+
+    <section id="period-bar" data-label="periodBar" hidden>
+      <p class="days"></p>
+      <button type="button" class="leave" data-text="periodLeave" data-label="periodLeaveLabel"></button>
     </section>
 
     <output id="told-briefly" aria-live="polite"></output>

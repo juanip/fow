@@ -499,3 +499,35 @@ describe("the texts of ignoring the Points chosen", () => {
     );
   });
 });
+
+describe("rediscovering a Period", () => {
+  test("is offered in the Journal by a button that names its dialog too", () => {
+    expect(spanish.rediscover).toBe("Redescubrir");
+    expect(english.rediscover).toBe("Rediscover");
+    expect(spanish.rediscoverSee).toBe("Ver esos días");
+    expect(english.rediscoverSee).toBe("See those days");
+  });
+
+  test("tells why the days chosen can't be shown", () => {
+    expect(spanish.rediscoverProblem({ reason: "backwards" })).toBe("El primer día es posterior al último.");
+    expect(english.rediscoverProblem({ reason: "backwards" })).toBe("The first day is after the last.");
+    expect(spanish.rediscoverProblem({ reason: "empty" })).toBe("No hay puntos en esos días.");
+    expect(english.rediscoverProblem({ reason: "empty" })).toBe("There are no points on those days.");
+    expect(spanish.rediscoverProblem({ reason: "incomplete" })).toBe("Elegí el primer día y el último.");
+    expect(english.rediscoverProblem({ reason: "incomplete" })).toBe("Choose the first day and the last.");
+    expect(spanish.rediscoverProblem({ reason: "failed", failure: { reason: "unreachable" } })).toBe(
+      "Sin conexión con el servidor: no se pudieron traer esos días.",
+    );
+    expect(english.rediscoverProblem({ reason: "failed", failure: { reason: "failed", status: 500 } })).toBe(
+      "Something failed on the server (error 500): those days couldn't be brought.",
+    );
+  });
+
+  test("tells the Period's days in the bar as the Journal tells days, and the way back to the full map", () => {
+    expect(spanish.periodDays("2024-12-30", "2025-01-02")).toBe("30 dic 2024 – 2 ene 2025");
+    expect(english.periodDays("2024-05-03", "2024-05-10")).toBe("May 3 – 10, 2024");
+    expect(spanish.periodDays("2024-05-03", "2024-05-03")).toBe("3 may 2024");
+    expect(spanish.periodLeaveLabel).toBe("Volver al mapa completo");
+    expect(english.periodLeaveLabel).toBe("Back to the full map");
+  });
+});
