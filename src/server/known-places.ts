@@ -1,7 +1,7 @@
 import type { FeatureCollection, Point } from "geojson";
 import type pg from "pg";
 import type { Rectangle } from "./fog-query.ts";
-import { PLACE_KINDS, type PlaceKind } from "./gazetteer.ts";
+import { kindsShownAt, PLACE_KINDS, type PlaceKind } from "../shared/place-kinds.ts";
 import type { NameLanguage } from "./geonames/dump.ts";
 import type { Settings } from "./settings.ts";
 
@@ -81,15 +81,6 @@ export function knownPlaceCondition(place: string, explored: string, distances: 
 export function placeName(place: string, language: string): string {
   return `coalesce(CASE ${language} WHEN 'es' THEN ${place}.name_es WHEN 'en' THEN ${place}.name_en END, ${place}.name)`;
 }
-
-/**
- * From which zoom level the map shows the names of each kind of place: the lower kinds are dropped as it zooms out, as
- * base maps do.
- */
-const KIND_MIN_ZOOM: Record<PlaceKind, number> = { city: 0, town: 7, village: 10, neighbourhood: 12 };
-
-/** The kinds of place whose names the map shows at a zoom level. */
-const kindsShownAt = (zoom: number): PlaceKind[] => PLACE_KINDS.filter((kind) => zoom >= KIND_MIN_ZOOM[kind]);
 
 /** Known Places, each with its kind and its name in one language. */
 export type KnownPlaceCollection = FeatureCollection<Point, { id: number; kind: PlaceKind; name: string }>;

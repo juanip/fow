@@ -1,3 +1,4 @@
+import type { PlaceKind } from "./place-kinds.ts";
 import type { ZoneKind } from "./zone-kind.ts";
 
 /**
@@ -44,9 +45,6 @@ export interface CompactPeriod {
     along: number[];
   };
 }
-
-/** The kinds of place the Gazetteer knows, from the largest to the smallest. */
-export type PlaceKind = "city" | "town" | "village" | "neighbourhood";
 
 /** A place the Period's own Points make known. */
 export interface PeriodPlace {

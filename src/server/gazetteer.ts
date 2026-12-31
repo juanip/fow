@@ -1,12 +1,11 @@
 import type { FeatureCollection, Point } from "geojson";
 import type pg from "pg";
 import type { Rectangle } from "./fog-query.ts";
+import { PLACE_KINDS, type PlaceKind } from "../shared/place-kinds.ts";
 import { readGeoNames, type GeoNamesPlace, type NameLanguage } from "./geonames/dump.ts";
 import { inTransaction } from "./transaction.ts";
 
-/** The kinds of place the Gazetteer knows, from the largest to the smallest. */
-export const PLACE_KINDS = ["city", "town", "village", "neighbourhood"] as const;
-export type PlaceKind = (typeof PLACE_KINDS)[number];
+export { PLACE_KINDS, type PlaceKind };
 
 /** From how many inhabitants a place is a city, though it is the seat of nothing. */
 export const CITY_POPULATION = 100_000;

@@ -1,4 +1,5 @@
 import type pg from "pg";
+import { PLACE_KINDS, type PlaceKind } from "../shared/place-kinds.ts";
 import { compactPeriod, type CompactPeriod, type PeriodLeg, type ToldPlace } from "../shared/period.ts";
 import type { ZoneKind } from "../shared/zone-kind.ts";
 import {
@@ -8,7 +9,6 @@ import {
   inferredLegsArriving,
   legsArriving,
 } from "./exploration.ts";
-import { PLACE_KINDS, type PlaceKind } from "./gazetteer.ts";
 import type { NameLanguage } from "./geonames/dump.ts";
 import { knownPlaceDistances, knownPlaceMatch, nearEnoughToBeKnown, placeName } from "./known-places.ts";
 import { withLocalDays } from "./local-day.ts";

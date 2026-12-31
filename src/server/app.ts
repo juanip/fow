@@ -43,6 +43,7 @@ import {
 } from "./live-exploration.ts";
 import { explorerSchema, keptName, MAX_EXPLORER_NAME_LENGTH, readExplorer, storeExplorer, type Explorer } from "./explorer.ts";
 import { migrate } from "./migrate.ts";
+import { MAX_PLACES_LISTED } from "../shared/place-kinds.ts";
 import { periodOf } from "./period.ts";
 import {
   DEFAULT_SETTINGS,
@@ -141,9 +142,6 @@ const journalSchema = {
 const placesSchema = {
   querystring: { type: "object", required: ["west", "south", "east", "north"], properties: rectangleProperties },
 } as const;
-
-/** The most places listed at once. */
-const MAX_PLACES_LISTED = 1_000;
 
 /** Rectangles crossing the antimeridian are not supported: the client splits or clamps them. */
 const isRectangle = (rectangle: Rectangle) => rectangle.west < rectangle.east && rectangle.south < rectangle.north;
