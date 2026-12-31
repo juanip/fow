@@ -537,6 +537,7 @@ function skinImageIds(skin: Skin): string[] {
 
 /** The name of a paint property of a layer, as the map takes it. */
 type PaintName = Parameters<maplibregl.Map["setPaintProperty"]>[1];
+type PaintValue = Parameters<maplibregl.Map["setPaintProperty"]>[2];
 
 /**
  * Dresses the map already drawn in another Skin, or in the same one in another tone: every layer takes the paint the
@@ -545,7 +546,7 @@ type PaintName = Parameters<maplibregl.Map["setPaintProperty"]>[1];
  */
 export function dressMap(map: maplibregl.Map, skin: Skin, language: Language): void {
   for (const layer of styleFor(skin, language).layers) {
-    for (const [name, value] of Object.entries(layer.paint ?? {})) map.setPaintProperty(layer.id, name as PaintName, value);
+    for (const [name, value] of Object.entries(layer.paint ?? {})) map.setPaintProperty(layer.id, name as PaintName, value as PaintValue);
   }
   for (const id of skinImageIds(skin)) {
     if (!map.hasImage(id)) continue;
