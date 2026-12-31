@@ -3,7 +3,7 @@ import type { Period } from "../shared/period.ts";
 import { EARTH_RADIUS_METERS, MAX_LATITUDE, mercatorX, mercatorY, worldSizePx } from "../shared/web-mercator.ts";
 import type { ZoneKind } from "../shared/zone-kind.ts";
 import type { FogQueryResult } from "./fog.ts";
-import { arc, cut, type Path } from "./period-arc.ts";
+import { arc, cut, pointAlong, type Path } from "./period-arc.ts";
 
 /**
  * A part of the map, in Web Mercator normalized to the world: x from 0 at 180° W to 1 at 180° E, y from 0 at the top
@@ -30,6 +30,9 @@ export interface PeriodFog {
    * `moment`: the index of the last of its Points reached, with a fraction while going on to the next one, along the
    * Legs and Inferred Legs that join the two (one that skips Points in between clears whole once its end is reached).
    * Its last Point's index, or more, clears all of it; below 0, nothing.
+   *
+   * While what it shows on screen stays as it was, it answers the same zones again, the very same object: the map
+   * needn't take them in again.
    */
   zonesAt(view: MercatorView, moment: number): FogQueryResult;
 }
@@ -62,6 +65,11 @@ const SAME_PLACE = 1 / (2 * Math.PI * EARTH_RADIUS_METERS);
 const LONG_LEG = 50_000 / (2 * Math.PI * EARTH_RADIUS_METERS);
 /** The highest zoom level the index of shapes is made for; closer, the one for it is used. */
 const MAX_INDEX_ZOOM = 18;
+/**
+ * How much the samples may be raised before the zones are told again: an edge, where the samples cross one half,
+ * moves by as many samples as they are raised, at most, and an eighth of a sample can't be seen.
+ */
+const UNSEEN_RAISE = 0.125;
 /** How far the edge of a zone may stray from the samples' isoline, in samples, once simplified. */
 const SIMPLIFY_SAMPLES = 0.3;
 
@@ -322,25 +330,42 @@ export function periodFog(period: Period, sizes: FogSizes): PeriodFog {
     const whole = pathOf(id);
     const path = fraction < 1 ? cut(whole, fraction) : whole;
     const radii = path.lat.map((lat) => Math.max(g.minRadius, mercatorLength(sizes.sightRadiusMeters, lat) / g.step));
+    let raised = 0;
     for (const shift of [0, -1, 1]) {
       const px = path.x.map((value) => (value + shift - g.x0) / g.step - window.left);
       const py = path.y.map((value) => (value - g.y0) / g.step - window.top);
       const segments = Math.max(1, px.length - 1);
       for (let segment = 0; segment < segments; segment++) {
         const next = Math.min(segment + 1, px.length - 1);
-        stampCapsule(
-          field,
-          window.width,
-          window.height,
-          px[segment] ?? 0,
-          py[segment] ?? 0,
-          px[next] ?? 0,
-          py[next] ?? 0,
-          Math.max(radii[segment] ?? 0, radii[next] ?? 0),
+        raised = Math.max(
+          raised,
+          stampCapsule(
+            field,
+            window.width,
+            window.height,
+            px[segment] ?? 0,
+            py[segment] ?? 0,
+            px[next] ?? 0,
+            py[next] ?? 0,
+            Math.max(radii[segment] ?? 0, radii[next] ?? 0),
+          ),
         );
       }
     }
+    return raised;
   };
+
+  /**
+   * The zones last told, and what they were told for: told again only when what they show changes. `unshown` is how
+   * much the samples may have been raised since, at most: past `UNSEEN_RAISE`, an edge may have moved on screen.
+   */
+  let unshown = 0;
+  let told: {
+    grid: Grid;
+    window: string;
+    growing: string;
+    zones: FogQueryResult;
+  } | null = null;
 
   return {
     zonesAt(view, moment) {
@@ -348,11 +373,16 @@ export function periodFog(period: Period, sizes: FogSizes): PeriodFog {
       let g = grid;
       const within =
         g !== null && view.x0 >= g.inner.x0 && view.y0 >= g.inner.y0 && view.x1 <= g.inner.x1 && view.y1 <= g.inner.y1;
-      if (!g || g.zoom !== zoom || !within) g = grid = buildGrid(view, zoom);
+      let changed = false;
+      if (!g || g.zoom !== zoom || !within) {
+        g = grid = buildGrid(view, zoom);
+        changed = true;
+      }
       if (moment < g.moment) {
         for (const field of g.fields) field.fill(0);
         g.stamped = 0;
         g.some = [false, false, false];
+        changed = true;
       }
       const whole = { left: 0, top: 0, width: g.width, height: g.height };
       while (g.stamped < g.shapes.length && (g.momentOf[g.stamped] ?? Infinity) <= moment) {
@@ -360,7 +390,7 @@ export function periodFog(period: Period, sizes: FogSizes): PeriodFog {
         const kind = kindOf(id);
         g.some[kind] = true;
         const field = g.fields[kind];
-        if (field) stamp(g, id, 1, field, whole);
+        if (field) unshown += stamp(g, id, 1, field, whole);
       }
       g.moment = moment;
 
@@ -370,6 +400,17 @@ export function periodFog(period: Period, sizes: FogSizes): PeriodFog {
       const width = Math.min(g.width, Math.ceil((view.x1 - g.x0) / g.step) + WINDOW_MARGIN_SAMPLES + 1) - left;
       const height = Math.min(g.height, Math.ceil((view.y1 - g.y0) / g.step) + WINDOW_MARGIN_SAMPLES + 1) - top;
       const window = { left, top, width, height };
+      // The Legs and Inferred Legs going on to the next Point from the one before it grow along their arcs. A Leg that
+      // skips Points in between clears whole once the next Point is reached.
+      const reached = Math.floor(moment);
+      const fraction = moment - reached;
+      const growing: number[] = [];
+      if (fraction > 0) {
+        for (let at = g.stamped; at < g.shapes.length && (g.momentOf[at] ?? Infinity) === reached + 1; at++) {
+          const id = g.shapes[at] ?? 0;
+          if (id >= size && legs[id - size]?.from === reached) growing.push(id);
+        }
+      }
       const cropped = (source: Float32Array) => {
         const out = new Float32Array(width * height);
         for (let row = 0; row < height; row++) {
@@ -380,22 +421,23 @@ export function periodFog(period: Period, sizes: FogSizes): PeriodFog {
       };
       const some = [...g.some];
       const fields = g.fields.map((field, kind) => (kind === EXPLORED || some[kind] ? cropped(field) : null));
-      // The Legs and Inferred Legs going on to the next Point from the one before it grow along their arcs. A Leg that
-      // skips Points in between clears whole once the next Point is reached.
-      const reached = Math.floor(moment);
-      const fraction = moment - reached;
-      if (fraction > 0) {
-        for (let at = g.stamped; at < g.shapes.length && (g.momentOf[at] ?? Infinity) === reached + 1; at++) {
-          const id = g.shapes[at] ?? 0;
-          if (id < size || legs[id - size]?.from !== reached) continue;
-          const kind = kindOf(id);
-          some[kind] = true;
-          const field = fields[kind] ?? new Float32Array(width * height);
-          fields[kind] = field;
-          stamp(g, id, fraction, field, window);
-        }
+      // Where the tips of those that clear something on screen are, to a quarter of a sample: nearer, the zones look
+      // the same.
+      const tips: string[] = [];
+      for (const id of growing) {
+        const kind = kindOf(id);
+        some[kind] = true;
+        const field = fields[kind] ?? new Float32Array(width * height);
+        fields[kind] = field;
+        if (stamp(g, id, fraction, field, window) <= UNSEEN_RAISE) continue;
+        const tip = pointAlong(pathOf(id), fraction);
+        tips.push(`${String(id)}:${String(Math.round(((tip.x - g.x0) / g.step) * 4))}:${String(Math.round(((tip.y - g.y0) / g.step) * 4))}`);
       }
-      return zonesOf(fields, some, width, height, (ring) => {
+      const growth = tips.join(" ");
+      const placed = `${String(left)} ${String(top)} ${String(width)} ${String(height)}`;
+      if (!changed && unshown <= UNSEEN_RAISE && told?.grid === g && told.window === placed && told.growing === growth)
+        return told.zones;
+      const zones = zonesOf(fields, some, width, height, (ring) => {
         const positions: Position[] = [];
         for (let at = 0; at < ring.length; at += 2) {
           positions.push(lonLatOf(g.x0 + ((ring[at] ?? 0) + left) * g.step, g.y0 + ((ring[at + 1] ?? 0) + top) * g.step));
@@ -405,6 +447,9 @@ export function periodFog(period: Period, sizes: FogSizes): PeriodFog {
         if (first) positions.push(first);
         return positions;
       });
+      told = { grid: g, window: placed, growing: growth, zones };
+      unshown = 0;
+      return zones;
     },
   };
 }
@@ -462,12 +507,13 @@ function stampCapsule(
   bx: number,
   by: number,
   radius: number,
-): void {
+): number {
   const left = Math.max(1, Math.floor(Math.min(ax, bx) - radius - 1));
   const right = Math.min(width - 2, Math.ceil(Math.max(ax, bx) + radius + 1));
   const top = Math.max(1, Math.floor(Math.min(ay, by) - radius - 1));
   const bottom = Math.min(height - 2, Math.ceil(Math.max(ay, by) + radius + 1));
-  if (left > right || top > bottom) return;
+  if (left > right || top > bottom) return 0;
+  let raised = 0;
   const dx = bx - ax;
   const dy = by - ay;
   const length2 = dx * dx + dy * dy;
@@ -482,9 +528,14 @@ function stampCapsule(
       if (cleared <= 0) continue;
       const value = cleared > 1 ? 1 : cleared;
       const at = start + column;
-      if (value > (field[at] ?? 0)) field[at] = value;
+      const before = field[at] ?? 0;
+      if (value > before) {
+        field[at] = value;
+        if (value - before > raised) raised = value - before;
+      }
     }
   }
+  return raised;
 }
 
 // Marching squares: the half-cleared isoline of a field, as closed rings of flat [x, y, x, y…] in samples.

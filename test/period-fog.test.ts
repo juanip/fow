@@ -218,6 +218,37 @@ describe("A Period's Fog", () => {
     expect(clears(reached, "explored", [0, (3 * far) / 4])).toBe(true);
   });
 
+  test("answers the same zones while what it shows on screen stays as it was, so that the map needn't take them in", () => {
+    const far = degrees(2000);
+    const fog = periodFog(
+      periodOf(
+        [
+          [0, 0],
+          [0, degrees(5)],
+          [0, far],
+        ],
+        [
+          { from: 0, to: 1, kind: "explored" },
+          { from: 1, to: 2, kind: "explored" },
+        ],
+      ),
+      SIZES,
+    );
+    const view = viewAround(0, far / 2, 11);
+
+    const first = fog.zonesAt(view, 0);
+    // A Point 5 m away, a fraction of a sample at this zoom, clears nothing more on screen.
+    expect(fog.zonesAt(view, 1)).toBe(first);
+    expect(fog.zonesAt(view, 1.0001)).toBe(first);
+    // Going on, it does.
+    const halfway = fog.zonesAt(view, 1.5);
+    expect(halfway).not.toBe(first);
+    expect(clears(halfway, "explored", [0, far / 4])).toBe(true);
+    expect(fog.zonesAt(view, 1.5)).toBe(halfway);
+    const moved = { ...view, x0: view.x0 + 1e-6, x1: view.x1 + 1e-6 };
+    expect(clears(fog.zonesAt(moved, 1.5), "explored", [0, far / 4])).toBe(true);
+  });
+
   test("holes stay in the Fog, the rings wound as the server's: outer ones clockwise, holes counter-clockwise", () => {
     const side = degrees(1000);
     const fog = periodFog(loop(), SIZES);
