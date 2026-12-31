@@ -44,7 +44,7 @@ import {
 import { explorerSchema, keptName, MAX_EXPLORER_NAME_LENGTH, readExplorer, storeExplorer, type Explorer } from "./explorer.ts";
 import { migrate } from "./migrate.ts";
 import { MAX_PLACES_LISTED } from "../shared/place-kinds.ts";
-import { periodOf } from "./period.ts";
+import { daysWithPoints, periodOf } from "./period.ts";
 import {
   DEFAULT_SETTINGS,
   pickSettings,
@@ -650,6 +650,10 @@ export async function buildApp(options: AppOptions): Promise<App> {
       return days.length > 0 ? { days } : { days, legs: await legsThrough(pool, request.query) };
     },
   );
+
+  // The local days that have Points that count, oldest first, with how many each has: what the choice of a Period starts
+  // from.
+  app.get("/api/period-days", async () => ({ days: await daysWithPoints(pool, settings) }));
 
   // The Period of the days given, both included: its Points and what joins them, as if they were the only ones of the
   // History, and the Known Places they make, named in the language asked for, written compactly. It may be the whole History: compressed, if the client takes it so.

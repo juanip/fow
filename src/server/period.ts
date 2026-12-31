@@ -27,6 +27,32 @@ export interface DayRange {
  */
 const DAY_REACH_HOURS = 14;
 
+/** A local day that has Points that count, and how many it has. */
+export interface DayWithPoints {
+  /** The day, as `YYYY-MM-DD`. */
+  day: string;
+  points: number;
+}
+
+/**
+ * The local days that have Points that count, from the first to the last, each with how many it has: the Points a
+ * Period of that day alone holds. It is what the dialog choosing a Period starts from, and tells what a range holds. It
+ * reads the History alone.
+ */
+export async function daysWithPoints(pool: pg.Pool, settings: Settings): Promise<DayWithPoints[]> {
+  const { rows } = await pool.query<DayWithPoints>(
+    `WITH counted AS MATERIALIZED (
+       SELECT geom, recorded_at FROM point WHERE ${countsOnTheMap("point", "$1")}
+     )
+     SELECT to_char(day, 'YYYY-MM-DD') AS day, count(*)::int AS points
+       FROM (${withLocalDays("counted")}) AS dated
+      GROUP BY day
+      ORDER BY day`,
+    [settings.accuracyThresholdMeters],
+  );
+  return rows;
+}
+
 interface PeriodRows {
   lat: number[] | null;
   lon: number[] | null;

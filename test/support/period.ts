@@ -9,6 +9,18 @@ export function sendPeriod(app: App, query: Record<string, string>, headers: Rec
   return app.inject({ method: "GET", url: "/api/period", query: { lang: "es", ...query }, headers });
 }
 
+/** Asks the API for the local days that have Points, and gives the answer as it is. */
+export function sendDaysWithPoints(app: App) {
+  return app.inject({ method: "GET", url: "/api/period-days" });
+}
+
+/** The local days that have Points that count, with how many each has, as the API tells them. */
+export async function daysWithPoints(app: App): Promise<{ day: string; points: number }[]> {
+  const response = await sendDaysWithPoints(app);
+  expect(response.statusCode, response.body).toBe(200);
+  return response.json<{ days: { day: string; points: number }[] }>().days;
+}
+
 /** A Leg or an Inferred Leg as a test tells it: from where to where (latitude, longitude), and its kind. */
 export interface ToldLeg {
   from: [number, number];
