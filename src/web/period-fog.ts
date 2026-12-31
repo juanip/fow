@@ -403,6 +403,9 @@ export function periodFog(period: Period, sizes: FogSizes): PeriodFog {
         for (let at = 0; at < ring.length; at += 2) {
           positions.push(lonLatOf(g.x0 + ((ring[at] ?? 0) + left) * g.step, g.y0 + ((ring[at + 1] ?? 0) + top) * g.step));
         }
+        // Closed, as GeoJSON's rings are.
+        const [first] = positions;
+        if (first) positions.push(first);
         return positions;
       });
     },
@@ -758,11 +761,11 @@ interface Nested {
   parent: number;
 }
 
-/** The signed area of a flat ring. */
+/** The signed area of a flat ring, without its closing vertex. */
 function areaOf(ring: number[]): number {
   let area = 0;
-  for (let at = 0; at < ring.length - 2; at += 2) {
-    area += (ring[at] ?? 0) * (ring[at + 3] ?? 0) - (ring[at + 2] ?? 0) * (ring[at + 1] ?? 0);
+  for (let at = 0, before = ring.length - 2; at < ring.length; before = at, at += 2) {
+    area += (ring[before] ?? 0) * (ring[at + 1] ?? 0) - (ring[at] ?? 0) * (ring[before + 1] ?? 0);
   }
   return area / 2;
 }
@@ -817,14 +820,26 @@ function nest(rings: number[][]): Nested[] {
   return items.map(({ ring, depth, parent }) => ({ ring, depth, parent }));
 }
 
-/** The polygons the rings make: each ring at an even depth an outer ring, with those directly within it its holes. */
+/** A flat ring wound the other way round. */
+function reversed(ring: number[]): number[] {
+  const out: number[] = [];
+  for (let at = ring.length - 2; at >= 0; at -= 2) out.push(ring[at] ?? 0, ring[at + 1] ?? 0);
+  return out;
+}
+
+/**
+ * The polygons the rings make: each ring at an even depth an outer ring, with those directly within it its holes. They
+ * are wound as the server's zones are, outer rings clockwise on the map and holes counter-clockwise, which is what tells
+ * a hole from a polygon of its own when drawn: in samples, whose y grows southwards, outer rings have a positive area.
+ */
 function polygonsOf(nested: Nested[]): number[][][] {
+  const wound = (ring: number[], outer: boolean) => (areaOf(ring) > 0 === outer ? ring : reversed(ring));
   const polygons = new Map<number, number[][]>();
   nested.forEach((item, at) => {
-    if (item.depth % 2 === 0) polygons.set(at, [item.ring]);
+    if (item.depth % 2 === 0) polygons.set(at, [wound(item.ring, true)]);
   });
   for (const item of nested) {
-    if (item.depth % 2 === 1) polygons.get(item.parent)?.push(item.ring);
+    if (item.depth % 2 === 1) polygons.get(item.parent)?.push(wound(item.ring, false));
   }
   return [...polygons.values()];
 }
