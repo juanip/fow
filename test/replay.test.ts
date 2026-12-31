@@ -88,6 +88,7 @@ async function shown(period: Period): Promise<{ mode: Rediscovering; time: FakeT
   const time = new FakeTime();
   const answers: ((period: Period) => void)[] = [];
   const mode = startRediscovering({
+    askDays: () => Promise.resolve([]),
     askPeriod: () =>
       new Promise<Period>((resolve) => {
         answers.push(resolve);
@@ -523,7 +524,11 @@ describe("Moving through the Replay", () => {
   });
 
   test("does nothing before a Period is shown", () => {
-    const mode = startRediscovering({ askPeriod: () => new Promise<Period>(() => undefined), today: () => "2024-05-20" });
+    const mode = startRediscovering({
+      askPeriod: () => new Promise<Period>(() => undefined),
+      askDays: () => Promise.resolve([]),
+      today: () => "2024-05-20",
+    });
     mode.seek(1000);
     expect(mode.state.replay).toBeNull();
   });
@@ -642,7 +647,11 @@ describe("Changing the Replay's speed", () => {
   });
 
   test("does nothing before a Period is shown", () => {
-    const mode = startRediscovering({ askPeriod: () => new Promise<Period>(() => undefined), today: () => "2024-05-20" });
+    const mode = startRediscovering({
+      askPeriod: () => new Promise<Period>(() => undefined),
+      askDays: () => Promise.resolve([]),
+      today: () => "2024-05-20",
+    });
     mode.faster();
     mode.slower();
     expect(mode.state.replay).toBeNull();

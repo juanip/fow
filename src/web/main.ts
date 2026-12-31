@@ -59,7 +59,7 @@ import { boundsOf, periodFog, type MercatorView, type PeriodFog } from "./period
 import { periodNames, type PeriodNames, type PlaceNames } from "./period-names.ts";
 import { setUpRediscoverView } from "./rediscover-view.ts";
 import { lookAt, settledLook, startLook, type MarkerLook } from "./replay-marker.ts";
-import { fetchPeriod, PeriodRequestFailed, startRediscovering, type ReplayState, type ShownPeriod } from "./rediscovering.ts";
+import { fetchDaysWithPoints, fetchPeriod, PeriodRequestFailed, startRediscovering, type ReplayState, type ShownPeriod } from "./rediscovering.ts";
 import { setUpPanels } from "./panels.ts";
 import { setUpPendingBar } from "./pending-bar.ts";
 import { startPendingChanges, type ValueStore } from "./pending-changes.ts";
@@ -886,6 +886,7 @@ const rediscovering = startRediscovering({
     periodLanguages.set(period, asked);
     return period;
   },
+  askDays: fetchDaysWithPoints,
   today: () => dayOf(new Date()),
   onChange() {
     rediscoverView.show(rediscovering.state);

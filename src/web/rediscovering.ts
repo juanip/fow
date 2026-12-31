@@ -1,12 +1,30 @@
 import { expandPeriod, type CompactPeriod, type Period } from "../shared/period.ts";
 import type { Language } from "./i18n/locale.ts";
 import type { RequestFailure } from "./map-editing.ts";
+import {
+  lastDaysWithPoints,
+  STARTING_DAYS,
+  thisMonth,
+  thisYear,
+  widenedTo,
+  type DayCount,
+  type DayRange,
+} from "./period-choice.ts";
 import { replayOf, speedsFor, type DayStart, type Replay, type ReplayMoment } from "./replay.ts";
 
-/** A range of local days, both included, as `YYYY-MM-DD`; a day the user hasn't given yet is empty. */
-export interface DayRange {
-  from: string;
-  to: string;
+export type { DayRange };
+
+/** The days asked for with Points: the API tells them from the first to the last. */
+export async function fetchDaysWithPoints(signal: AbortSignal): Promise<DayCount[]> {
+  let response: Response;
+  try {
+    response = await fetch("/api/period-days", { signal });
+  } catch (error) {
+    if (signal.aborted) throw error;
+    throw new PeriodRequestFailed({ reason: "unreachable" });
+  }
+  if (!response.ok) throw new PeriodRequestFailed({ reason: "failed", status: response.status });
+  return ((await response.json()) as { days: DayCount[] }).days;
 }
 
 /** Asking for a Period failed, as `failure` tells. */
@@ -94,11 +112,25 @@ const PAGE_TIME: ReplayTime = {
 /** The longest a frame may take, in milliseconds, before the Replay counts it as shorter: it never leaps ahead. */
 const LONGEST_FRAME_MS = 250;
 
+/**
+ * The local days that have Points, as far as the dialog knows them: not asked for yet, being asked for, told (the days
+ * are then up to date as of the dialog's opening), or not to be had. The days are those last told, if any.
+ */
+export interface AvailableDays {
+  readonly status: "unknown" | "asking" | "told" | "failed";
+  readonly days: readonly DayCount[];
+}
+
+/** The shortcuts to a range of days: the last days with Points, this month and this year. */
+export type DayShortcut = "lastDays" | "month" | "year";
+
 /** What rediscovering shows. */
 export interface RediscoveringState {
   readonly step: RediscoveringStep;
   /** The days in the dialog, kept from one opening to the next. */
   readonly days: DayRange;
+  /** The days that have Points, which tell what the days chosen hold and where to look when they hold none. */
+  readonly available: AvailableDays;
   /** Whether the Period of the days chosen is being prepared: asked for, and not yet told. */
   readonly asking: boolean;
   /** Why the days chosen were not shown, until they change or are asked for again. */
@@ -112,10 +144,17 @@ export interface RediscoveringState {
 /** Rediscovering a Period: its steps, as the page tells what the user does. */
 export interface Rediscovering {
   readonly state: RediscoveringState;
-  /** The user asked to rediscover: the dialog opens, with the days last chosen, or the last 7 up to today. */
+  /**
+   * The user asked to rediscover, or to change the Period shown: the dialog opens, with the days of the Period shown, or
+   * those last chosen, or the last 7 days that have Points (up to today until they are known).
+   */
   open(): void;
   /** The user changed the days in the dialog. */
   choose(days: DayRange): void;
+  /** The user took a shortcut to some days: the last days with Points, this month or this year. */
+  shortcut(shortcut: DayShortcut): void;
+  /** The user widened the days chosen to a day with Points outside them. */
+  widen(day: string): void;
   /** The user asked to see the days chosen: their Period is asked for, and shown once told, if it has Points. */
   accept(): void;
   /** The dialog closed without seeing new days: what was on the map stays. */
@@ -144,9 +183,6 @@ function daysBefore(day: string, days: number): string {
   return new Date(time - days * 86_400_000).toISOString().slice(0, 10);
 }
 
-/** How many days the dialog starts with, today included. */
-const STARTING_DAYS = 7;
-
 /**
  * Keeps the steps of rediscovering a Period, asking the server for one with `askPeriod`, and telling `onChange` each
  * change of what it shows. `today` tells the local day it is now, as `YYYY-MM-DD`. It knows nothing of the page nor of
@@ -159,14 +195,16 @@ const STARTING_DAYS = 7;
  */
 export function startRediscovering(options: {
   askPeriod: (days: DayRange, signal: AbortSignal) => Promise<Period>;
+  askDays: (signal: AbortSignal) => Promise<DayCount[]>;
   today: () => string;
   onChange?: () => void;
   time?: ReplayTime;
 }): Rediscovering {
-  const { askPeriod, today, onChange = () => undefined, time = PAGE_TIME } = options;
+  const { askPeriod, askDays, today, onChange = () => undefined, time = PAGE_TIME } = options;
   let state: RediscoveringState = {
     step: "off",
     days: { from: "", to: "" },
+    available: { status: "unknown", days: [] },
     asking: false,
     problem: null,
     shown: null,
@@ -179,6 +217,10 @@ export function startRediscovering(options: {
   let opened = false;
   /** The request for the Period last asked for, if it hasn't been answered. */
   let request: AbortController | null = null;
+  /** The request for the days with Points, if it hasn't been answered. */
+  let daysRequest: AbortController | null = null;
+  /** Whether the days in the dialog are the ones it came with, which the user hasn't chosen or asked for yet. */
+  let suggested = false;
 
   const update = (changes: Partial<RediscoveringState>) => {
     state = { ...state, ...changes };
@@ -188,6 +230,37 @@ export function startRediscovering(options: {
   const cancel = () => {
     request?.abort();
     request = null;
+  };
+
+  /** The days with Points are no longer wanted: what was asking goes back to not being known. */
+  const cancelDays = (): Partial<RediscoveringState> => {
+    if (!daysRequest) return {};
+    daysRequest.abort();
+    daysRequest = null;
+    return { available: { status: "unknown", days: state.available.days } };
+  };
+
+  /** Asks for the days with Points, to tell what any days hold: once told, they start the dialog if it hasn't been used. */
+  const askAvailable = (): AvailableDays => {
+    daysRequest?.abort();
+    const controller = new AbortController();
+    daysRequest = controller;
+    const stillWanted = () => {
+      if (daysRequest !== controller) return false;
+      daysRequest = null;
+      return true;
+    };
+    askDays(controller.signal).then(
+      (days) => {
+        if (!stillWanted()) return;
+        const starting = suggested && !state.asking ? lastDaysWithPoints(days) : null;
+        update({ available: { status: "told", days }, ...(starting ? { days: starting } : {}) });
+      },
+      () => {
+        if (stillWanted()) update({ available: { status: "failed", days: state.available.days } });
+      },
+    );
+    return { status: "asking", days: state.available.days };
   };
 
   /** The Replay's state at `at`, in replay time, as it plays or not, at its speed. */
@@ -240,6 +313,7 @@ export function startRediscovering(options: {
 
   const ask = (days: DayRange) => {
     cancel();
+    suggested = false;
     const controller = new AbortController();
     request = controller;
     update({ asking: true, problem: null });
@@ -272,22 +346,43 @@ export function startRediscovering(options: {
     );
   };
 
+  /** The user changed the days in the dialog, by hand or by a shortcut. */
+  const choose = (days: DayRange) => {
+    if (state.step !== "choosing") return;
+    if (days.from === state.days.from && days.to === state.days.to) return;
+    const wasAsking = request !== null;
+    cancel();
+    suggested = false;
+    update({ days: { ...days }, problem: null, asking: wasAsking ? false : state.asking });
+  };
+
   return {
     get state() {
       return state;
     },
     open() {
       if (state.step === "choosing") return;
-      const days = opened ? state.days : { from: daysBefore(today(), STARTING_DAYS - 1), to: today() };
+      // The Period shown tells its own days; before any days are chosen, the last 7 up to today, till those with Points are known.
+      const shown = state.shown;
+      const days = shown ? { ...shown.days } : opened ? state.days : { from: daysBefore(today(), STARTING_DAYS - 1), to: today() };
+      suggested = !shown && !opened;
       opened = true;
-      update({ step: "choosing", days, problem: null });
+      update({ step: "choosing", days, problem: null, available: askAvailable() });
     },
-    choose(days) {
-      if (state.step !== "choosing") return;
-      if (days.from === state.days.from && days.to === state.days.to) return;
-      const wasAsking = request !== null;
-      cancel();
-      update({ days: { ...days }, problem: null, asking: wasAsking ? false : state.asking });
+    choose,
+    shortcut(shortcut) {
+      const days =
+        shortcut === "lastDays"
+          ? state.available.status === "told"
+            ? lastDaysWithPoints(state.available.days)
+            : null
+          : shortcut === "month"
+            ? thisMonth(today())
+            : thisYear(today());
+      if (days) choose(days);
+    },
+    widen(day) {
+      choose(widenedTo(state.days, day));
     },
     accept() {
       if (state.step !== "choosing" || state.asking) return;
@@ -299,14 +394,14 @@ export function startRediscovering(options: {
     close() {
       if (state.step !== "choosing") return;
       cancel();
-      update({ step: state.shown ? "shown" : "off", asking: false, problem: null });
+      update({ step: state.shown ? "shown" : "off", asking: false, problem: null, ...cancelDays() });
     },
     leave() {
       if (state.step === "off") return;
       cancel();
       stopFrames();
       replay = null;
-      update({ step: "off", asking: false, problem: null, shown: null, replay: null });
+      update({ step: "off", asking: false, problem: null, shown: null, replay: null, ...cancelDays() });
     },
     play() {
       const shown = state.replay;
