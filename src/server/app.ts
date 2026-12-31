@@ -2,6 +2,8 @@ import fastifyStatic from "@fastify/static";
 import Fastify, { type FastifyInstance, type FastifyReply } from "fastify";
 import pg from "pg";
 import { PassThrough, Readable } from "node:stream";
+import { promisify } from "node:util";
+import { gzip } from "node:zlib";
 import { lockExploration, recomputeOutdatedZones, updateZones } from "./exploration.ts";
 import { queryFog, type Rectangle } from "./fog-query.ts";
 import { openGazetteer, type GazetteerStatus } from "./gazetteer.ts";
@@ -41,6 +43,7 @@ import {
 } from "./live-exploration.ts";
 import { explorerSchema, keptName, MAX_EXPLORER_NAME_LENGTH, readExplorer, storeExplorer, type Explorer } from "./explorer.ts";
 import { migrate } from "./migrate.ts";
+import { periodOf } from "./period.ts";
 import {
   DEFAULT_SETTINGS,
   pickSettings,
@@ -194,6 +197,21 @@ function importRangeOf({ from, to }: { from?: string; to?: string }): ImportRang
   }
   if (from > to) return { error: "An Import Range can't end before it starts" };
   return { from, to };
+}
+
+const periodSchema = {
+  querystring: { type: "object", required: ["from", "to"], properties: { from: dayProperty, to: dayProperty } },
+} as const;
+
+const gzipped = promisify(gzip);
+
+/** Whether a request takes its answer compressed with gzip, as its `accept-encoding` header tells. */
+function takesGzip(acceptEncoding: string | string[] | undefined): boolean {
+  const accepted = [acceptEncoding ?? []].flat().join(",");
+  return accepted.split(",").some((coding) => {
+    const [name = "", ...parameters] = coding.split(";").map((part) => part.trim().toLowerCase());
+    return name === "gzip" && !parameters.some((parameter) => /^q=0(\.0*)?$/.test(parameter));
+  });
 }
 
 /** A circle around a spot, measured on the globe. */
@@ -630,6 +648,18 @@ export async function buildApp(options: AppOptions): Promise<App> {
       return days.length > 0 ? { days } : { days, legs: await legsThrough(pool, request.query) };
     },
   );
+
+  // The Period of the days given, both included: its Points and what joins them, as if they were the only ones of the
+  // History, written compactly. It may be the whole History: compressed, if the client takes it so.
+  app.get<{ Querystring: { from: string; to: string } }>("/api/period", { schema: periodSchema }, async (request, reply) => {
+    const { from, to } = request.query;
+    if (!isDay(from) || !isDay(to)) return reply.code(400).send({ error: "A Period's days must be days of the calendar" });
+    if (from > to) return reply.code(400).send({ error: "A Period can't end before it starts" });
+    const body = JSON.stringify(await periodOf(pool, settings, { from, to }));
+    reply.type("application/json").header("vary", "accept-encoding");
+    if (!takesGzip(request.headers["accept-encoding"])) return reply.send(body);
+    return reply.header("content-encoding", "gzip").send(await gzipped(body));
+  });
 
   // Ignores the Points the choice holds, if they are as many as expected (as many as it was shown to hold), and answers
   // once the zones and the Journal are up to date without them. Otherwise it changes nothing, and answers with how many

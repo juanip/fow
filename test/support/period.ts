@@ -1,0 +1,72 @@
+import { expect } from "vitest";
+import type { App } from "../../src/server/app.ts";
+import { expandPeriod, pointOf, type CompactPeriod, type PeriodPoint } from "../../src/shared/period.ts";
+import type { ZoneKind } from "../../src/shared/zone-kind.ts";
+import { withClient } from "./database.ts";
+
+/** Asks the API for a Period, sending whatever the query holds. */
+export function sendPeriod(app: App, query: Record<string, string>, headers: Record<string, string> = {}) {
+  return app.inject({ method: "GET", url: "/api/period", query, headers });
+}
+
+/** A Leg or an Inferred Leg as a test tells it: from where to where (latitude, longitude), and its kind. */
+export interface ToldLeg {
+  from: [number, number];
+  to: [number, number];
+  kind: ZoneKind;
+}
+
+/** A Period as the API answers it, read whole: its Points, and the Legs and Inferred Legs between them. */
+export interface ToldPeriod {
+  points: PeriodPoint[];
+  legs: ToldLeg[];
+}
+
+/**
+ * Rounds a position to about ten meters, for comparing positions that went through the database's geometry, of Points
+ * farther apart than that.
+ */
+const near = ([lat, lon]: [number, number]): [number, number] => [Number(lat.toFixed(4)), Number(lon.toFixed(4))];
+
+/** The Period of these days, as the API answers it, read whole. */
+export async function askPeriod(app: App, from: string, to: string): Promise<ToldPeriod> {
+  const response = await sendPeriod(app, { from, to });
+  expect(response.statusCode, response.body).toBe(200);
+  const period = expandPeriod(response.json<CompactPeriod>());
+  const points = Array.from({ length: period.size }, (_, index) => pointOf(period, index));
+  const positionOf = (index: number): [number, number] => {
+    const point = points[index];
+    if (!point) throw new Error(`A Leg joins a Point the Period lacks: ${String(index)}`);
+    return near([point.lat, point.lon]);
+  };
+  return {
+    points,
+    legs: period.legs.map((leg) => ({ from: positionOf(leg.from), to: positionOf(leg.to), kind: leg.kind })),
+  };
+}
+
+/**
+ * The Legs and Inferred Legs Exploration keeps for the full map, by where they leave from and arrive at, and their kind.
+ *
+ * A deliberate exception to testing the server through its HTTP API alone, as `historyIn` is: the API tells the full
+ * map's zones, not what joins its Points, and isn't made to for the tests' sake.
+ */
+export function storedLegs(databaseUrl: string): Promise<ToldLeg[]> {
+  return withClient(databaseUrl, async (client) => {
+    const { rows } = await client.query<{ from_lat: number; from_lon: number; to_lat: number; to_lon: number; kind: ZoneKind }>(
+      `SELECT DISTINCT ON (leg.point_id, leg.kind)
+              ST_Y(ST_StartPoint(leg.geom)) AS from_lat, ST_X(ST_StartPoint(leg.geom)) AS from_lon,
+              ST_Y(point.geom) AS to_lat, ST_X(point.geom) AS to_lon, leg.kind
+         FROM leg
+         JOIN point ON point.id = leg.point_id
+        WHERE ST_GeometryType(leg.geom) = 'ST_LineString'
+        ORDER BY leg.point_id, leg.kind, leg.id`,
+    );
+    return rows.map((row) => ({ from: near([row.from_lat, row.from_lon]), to: near([row.to_lat, row.to_lon]), kind: row.kind }));
+  });
+}
+
+/** Legs told as one line each, sorted, for comparing sets of them. */
+export function linesOf(legs: readonly ToldLeg[]): string[] {
+  return legs.map(({ from, to, kind }) => `${kind} ${from.join(",")} → ${to.join(",")}`).sort();
+}

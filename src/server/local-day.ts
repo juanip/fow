@@ -10,7 +10,8 @@ export const NEAREST_PLACE_CANDIDATES = 16;
 
 /**
  * The Points of `points` with the local day of each, as a SQL query of every column of `points` (a table, or a CTE,
- * with at least the Points' `geom` and `recorded_at`) plus `area_x`, `area_y` and `day` (a date).
+ * with at least the Points' `geom` and `recorded_at`) plus `area_x`, `area_y`, `day` (a date) and `time_zone`, the
+ * name of the time zone the day is told in.
  *
  * A Point's local day is the day it was recorded on in the time zone of the Gazetteer place nearest to where it was
  * recorded, measured on the globe; in UTC when the Gazetteer has no place with a time zone, or one the database doesn't
@@ -42,7 +43,7 @@ export function withLocalDays(points: string): string {
          FROM area
          LEFT JOIN pg_timezone_names AS known_zone ON known_zone.name = area.time_zone
      )
-     SELECT located.*, (located.recorded_at AT TIME ZONE zoned.time_zone)::date AS day
+     SELECT located.*, (located.recorded_at AT TIME ZONE zoned.time_zone)::date AS day, zoned.time_zone
        FROM located
        JOIN zoned USING (area_x, area_y)`;
 }
