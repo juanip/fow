@@ -1,6 +1,6 @@
 import * as maplibregl from "maplibre-gl";
 import workerUrl from "maplibre-gl/dist/maplibre-gl-worker.mjs?url";
-import { MAX_LATITUDE } from "../shared/web-mercator.ts";
+import { MAX_LATITUDE, mercatorX, mercatorY } from "../shared/web-mercator.ts";
 import type { Period } from "../shared/period.ts";
 import {
   compassMove,
@@ -28,7 +28,7 @@ import type { FogQueryResult } from "./fog.ts";
 import { setUpGazetteerSection } from "./gazetteer.ts";
 import { chosenLanguage, localeFor, type Language } from "./i18n/locale.ts";
 import { textsFor, type Texts } from "./i18n/texts.ts";
-import { setUpImportAction } from "./import-action.ts";
+import { dayOf, setUpImportAction } from "./import-action.ts";
 import { keptPointsIn } from "./kept-points.ts";
 import { fetchKnownPlaces } from "./known-places.ts";
 import { fetchHistory, type HistorySummary } from "./history.ts";
@@ -664,17 +664,10 @@ function periodShown(): boolean {
   return rediscovering.state.shown !== null;
 }
 
-/** Today, on this device, as `YYYY-MM-DD`. */
-function today(): string {
-  const now = new Date();
-  return [now.getFullYear(), now.getMonth() + 1, now.getDate()].map((part) => String(part).padStart(2, "0")).join("-");
-}
-
 /** What the map shows now, in normalized Web Mercator. */
 function mercatorView(): MercatorView {
   const { west, south, east, north, zoom } = currentView();
-  const y = (lat: number) => (1 - Math.log(Math.tan(Math.PI / 4 + (lat * Math.PI) / 360)) / Math.PI) / 2;
-  return { x0: (west + 180) / 360, y0: y(north), x1: (east + 180) / 360, y1: y(south), zoom };
+  return { x0: mercatorX(west), y0: mercatorY(north), x1: mercatorX(east), y1: mercatorY(south), zoom };
 }
 
 /**
@@ -749,7 +742,7 @@ const rediscovering = startRediscovering({
     const [period] = await Promise.all([fetchPeriod(days, signal), knownSettings()]);
     return period;
   },
-  today,
+  today: () => dayOf(new Date()),
   onChange() {
     rediscoverView.show(rediscovering.state);
     followRediscovering();

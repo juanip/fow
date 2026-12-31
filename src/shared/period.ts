@@ -189,10 +189,3 @@ export function pointOf(period: Period, index: number): PeriodPoint {
     timeZone: timeZoneOf(period, index),
   };
 }
-
-/** The first and last local days a Period's Points were recorded on, as `YYYY-MM-DD`; null for one without Points. */
-export function daysSpanned(period: Period): { first: string; last: string } | null {
-  if (period.size === 0) return null;
-  const days = period.days.map((run) => run.value).sort();
-  return { first: days[0] ?? "", last: days.at(-1) ?? "" };
-}

@@ -18,7 +18,7 @@ export interface ImportAction {
 }
 
 /** A day of the device's calendar, as `YYYY-MM-DD`. */
-function dayOf(moment: Date): string {
+export function dayOf(moment: Date): string {
   const pad = (value: number) => String(value).padStart(2, "0");
   return `${String(moment.getFullYear())}-${pad(moment.getMonth() + 1)}-${pad(moment.getDate())}`;
 }

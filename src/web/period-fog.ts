@@ -1,6 +1,6 @@
 import type { MultiPolygon, Position } from "geojson";
 import type { Period } from "../shared/period.ts";
-import { EARTH_RADIUS_METERS, MAX_LATITUDE, worldSizePx } from "../shared/web-mercator.ts";
+import { EARTH_RADIUS_METERS, MAX_LATITUDE, mercatorX, mercatorY, worldSizePx } from "../shared/web-mercator.ts";
 import type { ZoneKind } from "../shared/zone-kind.ts";
 import type { FogQueryResult } from "./fog.ts";
 
@@ -73,13 +73,6 @@ const EXPLORED = 0;
 const INFERRED = 1;
 const TRANSIT = 2;
 
-/** Web Mercator x, normalized, of a longitude. */
-const mercatorX = (lon: number) => (lon + 180) / 360;
-/** Web Mercator y, normalized, of a latitude. */
-function mercatorY(lat: number): number {
-  const clamped = Math.max(-MAX_LATITUDE, Math.min(MAX_LATITUDE, lat));
-  return (1 - Math.log(Math.tan(Math.PI / 4 + (clamped * Math.PI) / 360)) / Math.PI) / 2;
-}
 /** The longitude and latitude at a normalized Web Mercator position. */
 const lonLatOf = (x: number, y: number): Position => [
   x * 360 - 180,
