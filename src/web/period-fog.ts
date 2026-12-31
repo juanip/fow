@@ -53,7 +53,13 @@ const MARGIN = 0.3;
 /** How much of that margin the view may move into before the samples are taken anew. */
 const INNER_MARGIN = 0.6 * MARGIN;
 /** How many samples beyond the view its zones are drawn, so that their edges lie out of sight. */
-const WINDOW_MARGIN_SAMPLES = 4;
+const WINDOW_MARGIN_SAMPLES = 16;
+/**
+ * How many samples beyond the view its zones must reach at least: nearer than this, they are drawn anew with the whole
+ * margin. A view that pans, as when the map follows the Replay's marker, thus gets the same zones, which the map
+ * needn't take in, until it nears their edge.
+ */
+const WINDOW_LEAST_MARGIN_SAMPLES = 4;
 /** How many cells of the index a shape may span before it is kept apart, and looked at whatever the view. */
 const MOST_CELLS = 4;
 /**
@@ -363,6 +369,8 @@ export function periodFog(period: Period, sizes: FogSizes): PeriodFog {
   let told: {
     grid: Grid;
     window: string;
+    /** The window of samples the zones cover, in the grid's: from `left` and `top` up to `right` and `bottom`. */
+    rectangle: { left: number; top: number; right: number; bottom: number };
     growing: string;
     zones: FogQueryResult;
   } | null = null;
@@ -394,11 +402,23 @@ export function periodFog(period: Period, sizes: FogSizes): PeriodFog {
       }
       g.moment = moment;
 
-      // Only the view, and a few samples around it, is drawn: the grid's margin is there for panning.
-      const left = Math.max(0, Math.floor((view.x0 - g.x0) / g.step) - WINDOW_MARGIN_SAMPLES);
-      const top = Math.max(0, Math.floor((view.y0 - g.y0) / g.step) - WINDOW_MARGIN_SAMPLES);
-      const width = Math.min(g.width, Math.ceil((view.x1 - g.x0) / g.step) + WINDOW_MARGIN_SAMPLES + 1) - left;
-      const height = Math.min(g.height, Math.ceil((view.y1 - g.y0) / g.step) + WINDOW_MARGIN_SAMPLES + 1) - top;
+      // Only the view, and some samples around it, is drawn: the grid's margin is there for panning. The window drawn
+      // last stays while the view is well within it, so that a view that pans leaves the zones as they were.
+      const near = (margin: number) => ({
+        left: Math.max(0, Math.floor((view.x0 - g.x0) / g.step) - margin),
+        top: Math.max(0, Math.floor((view.y0 - g.y0) / g.step) - margin),
+        right: Math.min(g.width, Math.ceil((view.x1 - g.x0) / g.step) + margin + 1),
+        bottom: Math.min(g.height, Math.ceil((view.y1 - g.y0) / g.step) + margin + 1),
+      });
+      const least = near(WINDOW_LEAST_MARGIN_SAMPLES);
+      const kept = told?.grid === g ? told.rectangle : null;
+      const wanted =
+        kept && kept.left <= least.left && kept.top <= least.top && kept.right >= least.right && kept.bottom >= least.bottom
+          ? kept
+          : near(WINDOW_MARGIN_SAMPLES);
+      const { left, top } = wanted;
+      const width = wanted.right - left;
+      const height = wanted.bottom - top;
       const window = { left, top, width, height };
       // The Legs and Inferred Legs going on to the next Point from the one before it grow along their arcs. A Leg that
       // skips Points in between clears whole once the next Point is reached.
@@ -447,7 +467,7 @@ export function periodFog(period: Period, sizes: FogSizes): PeriodFog {
         if (first) positions.push(first);
         return positions;
       });
-      told = { grid: g, window: placed, growing: growth, zones };
+      told = { grid: g, window: placed, rectangle: wanted, growing: growth, zones };
       unshown = 0;
       return zones;
     },

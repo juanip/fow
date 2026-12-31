@@ -251,6 +251,59 @@ describe("A Period's Fog", () => {
     expect(clears(fog.zonesAt(moved, 1.5), "explored", [0, far / 4])).toBe(true);
   });
 
+  // The map follows the Replay's marker, which moves the view at every frame: zones taken in anew each time, the map
+  // parses and draws the Fog's tiles over and over.
+  describe("while the view pans", () => {
+    const meters = 3000;
+    /** An explored line 3 km long east of the equator's crossing with the prime meridian, and a view 300 px wide at zoom 14. */
+    const line = () =>
+      periodFog(
+        periodOf(
+          [
+            [0, 0],
+            [0, degrees(meters)],
+          ],
+          [{ from: 0, to: 1, kind: "explored" }],
+        ),
+        SIZES,
+      );
+    const view = (east: number) => viewAround(0, degrees(east), 14, 300, 300);
+    /** What 1 px is on the screen at zoom 14, in meters. */
+    const metersPerPixel = (Math.PI * 2 * EARTH_RADIUS_METERS) / worldSizePx(14);
+
+    test("answers the same zones while the view is well within what they cover", () => {
+      const fog = line();
+      const first = fog.zonesAt(view(1500), 1);
+
+      expect(fog.zonesAt(view(1500 + 3 * metersPerPixel), 1)).toBe(first);
+      expect(fog.zonesAt(view(1500 + 12 * metersPerPixel), 1)).toBe(first);
+      expect(fog.zonesAt(view(1500 - 20 * metersPerPixel), 1)).toBe(first);
+    });
+
+    test("answers zones again, for what is in view, once the view nears the edge of what they cover", () => {
+      const fog = line();
+      const first = fog.zonesAt(view(500), 1);
+      // The Point 2.5 km away is out of the zones' reach, and the line is cleared all along.
+      expect(clears(first, "explored", [0, degrees(2500)])).toBe(false);
+
+      // The view moves on until its edge is at 2.45 km, 50 m from the Point... and then it is in view.
+      const moved = fog.zonesAt(view(2300), 1);
+
+      expect(moved).not.toBe(first);
+      expect(clears(moved, "explored", [0, degrees(2500)])).toBe(true);
+    });
+
+    test("never leaves a place in view out of the zones it answers", () => {
+      const fog = line();
+      for (let east = 800; east < 2200; east += 7 * metersPerPixel) {
+        const zones = fog.zonesAt(view(east), 1);
+        const edge = east + 140 * metersPerPixel;
+        expect(clears(zones, "explored", [0, degrees(edge)])).toBe(true);
+        expect(clears(zones, "explored", [0, degrees(east - 140 * metersPerPixel)])).toBe(true);
+      }
+    });
+  });
+
   test("holes stay in the Fog, the rings wound as the server's: outer ones clockwise, holes counter-clockwise", () => {
     const side = degrees(1000);
     const fog = periodFog(loop(), SIZES);
