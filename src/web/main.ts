@@ -849,7 +849,8 @@ function dressIn(next: Skin): void {
 /** Shows the map as rediscovering now asks: a Period alone, or the full map once more. */
 function followRediscovering(): void {
   const { shown, replay } = rediscovering.state;
-  if (shown === periodDrawn?.shown) {
+  // The same Period as drawn, or still none: while only the dialog changes, the full map stays as it is.
+  if (shown === (periodDrawn?.shown ?? null)) {
     // The Replay moved on: its marker and the Fog it has cleared, drawn at the next frame, as it is then.
     if (replay !== drawnReplay) {
       drawnReplay = replay;
