@@ -53,9 +53,17 @@ export interface ReplayMoment {
   clock: { time: number; timeZone: string };
 }
 
+/** A local day (`YYYY-MM-DD`) and when the Replay reaches its first Point, in replay time (milliseconds). */
+export interface DayStart {
+  day: string;
+  at: number;
+}
+
 /** The Replay of a Period: how long it lasts, in replay time (milliseconds), and what it shows at each moment of it. */
 export interface Replay {
   readonly length: number;
+  /** Where each local day starts, in replay time: when the marker reaches its first Point. In order, one for each day. */
+  readonly dayStarts: readonly DayStart[];
   /** What it shows at `at`, in replay time: from 0, its first Point, to its length, everything cleared. */
   at(at: number): ReplayMoment;
 }
@@ -138,6 +146,7 @@ export function replayOf(period: Period): Replay {
     else ahead = heading;
   }
   const length = at;
+  const dayStarts = period.days.map((run) => ({ day: run.value, at: reachedAt[run.first] ?? 0 }));
 
   function placeOf(point: number): LatLon {
     return { lat: period.lat[point] ?? 0, lon: period.lon[point] ?? 0 };
@@ -163,6 +172,7 @@ export function replayOf(period: Period): Replay {
 
   return {
     length,
+    dayStarts,
     at(wanted) {
       const at = Math.max(0, Math.min(length, wanted));
       const reached = reachedBy(at);

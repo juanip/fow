@@ -19,6 +19,8 @@ interface SyntheticPoint {
   /** As `HH:MM` on 1 May 2024, Buenos Aires' time (UTC−3), or a whole moment as `toISOString` writes it. */
   at: string;
   timeZone?: string;
+  /** The local day, as `YYYY-MM-DD`: 1 May 2024 when not told. */
+  day?: string;
 }
 
 /** The moment a synthetic Point was recorded, in milliseconds since 1970. */
@@ -32,7 +34,7 @@ function periodOf(points: readonly SyntheticPoint[], legs: readonly (readonly [n
         lat: points.map((point) => degrees(point.northMeters ?? 0)),
         lon: points.map((point) => degrees(point.eastMeters)),
         seconds: points.map((point) => momentOf(point.at) / 1000),
-        day: points.map(() => "2024-05-01"),
+        day: points.map((point) => point.day ?? "2024-05-01"),
         timeZone: points.map((point) => point.timeZone ?? BUENOS_AIRES),
       },
       legs.map(([from, to, kind]): PeriodLeg => ({ from, to, kind })),
@@ -455,5 +457,222 @@ describe("The Replay's starting speed", () => {
     expect((await shown(lasting(DAY))).replay().speeds).toEqual(steps);
     expect((await shown(lasting(10 * MINUTE))).replay().speeds).toEqual([MINUTE, ...steps]);
     expect((await shown(lasting(3650 * DAY))).replay().speeds).toEqual([...steps, 90 * DAY]);
+  });
+});
+
+describe("Moving through the Replay", () => {
+  // Home, then a walk of 1 km east in 10 minutes, then 1 km more in the next 10.
+  const walk = () =>
+    periodOf(
+      [
+        { eastMeters: 0, at: "08:00" },
+        { eastMeters: 1000, at: "08:10" },
+        { eastMeters: 2000, at: "08:20" },
+      ],
+      chained(3),
+    );
+
+  test("goes to any moment, the marker, the clock and the Fog's moment with it, and stays paused", async () => {
+    const { mode, time, replay } = await shown(walk());
+    mode.seek(5 * MINUTE);
+    expect(replay()).toMatchObject({ at: 5 * MINUTE, playing: false });
+    expect(replay().moment).toBeCloseTo(0.5, 6);
+    expect(eastOf(replay())).toBeCloseTo(500, 0);
+    expect(replay().clock.time).toBeCloseTo(momentOf("08:05"), -1);
+    time.pass(60_000);
+    expect(replay().at).toBe(5 * MINUTE);
+  });
+
+  test("goes back to cover what was cleared later", async () => {
+    const { mode, replay } = await shown(walk());
+    expect(replay().moment).toBe(2);
+    mode.seek(15 * MINUTE);
+    expect(replay().moment).toBeCloseTo(1.5, 6);
+    mode.seek(3 * MINUTE);
+    expect(replay().moment).toBeCloseTo(0.3, 6);
+    mode.seek(0);
+    expect(replay()).toMatchObject({ moment: 0, at: 0 });
+  });
+
+  test("never goes past either end", async () => {
+    const { mode, replay } = await shown(walk());
+    mode.seek(-5);
+    expect(replay().at).toBe(0);
+    mode.seek(10 * HOUR);
+    expect(replay().at).toBe(20 * MINUTE);
+  });
+
+  test("goes on playing from there when it was playing", async () => {
+    const { mode, time, replay } = await shown(walk());
+    mode.play();
+    playOn(time, replay(), 2 * MINUTE);
+    mode.seek(12 * MINUTE);
+    expect(replay()).toMatchObject({ playing: true, at: 12 * MINUTE });
+    playOn(time, replay(), 3 * MINUTE);
+    expect(replay().at).toBeCloseTo(15 * MINUTE, 3);
+    expect(replay().moment).toBeCloseTo(1.5, 3);
+  });
+
+  test("stops at the end when taken there while it plays", async () => {
+    const { mode, time, replay } = await shown(walk());
+    mode.play();
+    playOn(time, replay(), MINUTE);
+    mode.seek(20 * MINUTE);
+    expect(replay()).toMatchObject({ playing: false, at: 20 * MINUTE, moment: 2 });
+    expect(time.waiting).toBe(0);
+  });
+
+  test("does nothing before a Period is shown", () => {
+    const mode = startRediscovering({ askPeriod: () => new Promise<Period>(() => undefined), today: () => "2024-05-20" });
+    mode.seek(1000);
+    expect(mode.state.replay).toBeNull();
+  });
+
+  describe("while it is held, as when dragging", () => {
+    test("stands still, playing, and goes on from where it was left once let go", async () => {
+      const { mode, time, replay } = await shown(walk());
+      mode.play();
+      playOn(time, replay(), 2 * MINUTE);
+      mode.grab();
+      mode.seek(10 * MINUTE);
+      time.pass(30_000);
+      expect(replay()).toMatchObject({ playing: true, at: 10 * MINUTE, held: true });
+      expect(time.waiting).toBe(0);
+      mode.seek(6 * MINUTE);
+      mode.release();
+      expect(replay()).toMatchObject({ playing: true, at: 6 * MINUTE, held: false });
+      playOn(time, replay(), 2 * MINUTE);
+      expect(replay().at).toBeCloseTo(8 * MINUTE, 3);
+    });
+
+    test("stays paused when it was paused", async () => {
+      const { mode, time, replay } = await shown(walk());
+      mode.grab();
+      mode.seek(4 * MINUTE);
+      mode.release();
+      time.pass(30_000);
+      expect(replay()).toMatchObject({ playing: false, at: 4 * MINUTE, held: false });
+      expect(time.waiting).toBe(0);
+    });
+
+    test("stops at the end when let go there", async () => {
+      const { mode, time, replay } = await shown(walk());
+      mode.play();
+      mode.grab();
+      mode.seek(20 * MINUTE);
+      mode.release();
+      expect(replay()).toMatchObject({ playing: false, at: 20 * MINUTE });
+      expect(time.waiting).toBe(0);
+    });
+
+    test("pausing meanwhile pauses it for good", async () => {
+      const { mode, time, replay } = await shown(walk());
+      mode.play();
+      mode.grab();
+      mode.pause();
+      mode.release();
+      time.pass(30_000);
+      expect(replay().playing).toBe(false);
+      expect(time.waiting).toBe(0);
+    });
+
+    test("is let go when the user leaves", async () => {
+      const { mode } = await shown(walk());
+      mode.grab();
+      mode.leave();
+      expect(mode.state.replay).toBeNull();
+    });
+  });
+});
+
+describe("Changing the Replay's speed", () => {
+  // A flight of a day: it starts at an hour of replay time per second, with steps on either side.
+  const walk = () =>
+    periodOf(
+      [
+        { eastMeters: 0, at: "2024-05-01T12:00:00Z" },
+        { eastMeters: 1_000_000, at: "2024-05-02T12:00:00Z" },
+      ],
+      chained(2, "transit"),
+    );
+
+  test("goes through the steps, one at a time, keeping the moment", async () => {
+    const { mode, replay } = await shown(walk());
+    mode.seek(4 * MINUTE);
+    const { speeds, speedStep } = replay();
+    mode.faster();
+    expect(replay().speedStep).toBe(speedStep + 1);
+    expect(replay().speeds[replay().speedStep]).toBe(speeds[speedStep + 1]);
+    mode.slower();
+    mode.slower();
+    expect(replay().speedStep).toBe(speedStep - 1);
+    expect(replay().at).toBe(4 * MINUTE);
+    expect(replay().speeds).toBe(speeds);
+  });
+
+  test("stops at the ends of the steps", async () => {
+    const { mode, replay } = await shown(walk());
+    for (let count = 0; count < 30; count++) mode.slower();
+    expect(replay().speedStep).toBe(0);
+    for (let count = 0; count < 30; count++) mode.faster();
+    expect(replay().speedStep).toBe(replay().speeds.length - 1);
+  });
+
+  test("changes the pace while it plays, from the moment it was at", async () => {
+    const { mode, time, replay } = await shown(walk());
+    mode.play();
+    const before = replay().speeds[replay().speedStep] ?? Number.NaN;
+    time.pass(1000);
+    const at = replay().at;
+    expect(at).toBeCloseTo(before, 3);
+    mode.slower();
+    expect(replay()).toMatchObject({ playing: true, at });
+    const after = replay().speeds[replay().speedStep] ?? Number.NaN;
+    expect(after).toBeLessThan(before);
+    time.pass(1000);
+    expect(replay().at - at).toBeCloseTo(after, 3);
+  });
+
+  test("changes it while paused, and nothing moves", async () => {
+    const { mode, time, replay } = await shown(walk());
+    mode.seek(MINUTE);
+    mode.faster();
+    time.pass(5000);
+    expect(replay()).toMatchObject({ at: MINUTE, playing: false });
+  });
+
+  test("does nothing before a Period is shown", () => {
+    const mode = startRediscovering({ askPeriod: () => new Promise<Period>(() => undefined), today: () => "2024-05-20" });
+    mode.faster();
+    mode.slower();
+    expect(mode.state.replay).toBeNull();
+  });
+});
+
+describe("Where each day starts in the Replay", () => {
+  test("is where the Replay reaches the day's first Point, skipped time taking no room", async () => {
+    // A walk of 1 km on the 1st; a night at the same place; a walk of 1 km back on the 2nd, in 5 minutes.
+    const { replay } = await shown(
+      periodOf(
+        [
+          { eastMeters: 0, at: "2024-05-01T11:00:00Z", day: "2024-05-01" },
+          { eastMeters: 1000, at: "2024-05-01T11:10:00Z", day: "2024-05-01" },
+          { eastMeters: 1010, at: "2024-05-02T11:00:00Z", day: "2024-05-02" },
+          { eastMeters: 0, at: "2024-05-02T11:05:00Z", day: "2024-05-02" },
+        ],
+        chained(4),
+      ),
+    );
+    expect(replay().dayStarts).toEqual([
+      { day: "2024-05-01", at: 0 },
+      // The first Point of the 2nd is 10 m from where the marker stopped: skipped, at the moment the walk ended.
+      { day: "2024-05-02", at: 10 * MINUTE },
+    ]);
+    expect(replay().length).toBe(15 * MINUTE);
+  });
+
+  test("has a Period of one day start at its beginning", async () => {
+    const { replay } = await shown(periodOf([{ eastMeters: 0, at: "08:00" }]));
+    expect(replay().dayStarts).toEqual([{ day: "2024-05-01", at: 0 }]);
   });
 });

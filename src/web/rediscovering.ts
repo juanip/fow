@@ -1,6 +1,6 @@
 import { expandPeriod, type CompactPeriod, type Period } from "../shared/period.ts";
 import type { RequestFailure } from "./map-editing.ts";
-import { replayOf, speedsFor, type Replay, type ReplayMoment } from "./replay.ts";
+import { replayOf, speedsFor, type DayStart, type Replay, type ReplayMoment } from "./replay.ts";
 
 /** A range of local days, both included, as `YYYY-MM-DD`; a day the user hasn't given yet is empty. */
 export interface DayRange {
@@ -62,6 +62,10 @@ export interface ReplayState extends ReplayMoment {
   /** The speeds it can play at, in replay time per second, slowest first, and the step of them it plays at (an index). */
   readonly speeds: readonly number[];
   readonly speedStep: number;
+  /** Where each local day starts in it, in replay time: the same list all through the Period's Replay. */
+  readonly dayStarts: readonly DayStart[];
+  /** Whether the user holds the moment shown, as while dragging: it stands still, however it is to play. */
+  readonly held: boolean;
 }
 
 /**
@@ -119,6 +123,16 @@ export interface Rediscovering {
   play(): void;
   /** The user asked to pause the Replay: the moment shown stays. */
   pause(): void;
+  /** The user asked to go to a moment of the Replay, in replay time (milliseconds), back or forth. It plays on or not. */
+  seek(at: number): void;
+  /** The user took hold of the moment, as to drag it: it stands still, and plays on from where it is left once let go. */
+  grab(): void;
+  /** The user let go of the moment. */
+  release(): void;
+  /** The user asked for the next slower step of speed, if there is one. */
+  slower(): void;
+  /** The user asked for the next faster step of speed, if there is one. */
+  faster(): void;
 }
 
 /** The day `days` before `day`, both as `YYYY-MM-DD`. */
@@ -174,8 +188,31 @@ export function startRediscovering(options: {
   };
 
   /** The Replay's state at `at`, in replay time, as it plays or not, at its speed. */
-  const replayAt = (at: number, playing: boolean, speeds: Pick<ReplayState, "speeds" | "speedStep">): ReplayState | null =>
-    replay && { ...replay.at(at), length: replay.length, at, playing, speeds: speeds.speeds, speedStep: speeds.speedStep };
+  const replayAt = (
+    at: number,
+    playing: boolean,
+    speeds: Pick<ReplayState, "speeds" | "speedStep">,
+    held = false,
+  ): ReplayState | null =>
+    replay && {
+      ...replay.at(at),
+      length: replay.length,
+      at,
+      playing,
+      speeds: speeds.speeds,
+      speedStep: speeds.speedStep,
+      dayStarts: replay.dayStarts,
+      held,
+    };
+
+  /** The step of speed `step` away from the current one, if there is such a step. */
+  const steppedBy = (step: number) => {
+    const shown = state.replay;
+    if (!shown) return;
+    const speedStep = shown.speedStep + step;
+    if (speedStep < 0 || speedStep >= shown.speeds.length) return;
+    update({ replay: { ...shown, speedStep } });
+  };
 
   const stopFrames = () => {
     cancelFrame?.();
@@ -187,7 +224,7 @@ export function startRediscovering(options: {
       cancelFrame = null;
       const now = time.now();
       const shown = state.replay;
-      if (!shown?.playing || !replay) return;
+      if (!shown?.playing || shown.held || !replay) return;
       const elapsed = Math.min(LONGEST_FRAME_MS, Math.max(0, now - lastFrame));
       lastFrame = now;
       const at = Math.min(replay.length, shown.at + (elapsed / 1000) * (shown.speeds[shown.speedStep] ?? 0));
@@ -279,6 +316,39 @@ export function startRediscovering(options: {
       if (!shown?.playing) return;
       stopFrames();
       update({ replay: { ...shown, playing: false } });
+    },
+    seek(wanted) {
+      const shown = state.replay;
+      if (!shown) return;
+      const at = Math.max(0, Math.min(shown.length, wanted));
+      const arrived = at >= shown.length;
+      // Taken to the end while playing, it stops there, as when it gets there by itself: not while held, which stops it
+      // only once let go.
+      const playing = shown.playing && (shown.held || !arrived);
+      if (shown.playing && !playing) stopFrames();
+      update({ replay: replayAt(at, playing, shown, shown.held) });
+    },
+    grab() {
+      const shown = state.replay;
+      if (!shown || shown.held) return;
+      stopFrames();
+      update({ replay: { ...shown, held: true } });
+    },
+    release() {
+      const shown = state.replay;
+      if (!shown?.held) return;
+      const playing = shown.playing && shown.at < shown.length;
+      if (playing) {
+        lastFrame = time.now();
+        nextFrame();
+      }
+      update({ replay: { ...shown, held: false, playing } });
+    },
+    slower() {
+      steppedBy(-1);
+    },
+    faster() {
+      steppedBy(1);
     },
   };
 }
