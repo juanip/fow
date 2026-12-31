@@ -51,6 +51,11 @@ const INNER_MARGIN = 0.6 * MARGIN;
 const WINDOW_MARGIN_SAMPLES = 4;
 /** How many cells of the index a shape may span before it is kept apart, and looked at whatever the view. */
 const MOST_CELLS = 4;
+/**
+ * How close, in normalized Web Mercator, two shapes' ends must be for them to be taken as at the same place: about a
+ * meter at the equator, less elsewhere. No cell `distinct` sorts shapes by is finer, so that they fit in its numbers.
+ */
+const SAME_PLACE = 1 / (2 * Math.PI * EARTH_RADIUS_METERS);
 /** How long the straight stretches drawing a great-circle arc are, at most. */
 const ARC_STEP_METERS = 50_000;
 /** How long, in normalized Web Mercator, a Leg is when its arc is drawn in several stretches: about 50 km at the equator. */
@@ -185,17 +190,20 @@ export function periodFog(period: Period, sizes: FogSizes): PeriodFog {
 
   /**
    * The shapes of `shapes` but those that would draw as one with a shape before them, where none is narrower than
-   * `minRadius`: the same kind of shape, with ends within about half its radius of the other's. Only the first clears
-   * there, in the order given.
+   * `minRadius`: the same kind of shape, whose ends fall in the same cells of a grid as the other's, so within a cell's
+   * width of them. Only the first clears there, in the order given. A cell is `tolerance` wide, but never narrower than
+   * an eighth of the shape's radius nor wider than half of it: the Fog may fall short of what a dropped shape clears
+   * by up to a cell's diagonal, about a sixth of the Sight Radius where it is wide on screen. That is less than the
+   * Points' own accuracy, and it keeps the many shapes of a place stayed at often from being drawn one by one.
    */
-  const distinct = (shapes: readonly number[], minRadius: number): number[] => {
+  const distinct = (shapes: readonly number[], minRadius: number, tolerance: number): number[] => {
     const kept: number[] = [];
     const circles = [new Set<number>(), new Set<number>(), new Set<number>()];
     const lines = [new Map<number, Set<number>>(), new Map<number, Set<number>>(), new Map<number, Set<number>>()];
     for (const id of shapes) {
       const kind = kindOf(id);
       const { ax, ay, bx, by, radius } = endsOf(id, minRadius);
-      const snap = radius / 2;
+      const snap = Math.max(SAME_PLACE, Math.min(radius / 2, Math.max(radius / 8, tolerance)));
       const sa = Math.round(ax / snap) * 67_108_864 + Math.round(ay / snap);
       if (Math.hypot(bx - ax, by - ay) > snap) {
         const sb = Math.round(bx / snap) * 67_108_864 + Math.round(by / snap);
@@ -217,10 +225,11 @@ export function periodFog(period: Period, sizes: FogSizes): PeriodFog {
 
   /**
    * The shapes in the order the Period clears them, but those that would draw as one with another whatever the zoom
-   * level: each zoom level's index is made from these, as few as the places the Period went to, however often.
+   * level (within an eighth of the Sight Radius, which no zoom level's index is finer than): each zoom level's index is
+   * made from these.
    */
   let distinctShapes: number[] | null = null;
-  const base = () => (distinctShapes ??= distinct(order, 0));
+  const base = () => (distinctShapes ??= distinct(order, 0, 0));
 
   const indexes = new Map<number, ShapeIndex>();
   const indexFor = (zoom: number): ShapeIndex => {
@@ -249,7 +258,9 @@ export function periodFog(period: Period, sizes: FogSizes): PeriodFog {
         }
       }
     };
-    for (const id of distinct(base(), minRadius)) {
+    // Shapes closer than this to one before them can hardly be told from it on screen: within a quarter of a sample at
+    // this zoom level, and so within half of one at any zoom level the index serves (up to twice as close).
+    for (const id of distinct(base(), minRadius, SAMPLE_PX / 4 / world)) {
       const { ax, ay, bx, by, radius } = endsOf(id, minRadius);
       if (id >= size && Math.hypot(bx - ax, by - ay) > LONG_LEG) {
         // Long: its arc may bow away from its ends.

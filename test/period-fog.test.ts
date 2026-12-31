@@ -94,6 +94,40 @@ describe("A Period's Fog", () => {
     expect(zones.outline).toBeUndefined();
   });
 
+  test("a Point near another clears its own Sight Radius too", () => {
+    const [lat, lon] = [-34.6, -58.38];
+    const east = (meters: number) => lon + degrees(meters) / Math.cos((lat * Math.PI) / 180);
+    const zones = periodFog(
+      periodOf([
+        [lat, lon],
+        [lat, east(30)],
+      ]),
+      SIZES,
+    ).zonesAt(viewAround(lat, lon, 17), 1);
+
+    expect(clears(zones, "explored", [lat, east(120)])).toBe(true);
+    expect(clears(zones, "explored", [lat, east(140)])).toBe(false);
+  });
+
+  test("a Point a fast Leg arrives at, near another Point, clears its Sight Radius as explored", () => {
+    const [lat, lon] = [-34.6, -58.38];
+    const east = (meters: number) => lon + degrees(meters) / Math.cos((lat * Math.PI) / 180);
+    const zones = periodFog(
+      periodOf(
+        [
+          [lat, lon],
+          [lat, east(5000)],
+          [lat, east(30)],
+        ],
+        [{ from: 1, to: 2, kind: "transit" }],
+      ),
+      SIZES,
+    ).zonesAt(viewAround(lat, lon, 17), 2);
+
+    expect(clears(zones, "explored", [lat, east(120)])).toBe(true);
+    expect(clears(zones, "transit", [lat, east(120)])).toBe(false);
+  });
+
   test("no zone is narrower on screen than the Minimum Visible Size", () => {
     const zoom = 4;
     const metersPerPixel = (2 * Math.PI * EARTH_RADIUS_METERS) / worldSizePx(zoom);
