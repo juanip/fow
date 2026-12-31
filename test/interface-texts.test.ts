@@ -545,12 +545,24 @@ describe("rediscovering a Period", () => {
     expect(spanish.replayClockDay(morning, "America/Argentina/Buenos_Aires")).toBe("mié, 1 may 2024");
     expect(spanish.replayClockTime(morning, "America/Argentina/Buenos_Aires")).toBe("08:05");
     expect(english.replayClockDay(morning, "America/Argentina/Buenos_Aires")).toBe("Wed, May 1, 2024");
-    expect(english.replayClockTime(morning, "America/Argentina/Buenos_Aires")).toBe("08:05 AM");
+    expect(english.replayClockTime(morning, "America/Argentina/Buenos_Aires")).toBe("08:05");
     // The same moment, in Madrid: another day there.
     expect(spanish.replayClockDay(Date.parse("2024-05-01T22:30:00Z"), "Europe/Madrid")).toBe("jue, 2 may 2024");
     expect(spanish.replayClockTime(Date.parse("2024-05-01T22:30:00Z"), "Europe/Madrid")).toBe("00:30");
     expect(spanish.replayClock).toBe("Hora local de donde estabas");
     expect(english.replayClock).toBe("Local time where you were");
+  });
+
+  test("tells the time on 24 hours in both languages, whatever the browser's region", () => {
+    const afternoon = Date.parse("2024-05-01T18:04:00Z");
+    const pastMidnight = Date.parse("2024-05-01T03:04:00Z");
+    const zone = "America/Argentina/Buenos_Aires";
+    for (const texts of [spanish, english, textsFor("es-AR", {}), textsFor("en-US", {})]) {
+      expect(texts.replayClockTime(afternoon, zone)).toBe("15:04");
+      expect(texts.replayClockTime(pastMidnight, zone)).toBe("00:04");
+    }
+    expect(textsFor("es-AR", {}).replayTrackMoment(afternoon, zone)).toBe("mié, 1 may 2024, 15:04");
+    expect(textsFor("en-US", {}).replayTrackMoment(afternoon, zone)).toBe("Wed, May 1, 2024, 15:04");
   });
 
   test("tells how much recorded time goes by per second, at each of the spec's steps", () => {
@@ -577,7 +589,7 @@ describe("rediscovering a Period", () => {
   test("names the Replay's track and speed buttons, and tells the track's moment as a date and time", () => {
     const morning = Date.parse("2024-05-01T11:05:00Z");
     expect(spanish.replayTrackMoment(morning, "America/Argentina/Buenos_Aires")).toBe("mié, 1 may 2024, 08:05");
-    expect(english.replayTrackMoment(morning, "America/Argentina/Buenos_Aires")).toBe("Wed, May 1, 2024, 08:05 AM");
+    expect(english.replayTrackMoment(morning, "America/Argentina/Buenos_Aires")).toBe("Wed, May 1, 2024, 08:05");
     expect(spanish.replayTrack).toBe("Momento de la reproducción");
     expect(english.replayTrack).toBe("Moment of the replay");
     expect(spanish.replaySlower).toBe("Más lento");

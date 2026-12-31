@@ -359,15 +359,16 @@ export const percent = (locale: Locale, part: number): string =>
   new Intl.NumberFormat(locale, { style: "percent", maximumFractionDigits: 0 }).format(Math.floor(part * 100 + 1e-9) / 100);
 
 /**
- * A moment as the Replay's clock tells it, in `locale`'s way, in the time zone given: its day and date, or its time.
- * The formats are kept, one per time zone, since the clock is told again at every frame.
+ * A moment as the Replay's clock tells it, in `locale`'s way, in the time zone given: its day and date, or its time,
+ * always on 24 hours ("15:04", "00:04"), whatever the region's custom. The formats are kept, one per time zone, since
+ * the clock is told again at every frame.
  */
 export const clockOf = (locale: Locale, part: "day" | "time") => {
   const formats = new Map<string, Intl.DateTimeFormat>();
   const options: Intl.DateTimeFormatOptions =
     part === "day"
       ? { weekday: "short", day: "numeric", month: "short", year: "numeric" }
-      : { hour: "2-digit", minute: "2-digit" };
+      : { hour: "2-digit", minute: "2-digit", hourCycle: "h23" };
   return (time: number, timeZone: string): string => {
     let format = formats.get(timeZone);
     if (!format) {
