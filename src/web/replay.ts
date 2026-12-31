@@ -64,6 +64,12 @@ export interface Replay {
   readonly length: number;
   /** Where each local day starts, in replay time: when the marker reaches its first Point. In order, one for each day. */
   readonly dayStarts: readonly DayStart[];
+  /**
+   * When the marker jumps, in replay time, in order: where it reaches a Point that nothing joins with the one before,
+   * not even a Leg that skips Points and passes over both. It is then at the Point it jumps to, and was at the place
+   * it left at the moment before.
+   */
+  readonly jumps: readonly number[];
   /** What it shows at `at`, in replay time: from 0, its first Point, to its length, everything cleared. */
   at(at: number): ReplayMoment;
 }
@@ -122,6 +128,7 @@ export function replayOf(period: Period): Replay {
   const reachedAt = new Float64Array(size);
   const anchorOf = new Int32Array(size);
   const headingOf = new Float64Array(size).fill(Number.NaN);
+  const jumps: number[] = [];
   let anchor = 0;
   let at = 0;
   for (let point = 1; point < size; point++) {
@@ -132,7 +139,7 @@ export function replayOf(period: Period): Replay {
         const since = Math.max(0, (period.time[point] ?? 0) - (period.time[point - 1] ?? 0));
         at += Math.min(since, meters * WALKING_MS_PER_METER);
         headingOf[point] = bearing(placeOf(anchor), placeOf(point));
-      }
+      } else jumps.push(at);
       anchor = point;
     }
     reachedAt[point] = at;
@@ -173,6 +180,7 @@ export function replayOf(period: Period): Replay {
   return {
     length,
     dayStarts,
+    jumps,
     at(wanted) {
       const at = Math.max(0, Math.min(length, wanted));
       const reached = reachedBy(at);
@@ -212,6 +220,20 @@ export function replayOf(period: Period): Replay {
       };
     },
   };
+}
+
+/** Whether one of the `jumps` (in order) falls after the moment `before` and up to the moment `after`, included. */
+export function jumpedBetween(jumps: readonly number[], before: number, after: number): boolean {
+  if (after <= before) return false;
+  // The first jump after `before`, if any.
+  let low = 0;
+  let high = jumps.length;
+  while (low < high) {
+    const middle = (low + high) >> 1;
+    if ((jumps[middle] ?? 0) <= before) low = middle + 1;
+    else high = middle;
+  }
+  return low < jumps.length && (jumps[low] ?? Infinity) <= after;
 }
 
 /**

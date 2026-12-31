@@ -64,6 +64,8 @@ export interface ReplayState extends ReplayMoment {
   readonly speedStep: number;
   /** Where each local day starts in it, in replay time: the same list all through the Period's Replay. */
   readonly dayStarts: readonly DayStart[];
+  /** When the marker jumps in it, in replay time: the same list all through the Period's Replay. */
+  readonly jumps: readonly number[];
   /** Whether the user holds the moment shown, as while dragging: it stands still, however it is to play. */
   readonly held: boolean;
 }
@@ -202,6 +204,7 @@ export function startRediscovering(options: {
       speeds: speeds.speeds,
       speedStep: speeds.speedStep,
       dayStarts: replay.dayStarts,
+      jumps: replay.jumps,
       held,
     };
 

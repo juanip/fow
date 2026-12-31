@@ -2,7 +2,7 @@ import { describe, expect, test } from "vitest";
 import { compactPeriod, expandPeriod, type Period, type PeriodLeg } from "../src/shared/period.ts";
 import type { ZoneKind } from "../src/shared/zone-kind.ts";
 import { startRediscovering, type Rediscovering, type ReplayState } from "../src/web/rediscovering.ts";
-import { MINUTE, HOUR, DAY } from "../src/web/replay.ts";
+import { MINUTE, HOUR, DAY, jumpedBetween } from "../src/web/replay.ts";
 
 /** The Earth's mean radius, as the distances of the Replay take it. */
 const GLOBE_RADIUS_METERS = 6_371_009;
@@ -646,6 +646,133 @@ describe("Changing the Replay's speed", () => {
     mode.faster();
     mode.slower();
     expect(mode.state.replay).toBeNull();
+  });
+});
+
+describe("Where the marker jumps", () => {
+  // Home, a walk of 1 km east in 10 minutes; then a Point 500 km away that nothing joins; then a walk of 1 km from it.
+  const far = (eastMeters: number) => 500_000 + eastMeters;
+
+  test("is where it reaches a Point that nothing joins with the one before", async () => {
+    const { replay } = await shown(
+      periodOf(
+        [
+          { eastMeters: 0, at: "08:00" },
+          { eastMeters: 1000, at: "08:10" },
+          { eastMeters: far(0), at: "09:00" },
+          { eastMeters: far(1000), at: "09:10" },
+        ],
+        [
+          [0, 1, "explored"],
+          [2, 3, "explored"],
+        ],
+      ),
+    );
+    // The marker is at the first Point of the far place the moment it has walked the 10 minutes.
+    expect(replay().jumps).toEqual([10 * MINUTE]);
+    expect(replay().length).toBe(20 * MINUTE);
+  });
+
+  test("is nowhere along a Replay whose Points are all joined", async () => {
+    const { replay } = await shown(
+      periodOf(
+        [
+          { eastMeters: 0, at: "08:00" },
+          { eastMeters: 1000, at: "08:10" },
+          { eastMeters: 2000, at: "08:20" },
+        ],
+        chained(3),
+      ),
+    );
+    expect(replay().jumps).toEqual([]);
+  });
+
+  test("is not where a Point nothing joins is within 50 m of the marker: that one is skipped", async () => {
+    const { replay } = await shown(
+      periodOf(
+        [
+          { eastMeters: 0, at: "08:00" },
+          { eastMeters: 1000, at: "08:10" },
+          { eastMeters: 1030, at: "08:20" },
+        ],
+        [[0, 1, "explored"]],
+      ),
+    );
+    expect(replay().jumps).toEqual([]);
+  });
+
+  test("is not where a Leg that skips Points passes over both", async () => {
+    // A flight with a photo on the way: the Leg from the first Point to the last joins what nothing else does.
+    const { replay } = await shown(
+      periodOf(
+        [
+          { eastMeters: 0, at: "08:00" },
+          { eastMeters: 400_000, at: "09:00" },
+          { eastMeters: 800_000, at: "10:00" },
+        ],
+        [[0, 2, "transit"]],
+      ),
+    );
+    expect(replay().jumps).toEqual([]);
+  });
+
+  test("tells every jump, in order, those at one moment included", async () => {
+    const { replay } = await shown(
+      periodOf(
+        [
+          { eastMeters: 0, at: "08:00" },
+          { eastMeters: 1000, at: "08:10" },
+          { eastMeters: far(0), at: "09:00" },
+          { eastMeters: far(100_000), at: "09:05" },
+          { eastMeters: far(1000), at: "09:10" },
+          { eastMeters: far(1000) + 100_000, at: "09:20" },
+        ],
+        [
+          [0, 1, "explored"],
+          [4, 5, "explored"],
+        ],
+      ),
+    );
+    // Three Points in a row that nothing joins: three jumps at the moment the walk of the first 10 minutes ends.
+    expect(replay().jumps).toEqual([10 * MINUTE, 10 * MINUTE, 10 * MINUTE]);
+    expect(replay().length).toBe(20 * MINUTE);
+  });
+
+  test("is the same list all through the Period's Replay", async () => {
+    const { mode, replay } = await shown(
+      periodOf(
+        [
+          { eastMeters: 0, at: "08:00" },
+          { eastMeters: far(0), at: "09:00" },
+        ],
+        [],
+      ),
+    );
+    const { jumps } = replay();
+    mode.seek(0);
+    mode.faster();
+    mode.play();
+    expect(replay().jumps).toBe(jumps);
+  });
+});
+
+describe("Telling whether the marker jumped between two moments", () => {
+  const jumps = [10 * MINUTE, 10 * MINUTE, 30 * MINUTE];
+
+  test("counts a jump after the first moment, up to the second one included", () => {
+    expect(jumpedBetween(jumps, 5 * MINUTE, 10 * MINUTE)).toBe(true);
+    expect(jumpedBetween(jumps, 10 * MINUTE - 1, 10 * MINUTE + 1)).toBe(true);
+    expect(jumpedBetween(jumps, 20 * MINUTE, 40 * MINUTE)).toBe(true);
+  });
+
+  test("leaves out one at the first moment, as the marker was already over it", () => {
+    expect(jumpedBetween(jumps, 10 * MINUTE, 20 * MINUTE)).toBe(false);
+  });
+
+  test("tells none where there is none, and where the moments are the same or go back", () => {
+    expect(jumpedBetween([], 0, HOUR)).toBe(false);
+    expect(jumpedBetween(jumps, 12 * MINUTE, 12 * MINUTE)).toBe(false);
+    expect(jumpedBetween(jumps, 40 * MINUTE, 5 * MINUTE)).toBe(false);
   });
 });
 
