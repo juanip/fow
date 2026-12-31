@@ -384,15 +384,19 @@ function drawZones(): void {
   showZones(map, shown);
 }
 
+/** Shows the full map's zones in view, as the Fog Query tells them; none while a Period is shown. */
 async function refreshFog(): Promise<void> {
   inFlightFogQuery?.abort();
+  if (periodShown()) return;
   const controller = new AbortController();
   inFlightFogQuery = controller;
 
   try {
     const response = await fetch(`/api/fog?${viewQuery(currentView()).toString()}`, { signal: controller.signal });
     if (!response.ok) throw new Error(`Fog Query failed: ${String(response.status)}`);
-    fogZones = (await response.json()) as FogQueryResult;
+    const told = (await response.json()) as FogQueryResult;
+    if (periodShown()) return;
+    fogZones = told;
     drawZones();
   } catch (error) {
     if (!controller.signal.aborted) console.error(error);
@@ -401,13 +405,16 @@ async function refreshFog(): Promise<void> {
 
 let inFlightKnownPlaces: AbortController | undefined;
 
-/** Shows the names of the Known Places in view, in the interface's language. */
+/** Shows the names of the Known Places in view, in the interface's language; none while a Period is shown. */
 async function refreshKnownPlaces(): Promise<void> {
   inFlightKnownPlaces?.abort();
+  if (periodShown()) return;
   const controller = new AbortController();
   inFlightKnownPlaces = controller;
   try {
-    showKnownPlaces(map, await fetchKnownPlaces(currentView(), language, controller.signal));
+    const told = await fetchKnownPlaces(currentView(), language, controller.signal);
+    if (periodShown()) return;
+    showKnownPlaces(map, told);
   } catch (error) {
     if (!controller.signal.aborted) console.error(error);
   }
@@ -418,7 +425,6 @@ async function refreshKnownPlaces(): Promise<void> {
  * Period is shown.
  */
 function refreshMap(): void {
-  if (periodShown()) return;
   void refreshFog();
   void refreshKnownPlaces();
 }
@@ -718,6 +724,8 @@ function followRediscovering(): void {
   } else {
     showFootprints(map, drawnPrints);
     drawCurrentPosition();
+    // The full map's zones as last told, at once, until the Fog Query tells those in view now.
+    drawZones();
     refreshMap();
   }
 }
