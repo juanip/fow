@@ -16,6 +16,17 @@ export interface Path {
   lat: number[];
 }
 
+/** The distance between two Points of a Period on the globe, along its great circle, in meters. */
+export function distanceBetween(period: Period, a: number, b: number): number {
+  const radians = Math.PI / 180;
+  const lat1 = (period.lat[a] ?? 0) * radians;
+  const lat2 = (period.lat[b] ?? 0) * radians;
+  const haversine =
+    Math.sin((lat2 - lat1) / 2) ** 2 +
+    Math.cos(lat1) * Math.cos(lat2) * Math.sin((((period.lon[b] ?? 0) - (period.lon[a] ?? 0)) * radians) / 2) ** 2;
+  return 2 * GLOBE_RADIUS_METERS * Math.asin(Math.min(1, Math.sqrt(haversine)));
+}
+
 /** The path of a Leg between two Points of a Period: its great-circle arc, in straight stretches where it is long. */
 export function arc(period: Period, from: number, to: number): Path {
   const radians = Math.PI / 180;
@@ -23,10 +34,9 @@ export function arc(period: Period, from: number, to: number): Path {
   const lon1 = (period.lon[from] ?? 0) * radians;
   const lat2 = (period.lat[to] ?? 0) * radians;
   const lon2 = (period.lon[to] ?? 0) * radians;
-  const haversine =
-    Math.sin((lat2 - lat1) / 2) ** 2 + Math.cos(lat1) * Math.cos(lat2) * Math.sin((lon2 - lon1) / 2) ** 2;
-  const angle = 2 * Math.asin(Math.min(1, Math.sqrt(haversine)));
-  const stretches = Math.max(1, Math.ceil((angle * GLOBE_RADIUS_METERS) / ARC_STEP_METERS));
+  const meters = distanceBetween(period, from, to);
+  const angle = meters / GLOBE_RADIUS_METERS;
+  const stretches = Math.max(1, Math.ceil(meters / ARC_STEP_METERS));
   const path: Path = { x: [], y: [], lat: [] };
   let previousLon: number | null = null;
   for (let at = 0; at <= stretches; at++) {

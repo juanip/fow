@@ -1,7 +1,7 @@
 import { timeZoneOf, type Period, type PeriodLeg } from "../shared/period.ts";
 import { mercatorX, mercatorY } from "../shared/web-mercator.ts";
 import type { LatLon } from "./lat-lon.ts";
-import { arc, pointAlong, type Path } from "./period-arc.ts";
+import { arc, distanceBetween, pointAlong, type Path } from "./period-arc.ts";
 
 export const MINUTE = 60_000;
 export const HOUR = 60 * MINUTE;
@@ -35,8 +35,6 @@ const SLOWER_SPEED = MINUTE;
 const FASTER_SPEED = 90 * DAY;
 /** How many times faster or slower than the end of the list a Replay must want to be for another step there. */
 const FAR_FROM_THE_LIST = 1.7;
-/** The Earth's mean radius, as the server's distances on the globe take it. */
-const GLOBE_RADIUS_METERS = 6_371_009;
 
 /** What joins a Point with the one before it: nothing, or a Leg or an Inferred Leg, the transit one told apart. */
 const UNJOINED = 0;
@@ -62,17 +60,6 @@ export interface Replay {
   at(at: number): ReplayMoment;
 }
 
-/** The distance between two Points of a Period on the globe, in meters. */
-function distanceBetween(period: Period, a: number, b: number): number {
-  const radians = Math.PI / 180;
-  const lat1 = (period.lat[a] ?? 0) * radians;
-  const lat2 = (period.lat[b] ?? 0) * radians;
-  const haversine =
-    Math.sin((lat2 - lat1) / 2) ** 2 +
-    Math.cos(lat1) * Math.cos(lat2) * Math.sin((((period.lon[b] ?? 0) - (period.lon[a] ?? 0)) * radians) / 2) ** 2;
-  return 2 * GLOBE_RADIUS_METERS * Math.asin(Math.min(1, Math.sqrt(haversine)));
-}
-
 /** Which way one place lies from another, in degrees clockwise from north. */
 function bearing(from: LatLon, to: LatLon): number {
   const radians = Math.PI / 180;
@@ -86,7 +73,7 @@ function bearing(from: LatLon, to: LatLon): number {
 
 /** The place at a normalized Web Mercator position, its longitude within the one world. */
 function placeAt(x: number, y: number): LatLon {
-  const lon = ((((x * 360 - 180 + 180) % 360) + 360) % 360) - 180;
+  const lon = ((((x * 360) % 360) + 360) % 360) - 180;
   return { lat: (Math.atan(Math.sinh(Math.PI * (1 - 2 * y))) * 180) / Math.PI, lon };
 }
 
