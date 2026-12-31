@@ -27,7 +27,8 @@ export interface PeriodFog {
   /**
    * The Explored, Inferred and Transit Zones in view, as a Fog Query tells them, that the Period has cleared by
    * `moment`: the index of the last of its Points reached, with a fraction while going on to the next one, along the
-   * Legs and Inferred Legs that arrive at it. Its last Point's index, or more, clears all of it; below 0, nothing.
+   * Legs and Inferred Legs that join the two (one that skips Points in between clears whole once its end is reached).
+   * Its last Point's index, or more, clears all of it; below 0, nothing.
    */
   zonesAt(view: MercatorView, moment: number): FogQueryResult;
 }
@@ -395,13 +396,14 @@ export function periodFog(period: Period, sizes: FogSizes): PeriodFog {
       };
       const some = [...g.some];
       const fields = g.fields.map((field, kind) => (kind === EXPLORED || some[kind] ? cropped(field) : null));
-      // The Legs and Inferred Legs going on to the next Point grow along their arcs.
+      // The Legs and Inferred Legs going on to the next Point from the one before it grow along their arcs. A Leg that
+      // skips Points in between clears whole once the next Point is reached.
       const reached = Math.floor(moment);
       const fraction = moment - reached;
       if (fraction > 0) {
         for (let at = g.stamped; at < g.shapes.length && (g.momentOf[at] ?? Infinity) === reached + 1; at++) {
           const id = g.shapes[at] ?? 0;
-          if (id < size) continue;
+          if (id < size || legs[id - size]?.from !== reached) continue;
           const kind = kindOf(id);
           some[kind] = true;
           const field = fields[kind] ?? new Float32Array(width * height);

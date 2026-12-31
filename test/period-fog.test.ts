@@ -191,6 +191,33 @@ describe("A Period's Fog", () => {
     expect(clears(fog.zonesAt(view, 0), "explored", [0, far / 2])).toBe(false);
   });
 
+  test("a Leg that skips Points clears whole once its end is reached, not growing", () => {
+    const far = degrees(2000);
+    const fog = periodFog(
+      periodOf(
+        [
+          [0, 0],
+          [far, far / 2],
+          [0, far],
+        ],
+        [
+          { from: 0, to: 2, kind: "explored" },
+          { from: 1, to: 2, kind: "inferred" },
+        ],
+      ),
+      SIZES,
+    );
+    const view = viewAround(far / 2, far / 2, 14);
+
+    const halfway = fog.zonesAt(view, 1.5);
+    expect(clears(halfway, "explored", [0, far / 4])).toBe(false);
+    expect(clears(halfway, "inferred", [(3 * far) / 4, (5 * far) / 8])).toBe(true);
+    expect(clears(halfway, "inferred", [far / 4, (7 * far) / 8])).toBe(false);
+    const reached = fog.zonesAt(view, 2);
+    expect(clears(reached, "explored", [0, far / 4])).toBe(true);
+    expect(clears(reached, "explored", [0, (3 * far) / 4])).toBe(true);
+  });
+
   test("holes stay in the Fog, the rings wound as the server's: outer ones clockwise, holes counter-clockwise", () => {
     const side = degrees(1000);
     const fog = periodFog(loop(), SIZES);
