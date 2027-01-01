@@ -1,6 +1,5 @@
 import * as maplibregl from "maplibre-gl";
 import workerUrl from "maplibre-gl/dist/maplibre-gl-worker.mjs?url";
-import { MAX_LATITUDE, mercatorX, mercatorY } from "../shared/web-mercator.ts";
 import type { Period } from "../shared/period.ts";
 import {
   compassMove,
@@ -24,7 +23,7 @@ import { locateCurrentPosition, positionAvailable, watchCurrentPosition } from "
 import { setUpEditingSheet } from "./editing-sheet.ts";
 import { ExplorerRequestFailed, fetchExplorer, saveExplorer, sameExplorerName, setUpExplorerSection, type ExplorerValues } from "./explorer.ts";
 import { emptyTrail, heard, nextTrail, settled, stanceOf, type Print, type Stance } from "./footprints.ts";
-import type { FogQueryResult } from "./fog.ts";
+import { fetchFog } from "./fog.ts";
 import { setUpGazetteerSection } from "./gazetteer.ts";
 import { chosenLanguage, localeFor, type Language } from "./i18n/locale.ts";
 import { textsFor, type Texts } from "./i18n/texts.ts";
@@ -50,14 +49,10 @@ import {
   showEditCircle,
   showIgnoringPreview,
   showFootprints,
-  showKnownPlaces,
-  showNamesIn,
-  showZones,
   styleFor,
 } from "./map-layers.ts";
 import { showTexts } from "./page-texts.ts";
-import { boundsOf, periodFog, type MercatorView, type PeriodFog } from "./period-fog.ts";
-import { periodNames, type PeriodNames, type PlaceNames } from "./period-names.ts";
+import { boundsOf } from "./period-fog.ts";
 import { setUpRediscoverView } from "./rediscover-view.ts";
 import { lookAt, settledLook, startLook, type MarkerLook } from "./replay-marker.ts";
 import { fetchDaysWithPoints, fetchPeriod, PeriodRequestFailed, startRediscovering, type ReplayState, type ShownPeriod } from "./rediscovering.ts";
@@ -71,7 +66,7 @@ import { setUpSettingSliders } from "./setting-sliders.ts";
 import { fetchSettings, saveSettings, SETTING_SLIDERS, SettingsFailed, type SettingName, type Settings } from "./settings.ts";
 import { applyToInterface, DEFAULT_SKIN } from "./skins/index.ts";
 import { inThePast, type Skin } from "./skins/skin.ts";
-import { viewQuery, type View } from "./view.ts";
+import { startShownMap, type Shown } from "./shown-map.ts";
 import type { Visibility } from "./visibility.ts";
 
 const skin = DEFAULT_SKIN;
@@ -428,90 +423,29 @@ watchCurrentPosition({
 });
 map.on("load", drawCurrentPosition);
 
-/** What the map shows now, within the one world it shows: a rectangle and a zoom level. */
-function currentView(): View {
-  const bounds = map.getBounds();
-  return {
-    west: Math.max(bounds.getWest(), -180),
-    south: Math.max(bounds.getSouth(), -MAX_LATITUDE),
-    east: Math.min(bounds.getEast(), 180),
-    north: Math.min(bounds.getNorth(), MAX_LATITUDE),
-    zoom: map.getZoom(),
-  };
-}
-
-let inFlightFogQuery: AbortController | undefined;
-/** The zones in view, as the Fog Query last told them. */
-let fogZones: FogQueryResult | null = null;
-
 /**
- * Shows the zones in view: as they are, or, while editing the map shows it so, as ignoring the Points chosen would
- * leave them.
+ * What the map shows, the Full Map or a Period, with their zones and names, and the requests that tell them. Until the
+ * preview of ignoring Points moves into it, it shows the Full Map's zones as the preview leaves them.
  */
-function drawZones(): void {
-  if (!fogZones) return;
-  const { preview } = editing.state;
-  let shown = fogZones;
-  if (preview.status === "told" && preview.asLeft) {
+const shownMap = startShownMap({
+  map,
+  language,
+  askFog: fetchFog,
+  askKnownPlaces: fetchKnownPlaces,
+  askPeriodNames: async (days, asked, signal) => (await fetchPeriod(days, asked, signal)).places,
+  fullMapZones(told) {
+    const { preview } = editing.state;
+    if (preview.status !== "told" || !preview.asLeft) return told;
     try {
-      shown = zonesAsLeft(fogZones, preview.told);
+      return zonesAsLeft(told, preview.told);
     } catch (error) {
       // Geometry the clipping can't take: the map is shown as it is, and told so, rather than showing something wrong.
       console.error(error);
       editing.showAsLeft(false);
-      return;
+      return null;
     }
-  }
-  showZones(map, shown);
-}
-
-/** Shows the full map's zones in view, as the Fog Query tells them; none while a Period is shown. */
-async function refreshFog(): Promise<void> {
-  inFlightFogQuery?.abort();
-  if (periodShown()) return;
-  const controller = new AbortController();
-  inFlightFogQuery = controller;
-
-  try {
-    const response = await fetch(`/api/fog?${viewQuery(currentView()).toString()}`, { signal: controller.signal });
-    if (!response.ok) throw new Error(`Fog Query failed: ${String(response.status)}`);
-    const told = (await response.json()) as FogQueryResult;
-    if (periodShown()) return;
-    fogZones = told;
-    drawZones();
-  } catch (error) {
-    if (!controller.signal.aborted) console.error(error);
-  }
-}
-
-let inFlightKnownPlaces: AbortController | undefined;
-
-/** Shows the names of the Known Places in view, in the interface's language; none while a Period is shown. */
-async function refreshKnownPlaces(): Promise<void> {
-  inFlightKnownPlaces?.abort();
-  if (periodShown()) return;
-  const controller = new AbortController();
-  inFlightKnownPlaces = controller;
-  try {
-    const told = await fetchKnownPlaces(currentView(), language, controller.signal);
-    if (periodShown()) return;
-    showKnownPlaces(map, told);
-  } catch (error) {
-    if (!controller.signal.aborted) console.error(error);
-  }
-}
-
-/**
- * Shows the map anew, as the History, the Settings or the Gazetteer now make it; once back on the full map, while a
- * Period is shown.
- */
-function refreshMap(): void {
-  void refreshFog();
-  void refreshKnownPlaces();
-}
-
-map.on("load", refreshMap);
-map.on("moveend", refreshMap);
+  },
+});
 
 /** Finds an element the page is built with. */
 function required(selector: string): HTMLElement {
@@ -601,7 +535,7 @@ async function learnHistory(): Promise<HistorySummary> {
 
 /** Shows the map and the Journal anew, as the History and the Settings now make them. */
 function redrawFromHistory(): void {
-  refreshMap();
+  shownMap.historyChanged();
   void refreshJournal();
 }
 
@@ -634,7 +568,7 @@ const editing = startMapEditing({
     const leftBy = preview.status === "told" && preview.asLeft ? preview.told : null;
     if (leftBy !== zonesLeftBy) {
       zonesLeftBy = leftBy;
-      if (!ignored) drawZones();
+      if (!ignored) shownMap.previewChanged();
     }
   },
   onIgnored(points) {
@@ -731,36 +665,14 @@ async function knownSettings(): Promise<Settings> {
   }
   return settingsInForce;
 }
-/**
- * The Period shown, its Fog, and the names of its Known Places (told anew in another language as it changes), once
- * drawn; and the moment of its Replay last asked to be drawn.
- */
-let periodDrawn: { shown: ShownPeriod; fog: PeriodFog; names: PeriodNames } | null = null;
+/** The Period the page last followed, and the moment of its Replay the marker was last asked to be drawn at. */
+let periodFollowed: ShownPeriod | null = null;
 let drawnReplay: ReplayState | null = null;
 /** The language each Period's places were named in when the API told it. */
 const periodLanguages = new WeakMap<Period, Language>();
-/** The names of the Known Places last given to the map for the Period, and the request that tells them in another language. */
-let periodNamesShown: PlaceNames | null = null;
-let inFlightPeriodNames: AbortController | undefined;
 /**
- * The Period's zones last given to the map, whether the streets' names were shown for them, and when the names last
- * followed them and the zones were last worked out. While the Replay plays, the names follow the zones only now and
- * then: working them out at every frame would slow the map down.
- */
-let periodZonesShown: FogQueryResult | null = null;
-let periodStreetNamesShown = false;
-let periodStreetNamesShownAt = -Infinity;
-let periodZonesAskedAt = -Infinity;
-/**
- * How often, at most, the zones are worked out while the Replay plays, and the streets' names follow the Explored
- * Zone, in milliseconds. Paused, or once it ends, they are shown at once.
- */
-const PLAYING_ZONES_MS = 50;
-const PLAYING_NAMES_MS = 1500;
-let periodDrawPending = false;
-/**
- * Whether the map has loaded its style, and so can take zones. Not `isStyleLoaded()`, which also waits for every tile
- * in view: the Period must follow the map while it moves into places still loading.
+ * Whether the map has loaded its style, and so can be dressed. Not `isStyleLoaded()`, which also waits for every tile
+ * in view.
  */
 let mapLoaded = false;
 
@@ -769,49 +681,13 @@ function periodShown(): boolean {
   return rediscovering.state.shown !== null;
 }
 
-/** What the map shows now, in normalized Web Mercator. */
-function mercatorView(): MercatorView {
-  const { west, south, east, north, zoom } = currentView();
-  return { x0: mercatorX(west), y0: mercatorY(north), x1: mercatorX(east), y1: mercatorY(south), zoom };
-}
-
-/**
- * Draws the Period's zones in view at the next frame: once, however often asked. Before the map has loaded its style,
- * it can't take them: they are drawn once it has.
- */
-function drawPeriod(): void {
-  if (periodDrawPending) return;
-  periodDrawPending = true;
-  requestAnimationFrame(() => {
-    periodDrawPending = false;
-    if (!periodDrawn || !mapLoaded) return;
-    const { shown, fog, names: placeNames } = periodDrawn;
-    const { replay } = rediscovering.state;
-    const now = performance.now();
-    // While the Replay plays, the zones are worked out only so often, at most, whether they changed or not: even the
-    // same ones take a while to tell apart, and the map loads the tiles of new ones anew. A later frame draws them, as
-    // they are then.
-    // Held, as while dragging, it draws no later frame by itself: every draw is the latest moment, at once.
-    const running = replay?.playing === true && !replay.held;
-    if (running && now - periodZonesAskedAt < PLAYING_ZONES_MS) return;
-    periodZonesAskedAt = now;
-    const moment = replay?.moment ?? shown.period.size - 1;
-    const zones = fog.zonesAt(mercatorView(), moment);
-    // Zones that show what was shown already aren't given to the map again.
-    const streetNames = !running || now - periodStreetNamesShownAt >= PLAYING_NAMES_MS;
-    if (zones !== periodZonesShown || (streetNames && !periodStreetNamesShown)) {
-      showZones(map, zones, { names: streetNames });
-      periodZonesShown = zones;
-      periodStreetNamesShown = streetNames;
-      if (streetNames) periodStreetNamesShownAt = now;
-    }
-    // The Known Places the Replay has made known by this moment: the same names aren't given to the map again.
-    const told = placeNames.at(moment, currentView());
-    if (told !== periodNamesShown) {
-      showKnownPlaces(map, told);
-      periodNamesShown = told;
-    }
-  });
+/** What the map shows as rediscovering now asks: a Period alone, with the Settings in force, or the Full Map. */
+function shownNow(): Shown {
+  const { shown, replay } = rediscovering.state;
+  if (!shown || !replay) return { kind: "fullMap" };
+  // A Period is told only once the Settings are known (see `knownSettings`).
+  if (!settingsInForce) throw new Error("A Period is shown before the Settings are known");
+  return { kind: "period", period: shown, settings: settingsInForce, namedIn: periodLanguages.get(shown.period) ?? language, replay };
 }
 
 /** The room the bar takes at the map's foot, in pixels, for framing what lies above it. */
@@ -848,50 +724,33 @@ function dressIn(next: Skin): void {
 
 /** Shows the map as rediscovering now asks: a Period alone, or the full map once more. */
 function followRediscovering(): void {
+  shownMap.show(shownNow());
   const { shown, replay } = rediscovering.state;
-  // The same Period as drawn, or still none: while only the dialog changes, the full map stays as it is.
-  if (shown === (periodDrawn?.shown ?? null)) {
-    // The Replay moved on: its marker and the Fog it has cleared, drawn at the next frame, as it is then.
+  // The same Period as followed, or still none: while only the dialog changes, the Full Map stays as it is.
+  if (shown === periodFollowed) {
+    // The Replay moved on: its marker, drawn at the next frame, as it is then.
     if (replay !== drawnReplay) {
       drawnReplay = replay;
-      drawPeriod();
       drawCurrentPosition();
     }
     return;
   }
+  const before = periodFollowed;
+  periodFollowed = shown;
   drawnReplay = replay;
   resetReplayMarker();
   document.body.toggleAttribute("data-rediscovering", shown !== null);
   // The past reads in its own tone, which the full map brings back as it is left.
   dressIn(shown ? skinInThePast : skin);
-  inFlightPeriodNames?.abort();
-  periodNamesShown = null;
-  const before = periodDrawn;
-  // A Period is told only once the Settings are known (see `knownSettings`).
-  if (shown && !settingsInForce) throw new Error("A Period is shown before the Settings are known");
-  periodDrawn = shown &&
-    settingsInForce && {
-      shown,
-      fog: periodFog(shown.period, settingsInForce),
-      names: periodNames(shown.period.places, shown.period),
-    };
   if (shown) {
-    // Asked in a language the interface has left since, its places are named again in the one it speaks now.
-    if (periodLanguages.get(shown.period) !== language) renamePeriodPlaces();
     panels.dispatch("close");
     // The user asked for these days: the Current Position mustn't take the map away from them, nor the following,
     // which this stops.
     duringOpening("userMoved");
     duringFollowing("movedAway", "currentPosition");
-    if (!before) {
-      inFlightFogQuery?.abort();
-      inFlightKnownPlaces?.abort();
-      showKnownPlaces(map, { type: "FeatureCollection", features: [] });
-    }
     // The Current Position's prints, or the last Period's Replay's.
     showFootprints(map, []);
     framePeriod(shown.period);
-    drawPeriod();
     drawCurrentPosition();
     // The Journal, where the dialog was opened from, gives way to the bar: the focus goes to its play button. A Period
     // changed from the bar leaves it on the bar.
@@ -899,9 +758,6 @@ function followRediscovering(): void {
   } else {
     showFootprints(map, drawnPrints);
     drawCurrentPosition();
-    // The full map's zones as last told, at once, until the Fog Query tells those in view now.
-    drawZones();
-    refreshMap();
   }
 }
 
@@ -927,29 +783,6 @@ const rediscoverView = setUpRediscoverView(
   leaveRediscovering,
 );
 
-/**
- * Names the Known Places of the Period shown in the interface's language, as the API tells them for its days: the
- * places and the moments they become known at stay as they were.
- */
-function renamePeriodPlaces(): void {
-  inFlightPeriodNames?.abort();
-  const drawn = periodDrawn;
-  if (!drawn) return;
-  const controller = new AbortController();
-  inFlightPeriodNames = controller;
-  const asked = language;
-  fetchPeriod(drawn.shown.days, asked, controller.signal).then(
-    (told) => {
-      if (controller.signal.aborted || periodDrawn !== drawn) return;
-      drawn.names = drawn.names.named(told.places);
-      drawPeriod();
-    },
-    (error: unknown) => {
-      if (!controller.signal.aborted) console.error(error);
-    },
-  );
-}
-
 /** Leaves the Period for the full map, with the focus back on the Journal's flap. */
 function leaveRediscovering(): void {
   const wasShown = periodShown();
@@ -961,13 +794,9 @@ rediscoverButton.addEventListener("click", () => {
   if (editingMap()) return;
   rediscovering.open();
 });
-map.on("move", () => {
-  if (periodDrawn) drawPeriod();
-});
 map.on("load", () => {
   mapLoaded = true;
   if (skinShown !== skin) dressMap(map, skinShown, language);
-  if (periodDrawn) drawPeriod();
 });
 document.addEventListener("keydown", (event) => {
   if (event.key === "Escape" && rediscovering.state.step === "shown") leaveRediscovering();
@@ -1168,7 +997,7 @@ const gazetteerSection = setUpGazetteerSection(
   required("#settings .gazetteer"),
   () => texts,
   () => {
-    void refreshKnownPlaces();
+    shownMap.gazetteerChanged();
     void refreshJournal();
   },
 );
@@ -1205,7 +1034,9 @@ const recorder = positionAvailable()
       visibility,
       newSession: () => crypto.randomUUID(),
       send: sendLivePoints,
-      accepted: refreshMap,
+      accepted: () => {
+        shownMap.historyChanged();
+      },
       kept: keptPointsIn(storage()),
       onReconnect(listener) {
         window.addEventListener("online", listener);
@@ -1291,14 +1122,8 @@ function switchLanguage(chosen: Language): void {
   gazetteerSection.retell();
   connectorsSection.retell();
   mapControls.localize(texts);
-  void refreshKnownPlaces();
-  if (periodShown()) renamePeriodPlaces();
+  shownMap.speak(chosen);
   void refreshJournal();
-  // The style takes the names' language from its start; until it is loaded, it can't take another.
-  if (map.isStyleLoaded()) showNamesIn(map, chosen);
-  else map.once("idle", () => {
-    showNamesIn(map, language);
-  });
 }
 
 const languageSelector = setUpLanguageSelector(

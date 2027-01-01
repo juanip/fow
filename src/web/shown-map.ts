@@ -1,0 +1,326 @@
+import type * as maplibregl from "maplibre-gl";
+import type { PeriodPlace } from "../shared/period.ts";
+import { MAX_LATITUDE, mercatorX, mercatorY } from "../shared/web-mercator.ts";
+import type { FogQueryResult } from "./fog.ts";
+import type { Language } from "./i18n/locale.ts";
+import type { KnownPlaces } from "./known-places.ts";
+import { showKnownPlaces, showNamesIn, showZones } from "./map-layers.ts";
+import { periodFog, type FogSizes, type MercatorView, type PeriodFog } from "./period-fog.ts";
+import { periodNames, type PeriodNames, type PlaceNames } from "./period-names.ts";
+import { PAGE_TIME, type DayRange, type ReplayState, type ReplayTime, type ShownPeriod } from "./rediscovering.ts";
+import type { View } from "./view.ts";
+
+/**
+ * What the map shows, always whole: the Full Map; or a Period at a moment of its Replay, with the Settings in force its
+ * zones are worked out with and the language its places were named in when the API told it.
+ */
+export type Shown =
+  | { readonly kind: "fullMap" }
+  | {
+      readonly kind: "period";
+      readonly period: ShownPeriod;
+      readonly settings: FogSizes;
+      readonly namedIn: Language;
+      readonly replay: ReplayState;
+    };
+
+/** The map as the rest of the page tells it what to show and what happened. */
+export interface ShownMap {
+  /**
+   * Shows this on the map. Told the same again, nothing changes; told another thing, only what differs does. A Period
+   * is the same as long as it is the same `ShownPeriod`: its Settings and its language are those it was first told with.
+   */
+  show(shown: Shown): void;
+  /** The History changed (an Import, Live Exploration, the Settings, a link's kind, Points ignored). */
+  historyChanged(): void;
+  /** A Gazetteer was loaded, which may name places the map named none of. */
+  gazetteerChanged(): void;
+  /** The interface speaks `language` now. */
+  speak(language: Language): void;
+  /**
+   * The preview of ignoring Points the Full Map's zones are shown by changed: they are drawn again, as `fullMapZones`
+   * gives them. Until the preview moves into this module.
+   */
+  previewChanged(): void;
+}
+
+/**
+ * How often, at most, the zones are worked out while the Replay plays, and the streets' names follow the Explored Zone,
+ * in milliseconds. Paused, held or once it ends, they are shown at once.
+ */
+const PLAYING_ZONES_MS = 50;
+const PLAYING_NAMES_MS = 1500;
+
+/** No names of Known Places. */
+const NO_NAMES: PlaceNames = { type: "FeatureCollection", features: [] };
+
+/**
+ * Keeps on `map` the zones (the Explored, Inferred and Transit Zones and the Fog) and the names (of the Known Places and
+ * of the streets) of what it is told to show, and never those of anything else: while a Period is shown, nothing of the
+ * Full Map is asked for nor drawn, and once it is left, the Full Map's zones come back at once, as last told, until
+ * they are told anew.
+ *
+ * It asks for the Full Map's zones and Known Places in view with `askFog` and `askKnownPlaces`, as the map moves and
+ * as the History or the Gazetteer change, and for a Period's places named in another language with `askPeriodNames`,
+ * cancelling what is no longer wanted and dropping late answers. A failed request leaves the map as it was.
+ *
+ * What it can't draw before the map has loaded its style, it draws once it has: it doesn't wait for tiles. A Period is
+ * drawn at the next frame `time` gives (the page's, unless told): while its Replay plays, its zones are worked out at
+ * most every 50 ms, and the streets' names follow at most every 1.5 s; what is the same as what the map holds is never
+ * given to it again.
+ *
+ * `language` is the one the interface speaks as it starts, which the map's style names the streets in. Until the preview of ignoring Points moves in here,
+ * `fullMapZones` tells how to show the Full Map's zones told (as they are, unless told), or null to leave the map as
+ * it is.
+ *
+ * It listens to `map` itself, from now on.
+ */
+export function startShownMap(options: {
+  map: maplibregl.Map;
+  language: Language;
+  askFog: (view: View, signal: AbortSignal) => Promise<FogQueryResult>;
+  askKnownPlaces: (view: View, language: Language, signal: AbortSignal) => Promise<KnownPlaces>;
+  askPeriodNames: (days: DayRange, language: Language, signal: AbortSignal) => Promise<readonly PeriodPlace[]>;
+  time?: ReplayTime;
+  fullMapZones?: (told: FogQueryResult) => FogQueryResult | null;
+}): ShownMap {
+  const { map, time = PAGE_TIME, fullMapZones = (told: FogQueryResult) => told } = options;
+  let shown: Shown = { kind: "fullMap" };
+  let language = options.language;
+  /**
+   * Whether the map has loaded its style, and so can take zones. Not `isStyleLoaded()`, which also waits for every tile
+   * in view: a Period must follow the map while it moves into places still loading.
+   */
+  let styleLoaded = false;
+
+  /** The zones and the names last given to the map, and whether the streets' names follow those zones. */
+  let zonesOnMap: FogQueryResult | null = null;
+  let streetNamesFollow = false;
+  let namesOnMap: PlaceNames | null = null;
+
+  /** The Full Map's zones in view, as last told, and the requests for them and for its Known Places. */
+  let fullMapTold: FogQueryResult | null = null;
+  const fogRequest = latestRequest<FogQueryResult>();
+  const placesRequest = latestRequest<KnownPlaces>();
+
+  /** The Period shown, its Fog, and the names of its places, in the language they are named in now. */
+  let period: { shown: ShownPeriod; fog: PeriodFog; names: PeriodNames; namedIn: Language } | null = null;
+  const namesRequest = latestRequest<readonly PeriodPlace[]>();
+  let periodDrawPending = false;
+  /** When the Period's zones were last worked out, and when the streets' names last followed them. */
+  let zonesWorkedOutAt = -Infinity;
+  let streetNamesAt = -Infinity;
+
+  /** What the map shows now, within the one world it shows: a rectangle and a zoom level. */
+  function viewNow(): View {
+    const bounds = map.getBounds();
+    return {
+      west: Math.max(bounds.getWest(), -180),
+      south: Math.max(bounds.getSouth(), -MAX_LATITUDE),
+      east: Math.min(bounds.getEast(), 180),
+      north: Math.min(bounds.getNorth(), MAX_LATITUDE),
+      zoom: map.getZoom(),
+    };
+  }
+
+  /** Gives the map these zones, with the streets' names following them, or left as they are. */
+  function giveZones(zones: FogQueryResult, streetNames: boolean): void {
+    showZones(map, zones, { names: streetNames });
+    zonesOnMap = zones;
+    streetNamesFollow = streetNames;
+  }
+
+  /** Gives the map these names of Known Places, unless it holds them already. */
+  function giveNames(names: PlaceNames): void {
+    if (names === namesOnMap) return;
+    showKnownPlaces(map, names);
+    namesOnMap = names;
+  }
+
+  /** Draws the Full Map's zones as last told, if the map can take them. */
+  function drawFullMapZones(): void {
+    if (!styleLoaded || !fullMapTold) return;
+    const zones = fullMapZones(fullMapTold);
+    if (zones && zones !== zonesOnMap) giveZones(zones, true);
+  }
+
+  /** Asks for the Full Map's zones in view, and draws them once told: nothing while a Period is shown. */
+  function askFullMapZones(): void {
+    if (shown.kind !== "fullMap") return;
+    const view = viewNow();
+    fogRequest.ask(
+      (signal) => options.askFog(view, signal),
+      (told) => {
+        fullMapTold = told;
+        drawFullMapZones();
+      },
+    );
+  }
+
+  /** Asks for the names of the Full Map's Known Places in view, and draws them once told: none while a Period is shown. */
+  function askFullMapNames(): void {
+    if (shown.kind !== "fullMap") return;
+    const view = viewNow();
+    placesRequest.ask(
+      (signal) => options.askKnownPlaces(view, language, signal),
+      (told) => {
+        if (styleLoaded) giveNames(told);
+      },
+    );
+  }
+
+  /** Asks for the Full Map's zones and names in view anew. */
+  function askFullMap(): void {
+    askFullMapZones();
+    askFullMapNames();
+  }
+
+  /** Draws the Period's zones and names in view at the next frame: once, however often asked. */
+  function drawPeriodSoon(): void {
+    if (periodDrawPending) return;
+    periodDrawPending = true;
+    time.nextFrame(() => {
+      periodDrawPending = false;
+      drawPeriod();
+    });
+  }
+
+  /** Draws the Period's zones and names in view, at the moment of its Replay, as the Replay's pace allows. */
+  function drawPeriod(): void {
+    if (shown.kind !== "period" || !period || !styleLoaded) return;
+    const { replay } = shown;
+    const now = time.now();
+    // While the Replay plays, the zones are worked out only so often, at most, whether they changed or not: even the
+    // same ones take a while to tell apart, and the map loads the tiles of new ones anew. A later frame draws them, as
+    // they are then. Held, as while dragging, it draws no later frame by itself: every draw is the latest moment.
+    const running = replay.playing && !replay.held;
+    if (running && now - zonesWorkedOutAt < PLAYING_ZONES_MS) return;
+    zonesWorkedOutAt = now;
+    const view = viewNow();
+    const zones = period.fog.zonesAt(mercatorOf(view), replay.moment);
+    const streetNames = !running || now - streetNamesAt >= PLAYING_NAMES_MS;
+    if (zones !== zonesOnMap || (streetNames && !streetNamesFollow)) {
+      giveZones(zones, streetNames);
+      if (streetNames) streetNamesAt = now;
+    }
+    // The Known Places the Replay has made known by this moment.
+    giveNames(period.names.at(replay.moment, view));
+  }
+
+  /** Names the Period's places in the interface's language, if they are in another, as the API tells them. */
+  function renamePeriod(): void {
+    namesRequest.cancel();
+    const drawn = period;
+    if (!drawn || drawn.namedIn === language) return;
+    const asked = language;
+    namesRequest.ask(
+      (signal) => options.askPeriodNames(drawn.shown.days, asked, signal),
+      (told) => {
+        drawn.names = drawn.names.named(told);
+        drawn.namedIn = asked;
+        drawPeriodSoon();
+      },
+    );
+  }
+
+  /** Shows this Period in place of the Full Map, or of another Period: nothing of the Full Map is asked for meanwhile. */
+  function showPeriod(next: Extract<Shown, { kind: "period" }>, fromFullMap: boolean): void {
+    fogRequest.cancel();
+    placesRequest.cancel();
+    const { period: shownPeriod, settings, namedIn } = next;
+    const { period: points } = shownPeriod;
+    period = { shown: shownPeriod, fog: periodFog(points, settings), names: periodNames(points.places, points), namedIn };
+    // None of the Full Map's names stays while the Period's are worked out.
+    if (fromFullMap && styleLoaded) giveNames(NO_NAMES);
+    renamePeriod();
+    drawPeriodSoon();
+  }
+
+  /** Shows the Full Map once the Period is left. */
+  function showFullMap(): void {
+    namesRequest.cancel();
+    period = null;
+    // The Full Map's zones as last told, at once, until those in view now are.
+    drawFullMapZones();
+    askFullMap();
+  }
+
+  map.on("move", () => {
+    if (shown.kind === "period") drawPeriodSoon();
+  });
+  map.on("moveend", askFullMap);
+  map.on("load", () => {
+    styleLoaded = true;
+    if (shown.kind === "period") drawPeriodSoon();
+    else {
+      drawFullMapZones();
+      askFullMap();
+    }
+  });
+
+  return {
+    show(next) {
+      const before = shown;
+      shown = next;
+      if (next.kind === "fullMap") {
+        if (before.kind === "period") showFullMap();
+        return;
+      }
+      if (before.kind === "period" && before.period === next.period) {
+        if (before.replay !== next.replay) drawPeriodSoon();
+        return;
+      }
+      showPeriod(next, before.kind === "fullMap");
+    },
+    historyChanged: askFullMap,
+    gazetteerChanged: askFullMapNames,
+    speak(next) {
+      if (next === language) return;
+      language = next;
+      // The style takes the streets' names' language from its start; until it is loaded, it can't take another.
+      if (map.isStyleLoaded()) showNamesIn(map, next);
+      else {
+        map.once("idle", () => {
+          showNamesIn(map, language);
+        });
+      }
+      askFullMapNames();
+      renamePeriod();
+    },
+    previewChanged() {
+      if (shown.kind === "fullMap") drawFullMapZones();
+    },
+  };
+}
+
+/** Keeps one request at a time: asking again cancels the one before, and a cancelled request's answer is dropped. */
+function latestRequest<T>(): {
+  /** Asks with `request`, and tells `told` the answer, unless cancelled meanwhile; a failure is logged. */
+  ask(request: (signal: AbortSignal) => Promise<T>, told: (answer: T) => void): void;
+  cancel(): void;
+} {
+  let asking: AbortController | undefined;
+  return {
+    ask(request, told) {
+      asking?.abort();
+      const controller = new AbortController();
+      asking = controller;
+      request(controller.signal).then(
+        (answer) => {
+          if (!controller.signal.aborted) told(answer);
+        },
+        (error: unknown) => {
+          if (!controller.signal.aborted) console.error(error);
+        },
+      );
+    },
+    cancel() {
+      asking?.abort();
+    },
+  };
+}
+
+/** A view in normalized Web Mercator. */
+function mercatorOf({ west, south, east, north, zoom }: View): MercatorView {
+  return { x0: mercatorX(west), y0: mercatorY(north), x1: mercatorX(east), y1: mercatorY(south), zoom };
+}

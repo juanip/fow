@@ -99,7 +99,7 @@ export interface ReplayTime {
 }
 
 /** The page's time: its clock, and its frames. */
-const PAGE_TIME: ReplayTime = {
+export const PAGE_TIME: ReplayTime = {
   now: () => performance.now(),
   nextFrame(callback) {
     const frame = requestAnimationFrame(callback);

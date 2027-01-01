@@ -3,6 +3,7 @@ import { compactPeriod, expandPeriod, type Period, type PeriodLeg } from "../src
 import type { ZoneKind } from "../src/shared/zone-kind.ts";
 import { startRediscovering, type Rediscovering, type ReplayState } from "../src/web/rediscovering.ts";
 import { MINUTE, HOUR, DAY, jumpedBetween } from "../src/web/replay.ts";
+import { FakeTime } from "./support/fake-time.ts";
 
 /** The Earth's mean radius, as the distances of the Replay take it. */
 const GLOBE_RADIUS_METERS = 6_371_009;
@@ -45,40 +46,6 @@ function periodOf(points: readonly SyntheticPoint[], legs: readonly (readonly [n
 /** Joins each Point of `count` with the one before it, by a Leg of this kind. */
 const chained = (count: number, kind: ZoneKind = "explored") =>
   Array.from({ length: count - 1 }, (_, index) => [index, index + 1, kind] as const);
-
-/** A time the test lets go by: frames come only when it does, every 10 ms of it. */
-class FakeTime {
-  now = 0;
-  private next = 0;
-  private readonly frames = new Map<number, () => void>();
-
-  readonly time = {
-    now: () => this.now,
-    nextFrame: (callback: () => void) => {
-      const id = ++this.next;
-      this.frames.set(id, callback);
-      return () => {
-        this.frames.delete(id);
-      };
-    },
-  };
-
-  /** Lets `ms` milliseconds go by. */
-  pass(ms: number): void {
-    const end = this.now + ms;
-    while (this.now < end) {
-      this.now = Math.min(end, this.now + 10);
-      const due = [...this.frames.values()];
-      this.frames.clear();
-      for (const frame of due) frame();
-    }
-  }
-
-  /** How many frames are asked for and not yet come. */
-  get waiting(): number {
-    return this.frames.size;
-  }
-}
 
 /** Lets every promise pending settle. */
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0));

@@ -1,6 +1,7 @@
 import type { Feature, FeatureCollection, MultiPolygon, Polygon, Position } from "geojson";
 import { MAX_LATITUDE } from "../shared/web-mercator.ts";
 import type { ZoneKind } from "../shared/zone-kind.ts";
+import { viewQuery, type View } from "./view.ts";
 
 const WORLD_RING: Position[] = [
   [-180, -MAX_LATITUDE],
@@ -17,6 +18,13 @@ export type FogQueryResult = FeatureCollection<Polygon | MultiPolygon, { zone: Z
    */
   outline?: Polygon | MultiPolygon;
 };
+
+/** The Explored, Inferred and Transit Zones in view, as the Fog Query tells them. */
+export async function fetchFog(view: View, signal: AbortSignal): Promise<FogQueryResult> {
+  const response = await fetch(`/api/fog?${viewQuery(view).toString()}`, { signal });
+  if (!response.ok) throw new Error(`Fog Query failed: ${String(response.status)}`);
+  return (await response.json()) as FogQueryResult;
+}
 
 /** The polygons of a geometry, one or many. */
 export const polygonsOf = (geometry: Polygon | MultiPolygon): Position[][][] =>

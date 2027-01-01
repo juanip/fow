@@ -17,6 +17,7 @@ import {
 } from "../src/web/map-layers.ts";
 import { DEFAULT_SKIN } from "../src/web/skins/index.ts";
 import type { Skin } from "../src/web/skins/skin.ts";
+import { recordingMap } from "./support/recording-map.ts";
 
 /** A Fog Query's answer with an Explored Zone, so that some street names show. */
 const zones: FogQueryResult = {
@@ -33,17 +34,11 @@ const zones: FogQueryResult = {
   ],
 };
 
-/** The layers whose filter `showZones` changes, as a map that only records what it is asked. */
+/** The layers whose filter `showZones` changes. */
 function layersFilteredByShowZones(): string[] {
-  const filtered: string[] = [];
-  const map = {
-    getSource: () => ({ setData: () => Promise.resolve() }),
-    setFilter: (layer: string) => {
-      filtered.push(layer);
-    },
-  };
-  showZones(map as unknown as maplibregl.Map, zones);
-  return filtered;
+  const { map, filters } = recordingMap();
+  showZones(map, zones);
+  return [...filters.keys()];
 }
 
 describe("showing the zones a Fog Query found", () => {
@@ -64,21 +59,6 @@ describe("showing the zones a Fog Query found", () => {
     }
   });
 });
-
-/** What the map's sources were given, by source, as a map that only records what it is asked. */
-function recordingMap(): { map: maplibregl.Map; data: Map<string, unknown> } {
-  const data = new Map<string, unknown>();
-  const map = {
-    getSource: (id: string) => ({
-      setData: (value: unknown) => {
-        data.set(id, value);
-        return Promise.resolve();
-      },
-    }),
-    removeFeatureState: () => undefined,
-  };
-  return { map: map as unknown as maplibregl.Map, data };
-}
 
 /** A layer of the style, by its id, and the source it draws. */
 function layerOf(id: string, skin: Skin = DEFAULT_SKIN): { layer: LayerSpecification | undefined; source: string | undefined } {
@@ -457,14 +437,6 @@ describe("the preview of ignoring Points", () => {
     knownPlacesLost: [{ id: 7, name: "Corvel", kind: "town" }],
   };
 
-  /** A map recording the data of its sources, and the filter of each layer. */
-  function recordingFilters() {
-    const { map, data } = recordingMap();
-    const filters = new Map<string, unknown>();
-    Object.assign(map, { setFilter: (layer: string, filter: unknown) => filters.set(layer, filter) });
-    return { map, data, filters };
-  }
-
   const tint = () => layerOf("returning-fog");
   const legs = () => layerOf("joining-legs");
 
@@ -491,7 +463,7 @@ describe("the preview of ignoring Points", () => {
   });
 
   test("shows where the Fog would return, and the Legs but those shorter than 150 m, over the map as it is", () => {
-    const { map, data, filters } = recordingFilters();
+    const { map, data, filters } = recordingMap();
 
     showIgnoringPreview(map, { preview, asLeft: false });
 
@@ -505,7 +477,7 @@ describe("the preview of ignoring Points", () => {
   });
 
   test("over the map as it would be left, shows the Legs, no tint, and not the Known Places lost", () => {
-    const { map, data, filters } = recordingFilters();
+    const { map, data, filters } = recordingMap();
 
     showIgnoringPreview(map, { preview, asLeft: true });
 
@@ -515,7 +487,7 @@ describe("the preview of ignoring Points", () => {
   });
 
   test("shows nothing once there is no preview, and every Known Place again", () => {
-    const { map, data, filters } = recordingFilters();
+    const { map, data, filters } = recordingMap();
     showIgnoringPreview(map, { preview, asLeft: true });
 
     showIgnoringPreview(map, null);
