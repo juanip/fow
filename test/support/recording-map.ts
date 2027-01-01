@@ -9,8 +9,9 @@ export type Given =
 
 /**
  * A fake MapLibre map that records what it is given: the data of each source, the filter of each layer, the layout
- * properties, and everything in the order given; and, not among those, the state of each feature. It shows `view`,
- * fires its events when the test does, and has loaded its style, and the tiles in view, when the test says so.
+ * properties, and everything in the order given; and, not among those, the state of each feature, the paint
+ * properties and the images it holds. It shows `view`, fires its events when the test does, asks for an image it lacks
+ * when the test says so, and has loaded its style, and the tiles in view, when the test says so.
  */
 export class RecordingMap {
   /** The data last given to each source, by source. */
@@ -21,6 +22,10 @@ export class RecordingMap {
   readonly layouts = new Map<string, Record<string, unknown>>();
   /** The state last given to each feature, by source and by feature id: what `removeFeatureState` drops, it drops. */
   readonly featureStates = new Map<string, Map<string | number, Record<string, unknown>>>();
+  /** The paint properties last given to each layer, by layer. */
+  readonly paints = new Map<string, Record<string, unknown>>();
+  /** The images the map holds, by name, as last added or updated. */
+  readonly images = new Map<string, ImageData>();
   /** Everything the map was given, in order. */
   readonly given: Given[] = [];
   /** What the map shows. */
@@ -30,6 +35,8 @@ export class RecordingMap {
   /** Whether the map has loaded its style, and whether tiles in view are still loading. */
   styleLoaded = false;
   tilesLoading = false;
+  /** What the map asks when a layer shows an image it doesn't hold, as last set. */
+  private imageResolver: ((id: string) => void) | null = null;
   private readonly listeners = new Map<string, Set<() => void>>();
   private readonly onceListeners = new Map<string, (() => void)[]>();
 
@@ -64,6 +71,19 @@ export class RecordingMap {
       removeFeatureState: ({ source }: { source: string }) => {
         this.featureStates.delete(source);
       },
+      setPaintProperty: (layer: string, name: string, value: unknown) => {
+        this.paints.set(layer, { ...this.paints.get(layer), [name]: value });
+      },
+      hasImage: (id: string) => this.images.has(id),
+      addImage: (id: string, image: ImageData) => {
+        this.images.set(id, image);
+      },
+      updateImage: (id: string, image: ImageData) => {
+        this.images.set(id, image);
+      },
+      setMissingStyleImageResolver: (resolver: (id: string) => void) => {
+        this.imageResolver = resolver;
+      },
       getBounds: () => {
         this.viewsRead++;
         const { west, south, east, north } = this.view;
@@ -92,6 +112,11 @@ export class RecordingMap {
     const once = this.onceListeners.get(type) ?? [];
     this.onceListeners.delete(type);
     for (const listener of once) listener();
+  }
+
+  /** Asks for the image `id`, as the map does when a layer shows an image it doesn't hold. */
+  askImage(id: string): void {
+    this.imageResolver?.(id);
   }
 
   /** Loads the map's style, firing its "load" event. */

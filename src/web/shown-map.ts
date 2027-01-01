@@ -7,11 +7,20 @@ import type { Language } from "./i18n/locale.ts";
 import { zonesAsLeft } from "./ignoring-preview.ts";
 import type { KnownPlaces } from "./known-places.ts";
 import type { LatLon } from "./lat-lon.ts";
-import { showIgnoringPreview, showKnownPlaces, showNamesIn, showZones, type PreviewShown } from "./map-layers.ts";
+import {
+  dressMap,
+  provideImages,
+  showIgnoringPreview,
+  showKnownPlaces,
+  showNamesIn,
+  showZones,
+  type PreviewShown,
+} from "./map-layers.ts";
 import { periodFog, type FogSizes, type MercatorView, type PeriodFog } from "./period-fog.ts";
 import { periodNames, type PeriodNames, type PlaceNames } from "./period-names.ts";
 import { PAGE_TIME, type DayRange, type ReplayState, type ReplayTime, type ShownPeriod } from "./rediscovering.ts";
 import { startShownMarker, type Marker } from "./shown-marker.ts";
+import { inThePast, type Skin } from "./skins/skin.ts";
 import type { View } from "./view.ts";
 
 export type { Marker };
@@ -36,9 +45,9 @@ export type Shown =
 /** The map as the rest of the page tells it what to show and what happened. */
 export interface ShownMap {
   /**
-   * Shows this on the map. Told the same again, nothing changes; told another thing, only what differs does. A Period
-   * is the same as long as it is the same `ShownPeriod`: its Settings and its language are those it was first told with.
-   * A preview is the same as long as it is the same `IgnoringPreview`.
+   * Shows this on the map, in its tone. Told the same again, nothing changes; told another thing, only what differs
+   * does. A Period is the same as long as it is the same `ShownPeriod`: its Settings and its language are those it was
+   * first told with. A preview is the same as long as it is the same `IgnoringPreview`.
    */
   show(shown: Shown): void;
   /** The History changed (an Import, Live Exploration, the Settings, a link's kind, Points ignored). */
@@ -68,6 +77,9 @@ export interface ShownMap {
 /** What the zones with the names are told: what is shown, and what happened that changes them. */
 type ZonesAndNames = Pick<ShownMap, "show" | "historyChanged" | "pointsIgnored" | "gazetteerChanged" | "speak">;
 
+/** What the tone is told: what is shown, and the language the interface speaks. */
+type Tone = Pick<ShownMap, "show" | "speak">;
+
 /**
  * How often, at most, the zones are worked out while the Replay plays, and the streets' names follow the Explored Zone,
  * in milliseconds. Paused, held or once it ends, they are shown at once.
@@ -79,17 +91,19 @@ const PLAYING_NAMES_MS = 1500;
 const NO_NAMES: PlaceNames = { type: "FeatureCollection", features: [] };
 
 /**
- * Keeps on `map` what it is told to show, and draws it: the zones with the names, and the one marker with its
- * footprints, two parts that share only what is shown.
+ * Keeps on `map` what it is told to show, and draws it in the tone of what is shown: the zones with the names, and the
+ * one marker with its footprints, two parts that share only what is shown.
  *
  * The zones with the names: see `startZonesAndNames`. The marker: the explorer's at the Current Position, with the
  * Heading, the stance of its feet, the Explorer's Name and whether the map follows it, or hidden while the Current
  * Position is lost; or the Replay's, while a Period is shown, which fades where it jumps and leaves its short trail.
  * The Current Position's trail goes on meanwhile, without touching the Replay's footprints, and is back on the map once
  * the Period is left. Each time it draws the Replay's marker, it tells `drewReplayMarker` where, for Following to
- * centre the map there.
+ * centre the map there. The tone: see `startTone`; it tells `toneChanged` the Skin the map wears each time it changes,
+ * for the page to dress the rest in it.
  *
- * It asks for frames only while something changes by itself, and listens to `map` itself, from now on.
+ * It asks for frames only while something changes by itself, and listens to `map` itself, from now on: it is started
+ * before the map loads its style.
  */
 export function startShownMap(options: {
   map: maplibregl.Map;
@@ -99,17 +113,25 @@ export function startShownMap(options: {
   askPeriodNames: (days: DayRange, language: Language, signal: AbortSignal) => Promise<readonly PeriodPlace[]>;
   cantShowAsLeft: () => void;
   drewReplayMarker: (position: LatLon) => void;
+  skin: Skin;
+  toneChanged: (skin: Skin) => void;
   time?: ReplayTime;
 }): ShownMap {
   const { map, time = PAGE_TIME } = options;
   const zones = startZonesAndNames({ ...options, time });
   const marker = startShownMarker({ map, time, drewReplayMarker: options.drewReplayMarker });
+  const tone = startTone(options);
   return {
     ...zones,
     ...marker,
     show(shown) {
       zones.show(shown);
       marker.show(shown);
+      tone.show(shown);
+    },
+    speak(language) {
+      zones.speak(language);
+      tone.speak(language);
     },
   };
 }
@@ -408,6 +430,51 @@ function startZonesAndNames(options: {
       }
       askFullMapNames();
       renamePeriod();
+    },
+  };
+}
+
+/**
+ * Dresses `map` in the tone of what is shown: the past's tone of `skin` while a Period is shown, the Skin's own colours
+ * otherwise. Each time the tone changes, as a Period is shown and as it is left, but not from one Period to another,
+ * it dresses the map and tells `toneChanged` the Skin it wears now. Dressing gives the map its paints and redraws the
+ * images it holds, nothing else: no layer's data, nor the language of the names. Images the map asks for later are
+ * built in the tone in use by then. Before the map has loaded its style, it is dressed once it has.
+ *
+ * `language` is the one the interface speaks as it starts.
+ */
+function startTone(options: {
+  map: maplibregl.Map;
+  skin: Skin;
+  language: Language;
+  toneChanged: (skin: Skin) => void;
+}): Tone {
+  const { map, skin } = options;
+  const past = inThePast(skin);
+  /** The Skin the map wears now: the Skin itself, or its tone of the past. */
+  let worn = skin;
+  /** The language the interface speaks now, which the map's style names the streets in. */
+  let language = options.language;
+  /** Whether the map has loaded its style, and so can be dressed. */
+  let styleLoaded = false;
+
+  provideImages(map, () => worn);
+  map.on("load", () => {
+    styleLoaded = true;
+    // The style is in the Skin's own colours.
+    if (worn !== skin) dressMap(map, worn, language);
+  });
+
+  return {
+    show(shown) {
+      const next = shown.kind === "period" ? past : skin;
+      if (next === worn) return;
+      worn = next;
+      if (styleLoaded) dressMap(map, next, language);
+      options.toneChanged(next);
+    },
+    speak(next) {
+      language = next;
     },
   };
 }

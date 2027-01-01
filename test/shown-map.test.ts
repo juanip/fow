@@ -12,8 +12,12 @@ import type { LatLon } from "../src/web/lat-lon.ts";
 import { periodFog } from "../src/web/period-fog.ts";
 import { startRediscovering, type DayRange, type Rediscovering, type RediscoveringState } from "../src/web/rediscovering.ts";
 import { startShownMap, type Shown, type ShownMap } from "../src/web/shown-map.ts";
+import { styleFor } from "../src/web/map-layers.ts";
+import { cartographer } from "../src/web/skins/cartographer.ts";
+import { inThePast, type Skin } from "../src/web/skins/skin.ts";
 import type { View } from "../src/web/view.ts";
 import { FakeTime } from "./support/fake-time.ts";
+import { StubImageData } from "./support/image-data.ts";
 import { recordingMap, type RecordingMap } from "./support/recording-map.ts";
 
 /** The Earth's mean radius, as the distances of the Replay take it. */
@@ -123,7 +127,7 @@ function shownOf(state: RediscoveringState, namedIn: Language): Shown {
  * The shown map on a recording map, with requests the test answers, a time it lets go by, and rediscovering, whose
  * state the module is told at each change, as the page does. The style loads at once, unless told not to.
  */
-function started(options: { styleLoaded?: boolean; cantShowAsLeft?: () => void } = {}) {
+function started(options: { styleLoaded?: boolean; cantShowAsLeft?: () => void; skin?: Skin } = {}) {
   const map = recordingMap();
   map.view = CLOSE;
   const time = new FakeTime();
@@ -133,11 +137,14 @@ function started(options: { styleLoaded?: boolean; cantShowAsLeft?: () => void }
   const periods: ((period: Period) => void)[] = [];
   /** Where the module told it drew the Replay's marker, each time. */
   const replayMarkerAt: LatLon[] = [];
+  /** The tone the module told the page it wears, each time it changed. */
+  const tones: Skin[] = [];
   /** The language each Period shown was asked in. */
   let askedIn: Language = "es";
   const shownMap: ShownMap = startShownMap({
     map: map.map,
     language: "es",
+    skin: options.skin ?? cartographer,
     time: time.time,
     askFog: (view, signal) => asking(fogs, { view, signal }),
     askKnownPlaces: (view, language, signal) => asking(places, { view, language, signal }),
@@ -145,6 +152,9 @@ function started(options: { styleLoaded?: boolean; cantShowAsLeft?: () => void }
     cantShowAsLeft: options.cantShowAsLeft ?? (() => undefined),
     drewReplayMarker(position) {
       replayMarkerAt.push(position);
+    },
+    toneChanged(skin) {
+      tones.push(skin);
     },
   });
   const mode: Rediscovering = startRediscovering({
@@ -168,6 +178,7 @@ function started(options: { styleLoaded?: boolean; cantShowAsLeft?: () => void }
     places,
     names,
     replayMarkerAt,
+    tones,
     shownMap,
     mode,
     /** Shows this Period, asked for in `language`, as the user does from the dialog, with its days. */
@@ -1250,5 +1261,133 @@ describe("the names' language", () => {
 
     expect(page.names).toHaveLength(1);
     expect(namesOn(page.map)).toEqual([placeName(0, "es"), placeName(1, "es")]);
+  });
+});
+
+describe("the past's tone", () => {
+  /** The map's paints of every layer as `skin` gives them. */
+  const paintsOf = (skin: Skin) =>
+    new Map(styleFor(skin, "es").layers.flatMap((layer) => (layer.paint ? [[layer.id, layer.paint as Record<string, unknown>]] : [])));
+  /** Which tone the map's paints are in: the Skin's own, the past's, or none yet. */
+  function paintedIn(map: RecordingMap): "skin" | "past" | "none" {
+    if (map.paints.size === 0) return "none";
+    const painted = JSON.stringify([...map.paints]);
+    if (painted === JSON.stringify([...paintsOf(inThePast(cartographer))])) return "past";
+    if (painted === JSON.stringify([...paintsOf(cartographer)])) return "skin";
+    throw new Error("The map is painted in neither tone");
+  }
+  /** Which tone a Skin the page was told is in. */
+  const toneOf = (skin: Skin | undefined) =>
+    skin?.themeColor === cartographer.themeColor ? "skin" : skin?.themeColor === inThePast(cartographer).themeColor ? "past" : "other";
+
+  test("is worn as a Period is shown, and the Skin's own colours once it is left: told once each way, not between Periods", async () => {
+    const page = started();
+    await page.answerFullMap();
+    expect(page.tones).toEqual([]);
+    expect(paintedIn(page.map)).toBe("none");
+
+    await page.showPeriod(walk(3));
+    expect(page.tones.map(toneOf)).toEqual(["past"]);
+    expect(paintedIn(page.map)).toBe("past");
+
+    page.frame();
+    page.mode.seek(0);
+    page.frame();
+    await page.showPeriod(walk(3, { northMeters: 1000 }), { from: "2024-05-02", to: "2024-05-02" });
+    page.frame();
+    expect(page.tones.map(toneOf)).toEqual(["past"]);
+
+    page.mode.leave();
+    expect(page.tones.map(toneOf)).toEqual(["past", "skin"]);
+    expect(paintedIn(page.map)).toBe("skin");
+
+    page.shownMap.show({ kind: "fullMap" });
+    expect(page.tones).toHaveLength(2);
+  });
+
+  test("leaves the Skin's own colours while only the dialog changes", async () => {
+    const page = started();
+    await page.answerFullMap();
+
+    page.mode.open();
+    page.mode.choose({ from: "2024-05-01", to: "2024-05-01" });
+    page.mode.close();
+
+    expect(page.tones).toEqual([]);
+    expect(paintedIn(page.map)).toBe("none");
+  });
+
+  test("dresses the map in it once the style has loaded, for a Period shown before", async () => {
+    const page = started({ styleLoaded: false });
+
+    await page.showPeriod(walk(3));
+    expect(page.tones.map(toneOf)).toEqual(["past"]);
+    expect(paintedIn(page.map)).toBe("none");
+    page.map.tilesLoading = true;
+    page.map.load();
+
+    expect(paintedIn(page.map)).toBe("past");
+  });
+
+  test("leaves the map undressed as it loads once the Period shown before was left", async () => {
+    const page = started({ styleLoaded: false });
+    await page.showPeriod(walk(3));
+    page.mode.leave();
+
+    page.map.load();
+
+    expect(page.tones.map(toneOf)).toEqual(["past", "skin"]);
+    expect(paintedIn(page.map)).toBe("none");
+  });
+
+  describe("and the map's images", () => {
+    beforeEach(() => {
+      vi.stubGlobal("ImageData", StubImageData);
+    });
+    afterEach(() => {
+      vi.unstubAllGlobals();
+    });
+
+    /** The one reddish pixel of the Skin's own images in these tests. */
+    const OWN = [200, 100, 30, 255];
+    const reddish = () => new ImageData(new Uint8ClampedArray(OWN), 1);
+    /** The cartographer with two images of its own, built without a canvas: one the map asks for early, one late. */
+    const withImages: Skin = { ...cartographer, images: { ...cartographer.images, early: reddish, late: reddish } };
+    /** The pixels of the image the map holds by this name. */
+    const pixelsOf = (map: RecordingMap, id: string) => [...(map.images.get(id)?.data ?? [])];
+
+    test("builds those asked for late in the tone in use by then, and dresses anew those the map holds", async () => {
+      const page = started({ skin: withImages });
+      page.map.askImage("early");
+      expect(pixelsOf(page.map, "early")).toEqual(OWN);
+
+      await page.showPeriod(walk(3));
+      const past = [...(inThePast(withImages).images.late?.().data ?? [])];
+      expect(past).not.toEqual(OWN);
+      expect(pixelsOf(page.map, "early")).toEqual(past);
+      page.map.askImage("late");
+      expect(pixelsOf(page.map, "late")).toEqual(past);
+
+      page.mode.leave();
+      expect(pixelsOf(page.map, "early")).toEqual(OWN);
+      expect(pixelsOf(page.map, "late")).toEqual(OWN);
+    });
+  });
+
+  test("changes no layer's data, nor the language of the names", async () => {
+    const page = started({ styleLoaded: false });
+    page.shownMap.speak("en");
+    await page.showPeriod(walk(3));
+    const since = page.map.given.length;
+
+    page.map.load();
+
+    expect(paintedIn(page.map)).toBe("past");
+    expect(page.map.given.slice(since)).toEqual([]);
+    page.map.fire("idle");
+    page.frame();
+    page.mode.leave();
+    expect(paintedIn(page.map)).toBe("skin");
+    expect(page.map.layouts.get("street-names")?.["text-field"]).toEqual(["coalesce", ["get", "name:en"], ["get", "name"]]);
   });
 });

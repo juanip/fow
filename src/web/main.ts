@@ -37,7 +37,7 @@ import { setUpLanguageSelector, type LanguageValues } from "./language-selector.
 import { setUpMapControls } from "./map-controls.ts";
 import { fetchIgnoringPreview } from "./ignoring-preview.ts";
 import { fetchIgnoring, fetchPointsAround, startingRadius, startMapEditing, type EditingStep } from "./map-editing.ts";
-import { markerAt, dressMap, provideImages, showEditCircle, styleFor } from "./map-layers.ts";
+import { markerAt, showEditCircle, styleFor } from "./map-layers.ts";
 import { showTexts } from "./page-texts.ts";
 import { boundsOf } from "./period-fog.ts";
 import { setUpRediscoverView } from "./rediscover-view.ts";
@@ -51,17 +51,15 @@ import { setUpScreenSwitch, type ScreenValues } from "./screen-switch.ts";
 import { setUpSettingSliders } from "./setting-sliders.ts";
 import { fetchSettings, saveSettings, SETTING_SLIDERS, SettingsFailed, type SettingName, type Settings } from "./settings.ts";
 import { applyToInterface, DEFAULT_SKIN } from "./skins/index.ts";
-import { inThePast, type Skin } from "./skins/skin.ts";
+import type { Skin } from "./skins/skin.ts";
 import { startShownMap, type Marker, type Shown } from "./shown-map.ts";
 import type { Visibility } from "./visibility.ts";
 
 const skin = DEFAULT_SKIN;
 applyToInterface(skin, document);
 
-/** The Skin in its tone of the past, which the map and the interface wear while a Period is shown. */
-const skinInThePast = inThePast(skin);
-/** The Skin the map, the marker and the interface wear now: the Skin itself, or its tone of the past. */
-let skinShown: Skin = skin;
+/** The Skin the interface and the compass wear now, in the tone the shown map last told: at first, the Skin itself. */
+let skinWorn: Skin = skin;
 
 /** Where this device keeps the language chosen for the interface. */
 const LANGUAGE_KEY = "fow.language";
@@ -94,7 +92,6 @@ const map = new maplibregl.Map({
   locale: texts.mapControls,
   attributionControl: false,
 });
-provideImages(map, () => skinShown);
 const mapControls = setUpMapControls(map);
 
 /** The camera as MapLibre's camera options take it. */
@@ -252,7 +249,7 @@ function drawCompass(): void {
   const dimmed = currentPosition === null;
   if (dimmed === compassDimmed) return;
   compassDimmed = dimmed;
-  compassDrawing.innerHTML = skinShown.compass.drawing(dimmed);
+  compassDrawing.innerHTML = skinWorn.compass.drawing(dimmed);
 }
 
 drawCompass();
@@ -293,7 +290,7 @@ watchCurrentPosition({
 
 /**
  * What the map shows, the Full Map, the map as ignoring Points would leave it, or a Period, with their zones and names,
- * and the requests that tell them, and the one marker with its footprints.
+ * and the requests that tell them, the one marker with its footprints, and the tone the map wears.
  */
 const shownMap = startShownMap({
   map,
@@ -308,6 +305,14 @@ const shownMap = startShownMap({
   // The map goes where the Replay's marker is drawn, so that it never leaves the marker behind.
   drewReplayMarker(position) {
     duringFollowing({ position }, "replay");
+  },
+  skin,
+  // The interface and the compass wear the tone the map wears: the past's while a Period is shown.
+  toneChanged(worn) {
+    skinWorn = worn;
+    applyToInterface(worn, document);
+    compassDimmed = null;
+    drawCompass();
   },
 });
 
@@ -525,11 +530,6 @@ async function knownSettings(): Promise<Settings> {
 let periodFollowed: ShownPeriod | null = null;
 /** The language each Period's places were named in when the API told it. */
 const periodLanguages = new WeakMap<Period, Language>();
-/**
- * Whether the map has loaded its style, and so can be dressed. Not `isStyleLoaded()`, which also waits for every tile
- * in view.
- */
-let mapLoaded = false;
 
 /** Whether the map shows a Period rather than the full map. */
 function periodShown(): boolean {
@@ -572,19 +572,6 @@ function framePeriod(period: Period): void {
   );
 }
 
-/**
- * Dresses the map, the marker, the compass and the interface in this Skin: the Skin itself, or its tone of the past. Before
- * the map has loaded its style, it is dressed once it has.
- */
-function dressIn(next: Skin): void {
-  if (next === skinShown) return;
-  skinShown = next;
-  applyToInterface(next, document);
-  compassDimmed = null;
-  drawCompass();
-  if (mapLoaded) dressMap(map, next, language);
-}
-
 /** Shows the map as rediscovering now asks: a Period alone, or the full map once more. */
 function followRediscovering(): void {
   shownMap.show(shownNow());
@@ -595,8 +582,6 @@ function followRediscovering(): void {
   periodFollowed = shown;
   stopFollowingReplay();
   document.body.toggleAttribute("data-rediscovering", shown !== null);
-  // The past reads in its own tone, which the full map brings back as it is left.
-  dressIn(shown ? skinInThePast : skin);
   if (shown) {
     panels.dispatch("close");
     // The user asked for these days: the Current Position mustn't take the map away from them, nor the following,
@@ -652,10 +637,6 @@ function leaveRediscovering(): void {
 rediscoverButton.addEventListener("click", () => {
   if (editingMap()) return;
   rediscovering.open();
-});
-map.on("load", () => {
-  mapLoaded = true;
-  if (skinShown !== skin) dressMap(map, skinShown, language);
 });
 document.addEventListener("keydown", (event) => {
   if (event.key === "Escape" && rediscovering.state.step === "shown") leaveRediscovering();
