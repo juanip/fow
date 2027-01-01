@@ -508,7 +508,8 @@ describe("a Period's Settings", () => {
     page.mode.settingsChanged();
     expect(page.periods).toHaveLength(2);
     // With a shorter distance for a city, only the first place is known now.
-    const redrawn: Period = { ...walk(3), places: walk(3).places.slice(0, 1) };
+    const again = walk(3);
+    const redrawn: Period = { ...again, places: again.places.slice(0, 1) };
     page.periods.at(-1)?.({ period: redrawn, settings: CHANGED });
     await settle();
     page.frame();

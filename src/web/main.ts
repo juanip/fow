@@ -316,6 +316,11 @@ const shownMap = startShownMap({
   },
 });
 
+/** Gives the focus to the Journal's flap: where it goes back to as a mode the Journal opened ends. */
+function focusJournalFlap(): void {
+  required('#drawer .flap[data-panel="journal"]').focus();
+}
+
 /** Finds an element the page is built with. */
 function required(selector: string): HTMLElement {
   const element = document.querySelector<HTMLElement>(selector);
@@ -434,7 +439,7 @@ const editing = startMapEditing({
   },
   onIgnored(points) {
     tellBriefly(texts.editIgnored(points));
-    required('#drawer .flap[data-panel="journal"]').focus();
+    focusJournalFlap();
     redrawFromHistory();
     // Live Exploration's Points in the Connectors list leave the Ignored Points out.
     connectorsSection.relist();
@@ -457,7 +462,7 @@ function editingMap(): boolean {
 function leaveEditing(): void {
   if (editing.state.step === "ignoring") return;
   editing.leave();
-  required('#drawer .flap[data-panel="journal"]').focus();
+  focusJournalFlap();
 }
 
 const toldBriefly = required("#told-briefly");
@@ -576,7 +581,7 @@ function followRediscovering(): void {
   } else if (required("#period-bar").contains(document.activeElement)) {
     // Left with no Points that count once drawn again with other Settings: the bar goes, and the focus goes back to the
     // Journal's flap, as on leaving.
-    required('#drawer .flap[data-panel="journal"]').focus();
+    focusJournalFlap();
   }
 }
 
@@ -616,7 +621,7 @@ const rediscoverView = setUpRediscoverView(
 function leaveRediscovering(): void {
   const wasShown = periodShown();
   rediscovering.leave();
-  if (wasShown) required('#drawer .flap[data-panel="journal"]').focus();
+  if (wasShown) focusJournalFlap();
 }
 
 rediscoverButton.addEventListener("click", () => {

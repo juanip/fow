@@ -51,8 +51,16 @@ const chained = (count: number, kind: ZoneKind = "explored") =>
 /** Lets every promise pending settle. */
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
 
-/** The mode, with this Period shown, as it opens. */
-async function shown(period: Period): Promise<{ mode: Rediscovering; time: FakeTime; replay: () => ReplayState }> {
+/**
+ * The mode, with this Period shown, as it opens, and a way to draw it again as the Settings change, with this Period
+ * told in its place.
+ */
+async function shown(period: Period): Promise<{
+  mode: Rediscovering;
+  time: FakeTime;
+  replay: () => ReplayState;
+  redrawn: (period: Period) => Promise<void>;
+}> {
   const time = new FakeTime();
   const answers: ((told: ToldPeriod) => void)[] = [];
   const mode = startRediscovering({
@@ -74,7 +82,12 @@ async function shown(period: Period): Promise<{ mode: Rediscovering; time: FakeT
     if (!replay) throw new Error("No Replay");
     return replay;
   };
-  return { mode, time, replay };
+  const redrawn = async (again: Period) => {
+    mode.settingsChanged();
+    answers.at(-1)?.({ period: again, settings: { ...DEFAULT_SETTINGS, sightRadiusMeters: 400 } });
+    await settle();
+  };
+  return { mode, time, replay, redrawn };
 }
 
 /** Lets `replayMs` of the Replay go by, at the speed it plays at. */
@@ -778,5 +791,62 @@ describe("Where each day starts in the Replay", () => {
   test("has a Period of one day start at its beginning", async () => {
     const { replay } = await shown(periodOf([{ eastMeters: 0, at: "08:00" }]));
     expect(replay().dayStarts).toEqual([{ day: "2024-05-01", at: 0 }]);
+  });
+});
+
+// #81: the Period shown is drawn again as the Settings change.
+describe("The Replay of a Period drawn again", () => {
+  // A walk of 3 km east, a km every 10 minutes: 30 minutes of the Replay.
+  const walk = () =>
+    periodOf(
+      [
+        { eastMeters: 0, at: "08:00" },
+        { eastMeters: 1000, at: "08:10" },
+        { eastMeters: 2000, at: "08:20" },
+        { eastMeters: 3000, at: "08:30" },
+      ],
+      chained(4),
+    );
+
+  test("plays on from where it was, one frame after another, as it did", async () => {
+    const { mode, time, replay, redrawn } = await shown(walk());
+    mode.seek(0);
+    mode.play();
+    playOn(time, replay(), 5 * MINUTE);
+    const before = replay();
+    await redrawn(walk());
+
+    expect(replay()).toMatchObject({ playing: true, held: false, at: before.at, moment: before.moment, speedStep: before.speedStep });
+    expect(time.waiting).toBe(1);
+    playOn(time, replay(), 5 * MINUTE);
+    expect(Math.abs(replay().at - (before.at + 5 * MINUTE))).toBeLessThan(1000);
+    expect(time.waiting).toBe(1);
+  });
+
+  test("stands still while held, and plays on from there once let go", async () => {
+    const { mode, time, replay, redrawn } = await shown(walk());
+    mode.seek(0);
+    mode.play();
+    mode.grab();
+    mode.seek(12 * MINUTE);
+    await redrawn(walk());
+
+    expect(replay()).toMatchObject({ playing: true, held: true, at: 12 * MINUTE });
+    time.pass(2000);
+    expect(replay().at).toBe(12 * MINUTE);
+    expect(time.waiting).toBe(0);
+
+    mode.release();
+    playOn(time, replay(), 5 * MINUTE);
+    expect(Math.abs(replay().at - 17 * MINUTE)).toBeLessThan(1000);
+  });
+
+  test("stays paused where it was, asking for no frames", async () => {
+    const { mode, time, replay, redrawn } = await shown(walk());
+    mode.seek(12 * MINUTE);
+    await redrawn(walk());
+
+    expect(replay()).toMatchObject({ playing: false, at: 12 * MINUTE, moment: 1.2 });
+    expect(time.waiting).toBe(0);
   });
 });
