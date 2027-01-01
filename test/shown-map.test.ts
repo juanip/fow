@@ -1,9 +1,11 @@
-import type { Feature, MultiPolygon } from "geojson";
+import type { Feature, FeatureCollection, MultiPolygon, Position } from "geojson";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { compactPeriod, expandPeriod, type Period, type PeriodPlace, type ToldPlace } from "../src/shared/period.ts";
 import { mercatorX, mercatorY } from "../src/shared/web-mercator.ts";
+import type { IgnoringPreview } from "../src/shared/ignoring-preview.ts";
 import { exploredFrom, type FogQueryResult } from "../src/web/fog.ts";
 import type { Language } from "../src/web/i18n/locale.ts";
+import { zonesAsLeft } from "../src/web/ignoring-preview.ts";
 import type { KnownPlaces } from "../src/web/known-places.ts";
 import { periodFog } from "../src/web/period-fog.ts";
 import { startRediscovering, type DayRange, type Rediscovering, type RediscoveringState } from "../src/web/rediscovering.ts";
@@ -115,7 +117,7 @@ function shownOf(state: RediscoveringState, namedIn: Language): Shown {
  * The shown map on a recording map, with requests the test answers, a time it lets go by, and rediscovering, whose
  * state the module is told at each change, as the page does. The style loads at once, unless told not to.
  */
-function started(options: { styleLoaded?: boolean } = {}) {
+function started(options: { styleLoaded?: boolean; cantShowAsLeft?: () => void } = {}) {
   const map = recordingMap();
   map.view = CLOSE;
   const time = new FakeTime();
@@ -132,6 +134,7 @@ function started(options: { styleLoaded?: boolean } = {}) {
     askFog: (view, signal) => asking(fogs, { view, signal }),
     askKnownPlaces: (view, language, signal) => asking(places, { view, language, signal }),
     askPeriodNames: (days, language, signal) => asking(names, { days, language, signal }),
+    cantShowAsLeft: options.cantShowAsLeft ?? (() => undefined),
   });
   const mode: Rediscovering = startRediscovering({
     askDays: () => Promise.resolve([]),
@@ -434,6 +437,273 @@ describe("going to a Period and back", () => {
     page.frame();
 
     expect(exploredOn(page.map)).toEqual(exploredAt(period, period.size - 1, CLOSE));
+  });
+});
+
+describe("previewing ignoring Points", () => {
+  /**
+   * A synthetic preview over the Full Map's zones: the Fog would return over their west half, where the Known Place 7
+   * (Corvel) would be lost, and a Leg would join what is left across their east half. Its area can be one the clipping
+   * can't take.
+   */
+  function previewOf(options: { clippable?: boolean } = {}): IgnoringPreview {
+    const returning: Position[][] = [[[100, 0], [100.5, 0], [100.5, 1], [100, 1], [100, 0]]];
+    // A position without its latitude, which the clipping refuses.
+    if (options.clippable === false) returning[0]?.splice(4, 0, [100]);
+    return {
+      points: 12,
+      changesTheMap: true,
+      areas: {
+        type: "FeatureCollection",
+        features: [{ type: "Feature", properties: { zone: null }, geometry: { type: "Polygon", coordinates: returning } }],
+      },
+      legs: {
+        type: "FeatureCollection",
+        features: [
+          { type: "Feature", properties: { zone: "explored" }, geometry: { type: "LineString", coordinates: [[100.6, 0.5], [100.9, 0.5]] } },
+        ],
+      },
+      fogReturnsSquareMeters: 1,
+      knownPlacesLost: [{ id: 7, name: "Corvel", kind: "town" }],
+    };
+  }
+
+  /** What the map shows of the preview itself: the tint where the Fog would return, and the Legs that would join. */
+  function previewDrawn(map: RecordingMap): { tint: boolean; legs: boolean } {
+    const drawn = (map.data.get("ignoring-preview") as FeatureCollection | undefined)?.features ?? [];
+    return {
+      tint: drawn.some((feature) => feature.geometry.type === "Polygon"),
+      legs: drawn.some((feature) => feature.geometry.type === "LineString"),
+    };
+  }
+
+  /** The ids of the Known Places whose names the map hides. */
+  function namesHidden(map: RecordingMap): number[] {
+    const filter = map.filters.get("place-names") as ["!", ["in", unknown, ["literal", number[]]]] | null | undefined;
+    return filter ? filter[1][2][1] : [];
+  }
+
+  /** What the map shows: its zones, as told or as `preview` leaves them, the names it hides, and the preview's marks. */
+  function mapShows(map: RecordingMap, told: FogQueryResult, preview: IgnoringPreview) {
+    const explored = exploredOn(map);
+    const zones = explored?.geometry.coordinates.length === 0 ? "none" : undefined;
+    return {
+      zones:
+        zones ??
+        (JSON.stringify(explored) === JSON.stringify(exploredFrom(told))
+          ? "asTheyAre"
+          : JSON.stringify(explored) === JSON.stringify(exploredFrom(zonesAsLeft(told, preview)))
+            ? "asLeft"
+            : "other"),
+      hidden: namesHidden(map),
+      ...previewDrawn(map),
+    };
+  }
+
+  const AS_THEY_ARE = { zones: "asTheyAre", hidden: [], tint: false, legs: false };
+  const WITH_PREVIEW = { zones: "asTheyAre", hidden: [], tint: true, legs: true };
+  const AS_LEFT = { zones: "asLeft", hidden: [7], tint: false, legs: true };
+
+  test("shows the map as ignoring the Points would leave it: its zones, the Legs that would join what is left, and not the names lost", async () => {
+    const page = started();
+    const told = fullMapZones();
+    await page.answerFullMap(told);
+    const preview = previewOf();
+
+    page.shownMap.show({ kind: "asLeft", preview });
+
+    expect(mapShows(page.map, told, preview)).toEqual(AS_LEFT);
+    expect(namesOn(page.map)).toEqual(["Corvel"]);
+  });
+
+  test("shows the Full Map with the preview, as it is: the tint where the Fog would return and the Legs that would join", async () => {
+    const page = started();
+    const told = fullMapZones();
+    await page.answerFullMap(told);
+    const preview = previewOf();
+
+    page.shownMap.show({ kind: "fullMap", preview });
+
+    expect(mapShows(page.map, told, preview)).toEqual(WITH_PREVIEW);
+  });
+
+  test("switches between the Full Map and the map as it would be left, each way, redrawing the zones and the names", async () => {
+    const page = started();
+    const told = fullMapZones();
+    await page.answerFullMap(told);
+    const preview = previewOf();
+    const steps: [Shown, object][] = [
+      [{ kind: "fullMap", preview }, WITH_PREVIEW],
+      [{ kind: "asLeft", preview }, AS_LEFT],
+      [{ kind: "fullMap", preview }, WITH_PREVIEW],
+      [{ kind: "fullMap" }, AS_THEY_ARE],
+      [{ kind: "asLeft", preview }, AS_LEFT],
+      [{ kind: "fullMap", preview }, WITH_PREVIEW],
+      [{ kind: "asLeft", preview }, AS_LEFT],
+      [{ kind: "fullMap" }, AS_THEY_ARE],
+    ];
+
+    for (const [shown, shows] of steps) {
+      page.shownMap.show(shown);
+      expect({ shown, shows: mapShows(page.map, told, preview) }).toEqual({ shown, shows });
+    }
+    expect([page.fogs.length, page.places.length]).toEqual([1, 1]);
+  });
+
+  test("holds the map as it would be left as the view moves and new zones are told", async () => {
+    const page = started();
+    await page.answerFullMap();
+    const preview = previewOf();
+    page.shownMap.show({ kind: "asLeft", preview });
+
+    page.map.moveTo({ ...CLOSE, zoom: 13 });
+    const told = fullMapZones();
+    await page.answerFullMap(told, fullMapPlaces("Corvel"));
+
+    expect(mapShows(page.map, told, preview)).toEqual(AS_LEFT);
+    page.shownMap.historyChanged();
+    const again = fullMapZones();
+    await page.answerFullMap(again);
+    expect(mapShows(page.map, again, preview)).toEqual(AS_LEFT);
+  });
+
+  test("works the zones out again only as the preview, the zones told or the choice between the two change", async () => {
+    const page = started();
+    const told = fullMapZones();
+    await page.answerFullMap(told);
+    const preview = previewOf();
+    page.shownMap.show({ kind: "asLeft", preview });
+    const given = page.map.given.length;
+
+    page.shownMap.show({ kind: "asLeft", preview });
+    page.map.fire("move");
+    page.map.moveTo({ ...CLOSE, zoom: 13 });
+    page.frame();
+    expect(page.map.given).toHaveLength(given);
+
+    const other = previewOf();
+    page.shownMap.show({ kind: "asLeft", preview: other });
+    expect(givenSince(page.map, given).zones).toEqual(["fullMap"]);
+    expect(mapShows(page.map, told, other)).toEqual(AS_LEFT);
+  });
+
+  test("shows another preview over the Full Map in place of the one before, the zones as they are", async () => {
+    const page = started();
+    const told = fullMapZones();
+    await page.answerFullMap(told);
+    page.shownMap.show({ kind: "fullMap", preview: previewOf() });
+    const given = page.map.given.length;
+
+    const other = previewOf();
+    page.shownMap.show({ kind: "fullMap", preview: other });
+
+    expect(givenSince(page.map, given).zones).toEqual([]);
+    expect(page.map.given.slice(given).map((each) => (each.kind === "data" ? each.source : each.kind))).toEqual(["ignoring-preview", "filter"]);
+    expect(mapShows(page.map, told, other)).toEqual(WITH_PREVIEW);
+  });
+
+  test("draws the map as it would be left once the style has loaded, when told before", async () => {
+    const page = started({ styleLoaded: false });
+    const preview = previewOf();
+    page.shownMap.show({ kind: "asLeft", preview });
+    page.map.moveTo(CLOSE);
+    const told = fullMapZones();
+    await page.answerFullMap(told);
+    expect(page.map.given).toEqual([]);
+
+    page.map.load();
+
+    expect(mapShows(page.map, told, preview)).toEqual(AS_LEFT);
+  });
+
+  test("shows the zones as they are, and tells it, when what would be left can't be drawn", async () => {
+    const cantShowAsLeft = vi.fn();
+    const page = started({ cantShowAsLeft });
+    const told = fullMapZones();
+    await page.answerFullMap(told);
+    const preview = previewOf({ clippable: false });
+
+    page.shownMap.show({ kind: "asLeft", preview });
+
+    expect(mapShows(page.map, told, preview)).toEqual(WITH_PREVIEW);
+    expect(cantShowAsLeft).toHaveBeenCalledTimes(1);
+    // Editing goes back to showing the map as it is, which it already shows.
+    const given = page.map.given.length;
+    page.shownMap.show({ kind: "fullMap", preview });
+    expect(page.map.given).toHaveLength(given);
+  });
+
+  test("tells it too when zones told later can't be left as the preview would leave them, as editing shows them as they are", async () => {
+    const page = started({
+      cantShowAsLeft() {
+        page.shownMap.show({ kind: "fullMap", preview });
+      },
+    });
+    const preview = previewOf({ clippable: false });
+    page.shownMap.show({ kind: "asLeft", preview });
+
+    const told = fullMapZones();
+    await page.answerFullMap(told);
+
+    expect(mapShows(page.map, told, preview)).toEqual(WITH_PREVIEW);
+  });
+
+  test("once the Points are ignored, keeps the map as it was left until the new Fog arrives", async () => {
+    const page = started();
+    const told = fullMapZones();
+    await page.answerFullMap(told);
+    const preview = previewOf();
+    page.shownMap.show({ kind: "asLeft", preview });
+    // An answer on its way from before ignoring, which still tells the Points ignored, is dropped.
+    page.map.moveTo({ ...CLOSE, zoom: 13 });
+
+    page.shownMap.pointsIgnored();
+    page.shownMap.show({ kind: "fullMap" });
+    page.shownMap.historyChanged();
+    page.fogs.at(-2)?.answer(fullMapZones());
+    await settle();
+
+    expect(mapShows(page.map, told, preview).zones).toBe("asLeft");
+    const now = fullMapZones(120);
+    await page.answerFullMap(now, fullMapPlaces("Left"));
+    expect(exploredOn(page.map)).toEqual(exploredFrom(now));
+    expect(namesOn(page.map)).toEqual(["Left"]);
+    expect(previewDrawn(page.map)).toEqual({ tint: false, legs: false });
+  });
+
+  test("brings the Full Map back at once on leaving editing, with every Known Place's name, asking for nothing", async () => {
+    const page = started();
+    const told = fullMapZones();
+    await page.answerFullMap(told);
+    const preview = previewOf();
+    page.shownMap.show({ kind: "asLeft", preview });
+
+    page.shownMap.show({ kind: "fullMap" });
+
+    expect(mapShows(page.map, told, preview)).toEqual(AS_THEY_ARE);
+    expect(namesOn(page.map)).toEqual(["Corvel"]);
+    expect([page.fogs.length, page.places.length]).toEqual([1, 1]);
+  });
+
+  test("shows nothing of the preview in a Period shown after it, and the Full Map's zones as they are once it is left", async () => {
+    const page = started();
+    const told = fullMapZones();
+    await page.answerFullMap(told);
+    const preview = previewOf();
+    page.shownMap.show({ kind: "asLeft", preview });
+
+    const period = walk(3);
+    await page.showPeriod(period);
+    page.frame();
+    expect({ zones: zonesShown(page.map), hidden: namesHidden(page.map), ...previewDrawn(page.map) }).toEqual({
+      zones: "period",
+      hidden: [],
+      tint: false,
+      legs: false,
+    });
+
+    page.mode.leave();
+    expect(mapShows(page.map, told, preview)).toEqual(AS_THEY_ARE);
   });
 });
 

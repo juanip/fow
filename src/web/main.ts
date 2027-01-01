@@ -37,8 +37,7 @@ import { fetchImports, showImports } from "./imports-list.ts";
 import { fetchJournal, setUpJournalList } from "./journal.ts";
 import { setUpLanguageSelector, type LanguageValues } from "./language-selector.ts";
 import { setUpMapControls } from "./map-controls.ts";
-import type { IgnoringPreview } from "../shared/ignoring-preview.ts";
-import { fetchIgnoringPreview, zonesAsLeft } from "./ignoring-preview.ts";
+import { fetchIgnoringPreview } from "./ignoring-preview.ts";
 import { fetchIgnoring, fetchPointsAround, startingRadius, startMapEditing, type EditingStep } from "./map-editing.ts";
 import {
   ageFootprints,
@@ -47,7 +46,6 @@ import {
   provideImages,
   showCurrentPosition,
   showEditCircle,
-  showIgnoringPreview,
   showFootprints,
   styleFor,
 } from "./map-layers.ts";
@@ -424,8 +422,8 @@ watchCurrentPosition({
 map.on("load", drawCurrentPosition);
 
 /**
- * What the map shows, the Full Map or a Period, with their zones and names, and the requests that tell them. Until the
- * preview of ignoring Points moves into it, it shows the Full Map's zones as the preview leaves them.
+ * What the map shows, the Full Map, the map as ignoring Points would leave it, or a Period, with their zones and names,
+ * and the requests that tell them.
  */
 const shownMap = startShownMap({
   map,
@@ -433,17 +431,9 @@ const shownMap = startShownMap({
   askFog: fetchFog,
   askKnownPlaces: fetchKnownPlaces,
   askPeriodNames: async (days, asked, signal) => (await fetchPeriod(days, asked, signal)).places,
-  fullMapZones(told) {
-    const { preview } = editing.state;
-    if (preview.status !== "told" || !preview.asLeft) return told;
-    try {
-      return zonesAsLeft(told, preview.told);
-    } catch (error) {
-      // Geometry the clipping can't take: the map is shown as it is, and told so, rather than showing something wrong.
-      console.error(error);
-      editing.showAsLeft(false);
-      return null;
-    }
+  // Geometry the clipping can't take: editing shows the map as it is, as the shown map already does.
+  cantShowAsLeft() {
+    editing.showAsLeft(false);
   },
 });
 
@@ -545,8 +535,6 @@ function redrawFromHistory(): void {
 // to. The circle is one of the map's layers. Leaving, in any way, drops it all, and gives the map back as it was.
 // Once the Points chosen are ignored, editing ends, and the map, its Known Places and the Journal are loaded again.
 const editMapButton = required("#journal .edit-map");
-/** The preview of ignoring the Points chosen that the map shows the zones as left by, if any. */
-let zonesLeftBy: IgnoringPreview | null = null;
 /** The step of editing the map last shown. */
 let editingStepShown: EditingStep = "off";
 const editing = startMapEditing({
@@ -561,15 +549,9 @@ const editing = startMapEditing({
     document.body.toggleAttribute("data-editing", state.step !== "off");
     editingSheet.show(state);
     showEditCircle(map, state.circle);
-    const { preview } = state;
-    showIgnoringPreview(map, preview.status === "told" ? { preview: preview.told, asLeft: preview.asLeft } : null);
-    // The zones are worked out again only as the map shows them otherwise: as left, by another preview, or as they are.
     // Once ignored, the map stays as it was left until the Fog Query tells it anew, rather than showing the zones before.
-    const leftBy = preview.status === "told" && preview.asLeft ? preview.told : null;
-    if (leftBy !== zonesLeftBy) {
-      zonesLeftBy = leftBy;
-      if (!ignored) shownMap.previewChanged();
-    }
+    if (ignored) shownMap.pointsIgnored();
+    shownMap.show(shownNow());
   },
   onIgnored(points) {
     tellBriefly(texts.editIgnored(points));
@@ -681,10 +663,18 @@ function periodShown(): boolean {
   return rediscovering.state.shown !== null;
 }
 
-/** What the map shows as rediscovering now asks: a Period alone, with the Settings in force, or the Full Map. */
+/**
+ * What the map shows as rediscovering and editing the map now ask, never both on at once: a Period alone, with the
+ * Settings in force; the map as ignoring the Points chosen would leave it; or the Full Map, with the preview of
+ * ignoring them, if told.
+ */
 function shownNow(): Shown {
   const { shown, replay } = rediscovering.state;
-  if (!shown || !replay) return { kind: "fullMap" };
+  if (!shown || !replay) {
+    const { preview } = editing.state;
+    if (preview.status !== "told") return { kind: "fullMap" };
+    return preview.asLeft ? { kind: "asLeft", preview: preview.told } : { kind: "fullMap", preview: preview.told };
+  }
   // A Period is told only once the Settings are known (see `knownSettings`).
   if (!settingsInForce) throw new Error("A Period is shown before the Settings are known");
   return { kind: "period", period: shown, settings: settingsInForce, namedIn: periodLanguages.get(shown.period) ?? language, replay };

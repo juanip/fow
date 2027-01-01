@@ -1,21 +1,26 @@
 import type * as maplibregl from "maplibre-gl";
+import type { IgnoringPreview } from "../shared/ignoring-preview.ts";
 import type { PeriodPlace } from "../shared/period.ts";
 import { MAX_LATITUDE, mercatorX, mercatorY } from "../shared/web-mercator.ts";
 import type { FogQueryResult } from "./fog.ts";
 import type { Language } from "./i18n/locale.ts";
+import { zonesAsLeft } from "./ignoring-preview.ts";
 import type { KnownPlaces } from "./known-places.ts";
-import { showKnownPlaces, showNamesIn, showZones } from "./map-layers.ts";
+import { showIgnoringPreview, showKnownPlaces, showNamesIn, showZones, type PreviewShown } from "./map-layers.ts";
 import { periodFog, type FogSizes, type MercatorView, type PeriodFog } from "./period-fog.ts";
 import { periodNames, type PeriodNames, type PlaceNames } from "./period-names.ts";
 import { PAGE_TIME, type DayRange, type ReplayState, type ReplayTime, type ShownPeriod } from "./rediscovering.ts";
 import type { View } from "./view.ts";
 
 /**
- * What the map shows, always whole: the Full Map; or a Period at a moment of its Replay, with the Settings in force its
- * zones are worked out with and the language its places were named in when the API told it.
+ * What the map shows, always whole, one of three things: the Full Map, with the preview of ignoring Points told while
+ * editing the map, if any, drawn over it as it is; the map as ignoring the Points of a preview would leave it; or a
+ * Period at a moment of its Replay, with the Settings in force its zones are worked out with and the language its
+ * places were named in when the API told it.
  */
 export type Shown =
-  | { readonly kind: "fullMap" }
+  | { readonly kind: "fullMap"; readonly preview?: IgnoringPreview }
+  | { readonly kind: "asLeft"; readonly preview: IgnoringPreview }
   | {
       readonly kind: "period";
       readonly period: ShownPeriod;
@@ -29,19 +34,21 @@ export interface ShownMap {
   /**
    * Shows this on the map. Told the same again, nothing changes; told another thing, only what differs does. A Period
    * is the same as long as it is the same `ShownPeriod`: its Settings and its language are those it was first told with.
+   * A preview is the same as long as it is the same `IgnoringPreview`.
    */
   show(shown: Shown): void;
   /** The History changed (an Import, Live Exploration, the Settings, a link's kind, Points ignored). */
   historyChanged(): void;
+  /**
+   * The Points of the preview shown were ignored: the map keeps the zones it shows until the Fog Query tells them anew,
+   * whatever it is told to show meanwhile, rather than showing those from before. Told before it is told what to show
+   * next, and before the History changed.
+   */
+  pointsIgnored(): void;
   /** A Gazetteer was loaded, which may name places the map named none of. */
   gazetteerChanged(): void;
   /** The interface speaks `language` now. */
   speak(language: Language): void;
-  /**
-   * The preview of ignoring Points the Full Map's zones are shown by changed: they are drawn again, as `fullMapZones`
-   * gives them. Until the preview moves into this module.
-   */
-  previewChanged(): void;
 }
 
 /**
@@ -60,6 +67,13 @@ const NO_NAMES: PlaceNames = { type: "FeatureCollection", features: [] };
  * Full Map is asked for nor drawn, and once it is left, the Full Map's zones come back at once, as last told, until
  * they are told anew.
  *
+ * The map as a preview of ignoring Points would leave it is the Full Map's zones told, as the preview leaves them,
+ * without the names of the Known Places it would lose, and with the Legs that would join the Points left; the Full Map
+ * with a preview shows, over it, the tint where the Fog would return and those Legs. Either holds as the map moves and
+ * its zones are told anew, worked out again only as the preview, the zones told or the choice between the two change.
+ * When what would be left can't be drawn, it shows the zones as they are, and tells `cantShowAsLeft`, for editing to go
+ * back to showing the map as it is.
+ *
  * It asks for the Full Map's zones and Known Places in view with `askFog` and `askKnownPlaces`, as the map moves and
  * as the History or the Gazetteer change, and for a Period's places named in another language with `askPeriodNames`,
  * cancelling what is no longer wanted and dropping late answers. A failed request leaves the map as it was.
@@ -69,9 +83,7 @@ const NO_NAMES: PlaceNames = { type: "FeatureCollection", features: [] };
  * most every 50 ms, and the streets' names follow at most every 1.5 s; what is the same as what the map holds is never
  * given to it again.
  *
- * `language` is the one the interface speaks as it starts, which the map's style names the streets in. Until the preview of ignoring Points moves in here,
- * `fullMapZones` tells how to show the Full Map's zones told (as they are, unless told), or null to leave the map as
- * it is.
+ * `language` is the one the interface speaks as it starts, which the map's style names the streets in.
  *
  * It listens to `map` itself, from now on.
  */
@@ -81,10 +93,10 @@ export function startShownMap(options: {
   askFog: (view: View, signal: AbortSignal) => Promise<FogQueryResult>;
   askKnownPlaces: (view: View, language: Language, signal: AbortSignal) => Promise<KnownPlaces>;
   askPeriodNames: (days: DayRange, language: Language, signal: AbortSignal) => Promise<readonly PeriodPlace[]>;
+  cantShowAsLeft: () => void;
   time?: ReplayTime;
-  fullMapZones?: (told: FogQueryResult) => FogQueryResult | null;
 }): ShownMap {
-  const { map, time = PAGE_TIME, fullMapZones = (told: FogQueryResult) => told } = options;
+  const { map, time = PAGE_TIME } = options;
   let shown: Shown = { kind: "fullMap" };
   let language = options.language;
   /**
@@ -102,6 +114,13 @@ export function startShownMap(options: {
   let fullMapTold: FogQueryResult | null = null;
   const fogRequest = latestRequest<FogQueryResult>();
   const placesRequest = latestRequest<KnownPlaces>();
+  /** Whether the zones on the map are held as they are, once Points were ignored, until the Fog Query tells them. */
+  let zonesHeld = false;
+
+  /** The Full Map's zones last worked out as a preview leaves them, or null where it couldn't. */
+  let asLeft: { told: FogQueryResult; preview: IgnoringPreview; zones: FogQueryResult | null } | null = null;
+  /** The preview last given to the map, over the map as it is or as it would be left: null for none. */
+  let previewOnMap: PreviewShown | null = null;
 
   /** The Period shown, its Fog, and the names of its places, in the language they are named in now. */
   let period: { shown: ShownPeriod; fog: PeriodFog; names: PeriodNames; namedIn: Language } | null = null;
@@ -137,29 +156,70 @@ export function startShownMap(options: {
     namesOnMap = names;
   }
 
-  /** Draws the Full Map's zones as last told, if the map can take them. */
-  function drawFullMapZones(): void {
-    if (!styleLoaded || !fullMapTold) return;
-    const zones = fullMapZones(fullMapTold);
-    if (zones && zones !== zonesOnMap) giveZones(zones, true);
+  /** Whether the map shows the zones the Fog Query tells, as they are or as a preview leaves them, not a Period's. */
+  function toldZonesShown(): boolean {
+    return shown.kind !== "period";
+  }
+
+  /**
+   * The Full Map's zones told, as the preview shown leaves them, worked out only if they or the preview changed: null
+   * where the clipping can't take them.
+   */
+  function zonesLeftBy(told: FogQueryResult, preview: IgnoringPreview): FogQueryResult | null {
+    if (asLeft?.told !== told || asLeft.preview !== preview) {
+      let zones: FogQueryResult | null;
+      try {
+        zones = zonesAsLeft(told, preview);
+      } catch (error) {
+        console.error(error);
+        zones = null;
+      }
+      asLeft = { told, preview, zones };
+    }
+    return asLeft.zones;
+  }
+
+  /**
+   * Draws the zones the Fog Query last told, if the map can take them: the Full Map's, or the map as the preview shown
+   * would leave them, with the preview itself. When what would be left can't be drawn, it draws the zones as they
+   * are, and tells it, last: being told, the page may tell what to show anew.
+   */
+  function drawToldZones(): void {
+    if (!styleLoaded || shown.kind === "period") return;
+    const { preview } = shown;
+    // Undefined unless shown as left; null where the zones can't be left as the preview would leave them.
+    const zonesLeft = shown.kind === "asLeft" && fullMapTold ? zonesLeftBy(fullMapTold, shown.preview) : undefined;
+    const cantLeave = zonesLeft === null;
+    const zones = zonesLeft ?? fullMapTold;
+    if (zones && zones !== zonesOnMap && !zonesHeld) giveZones(zones, true);
+    givePreview(preview ? { preview, asLeft: shown.kind === "asLeft" && !cantLeave } : null);
+    if (cantLeave) options.cantShowAsLeft();
+  }
+
+  /** Gives the map this preview, over the map as it is or as it would be left, unless it holds it already. */
+  function givePreview(next: PreviewShown | null): void {
+    if (next?.preview === previewOnMap?.preview && next?.asLeft === previewOnMap?.asLeft) return;
+    showIgnoringPreview(map, next);
+    previewOnMap = next;
   }
 
   /** Asks for the Full Map's zones in view, and draws them once told: nothing while a Period is shown. */
   function askFullMapZones(): void {
-    if (shown.kind !== "fullMap") return;
+    if (!toldZonesShown()) return;
     const view = viewNow();
     fogRequest.ask(
       (signal) => options.askFog(view, signal),
       (told) => {
         fullMapTold = told;
-        drawFullMapZones();
+        zonesHeld = false;
+        drawToldZones();
       },
     );
   }
 
   /** Asks for the names of the Full Map's Known Places in view, and draws them once told: none while a Period is shown. */
   function askFullMapNames(): void {
-    if (shown.kind !== "fullMap") return;
+    if (!toldZonesShown()) return;
     const view = viewNow();
     placesRequest.ask(
       (signal) => options.askKnownPlaces(view, language, signal),
@@ -227,11 +287,15 @@ export function startShownMap(options: {
   function showPeriod(next: Extract<Shown, { kind: "period" }>, fromFullMap: boolean): void {
     fogRequest.cancel();
     placesRequest.cancel();
+    zonesHeld = false;
     const { period: shownPeriod, settings, namedIn } = next;
     const { period: points } = shownPeriod;
     period = { shown: shownPeriod, fog: periodFog(points, settings), names: periodNames(points.places, points), namedIn };
-    // None of the Full Map's names stays while the Period's are worked out.
-    if (fromFullMap && styleLoaded) giveNames(NO_NAMES);
+    // None of the Full Map's names, nor of its preview, stays while the Period's are worked out.
+    if (fromFullMap && styleLoaded) {
+      giveNames(NO_NAMES);
+      givePreview(null);
+    }
     renamePeriod();
     drawPeriodSoon();
   }
@@ -241,7 +305,7 @@ export function startShownMap(options: {
     namesRequest.cancel();
     period = null;
     // The Full Map's zones as last told, at once, until those in view now are.
-    drawFullMapZones();
+    drawToldZones();
     askFullMap();
   }
 
@@ -253,7 +317,7 @@ export function startShownMap(options: {
     styleLoaded = true;
     if (shown.kind === "period") drawPeriodSoon();
     else {
-      drawFullMapZones();
+      drawToldZones();
       askFullMap();
     }
   });
@@ -262,17 +326,22 @@ export function startShownMap(options: {
     show(next) {
       const before = shown;
       shown = next;
-      if (next.kind === "fullMap") {
+      if (next.kind !== "period") {
         if (before.kind === "period") showFullMap();
+        // The Full Map as it is, or as a preview leaves it: only what differs from what the map holds is given to it.
+        else drawToldZones();
         return;
       }
       if (before.kind === "period" && before.period === next.period) {
         if (before.replay !== next.replay) drawPeriodSoon();
         return;
       }
-      showPeriod(next, before.kind === "fullMap");
+      showPeriod(next, before.kind !== "period");
     },
     historyChanged: askFullMap,
+    pointsIgnored() {
+      zonesHeld = true;
+    },
     gazetteerChanged: askFullMapNames,
     speak(next) {
       if (next === language) return;
@@ -286,9 +355,6 @@ export function startShownMap(options: {
       }
       askFullMapNames();
       renamePeriod();
-    },
-    previewChanged() {
-      if (shown.kind === "fullMap") drawFullMapZones();
     },
   };
 }

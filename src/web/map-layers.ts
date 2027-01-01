@@ -408,13 +408,19 @@ export function showEditCircle(map: maplibregl.Map, circle: Circle | null): void
   void map.getSource<maplibregl.GeoJSONSource>(EDIT_CIRCLE)?.setData(data);
 }
 
+/** A preview of ignoring Points as the map shows it: over the map as it is, or as it would be left. */
+export interface PreviewShown {
+  readonly preview: IgnoringPreview;
+  readonly asLeft: boolean;
+}
+
 /**
  * Draws what ignoring the Points chosen would do, as `shown.preview` tells it: over the map as it is, the tint where
  * the Fog would return; over the map as it would be left (`shown.asLeft`), without the names of the Known Places it
  * would lose; and over either, the Legs that would join the Points left, but those too short to tell. Nothing once
  * there is no preview, and every Known Place's name again. The map draws them itself, as its layers.
  */
-export function showIgnoringPreview(map: maplibregl.Map, shown: { preview: IgnoringPreview; asLeft: boolean } | null): void {
+export function showIgnoringPreview(map: maplibregl.Map, shown: PreviewShown | null): void {
   const features: Feature[] = [];
   if (shown) {
     if (!shown.asLeft) features.push(...shown.preview.areas.features.filter((area) => area.properties.zone === null));
