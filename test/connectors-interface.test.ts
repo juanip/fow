@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, test, vi } from "vitest";
+import { describe, expect, test } from "vitest";
 import {
   linkFailureFor,
   linkFailureOf,
@@ -97,9 +97,6 @@ test("a refused request tells a taken alias and refused values apart from other 
 });
 
 describe("a request about the Connectors, as the server answers", () => {
-  afterEach(() => {
-    vi.unstubAllGlobals();
-  });
 
   /** Why saving the form as a new link failed, with the server answering `status`, or with no connection. */
   async function failureAnswered(status: number | null) {
@@ -111,7 +108,7 @@ describe("a request about the Connectors, as the server answers", () => {
     const seen = serving(() => json(home, 201));
 
     expect(await sendConnectorRequest(saveLinkRequest(typed, null))).toEqual(home);
-    expect(seen.map(({ method, path, body }) => ({ method, path, body }))).toEqual([
+    expect(seen).toMatchObject([
       { method: "POST", path: "/api/links", body: { connector: "immich", ...typed } },
     ]);
   });
@@ -120,7 +117,7 @@ describe("a request about the Connectors, as the server answers", () => {
     const seen = serving(() => new Response(null, { status: 204 }));
 
     await expect(sendConnectorRequest(unlinkRequest(home))).resolves.toBeUndefined();
-    expect(seen.map(({ method, path, body }) => ({ method, path, body }))).toEqual([
+    expect(seen).toMatchObject([
       { method: "DELETE", path: "/api/links/7", body: undefined },
     ]);
   });

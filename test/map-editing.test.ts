@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, test, vi } from "vitest";
+import { describe, expect, test } from "vitest";
 import type { IgnoringPreview } from "../src/shared/ignoring-preview.ts";
 import { RequestFailed } from "../src/web/api-request.ts";
 import {
@@ -1039,9 +1039,6 @@ describe("Any other failure to ignore", () => {
 });
 
 describe("Ignoring Points, as the server answers", () => {
-  afterEach(() => {
-    vi.unstubAllGlobals();
-  });
 
   const choice: PointChoice = { circle: { centre: SPOT, radiusMeters: 500 }, days: ["2024-05-02"] };
 
@@ -1055,7 +1052,7 @@ describe("Ignoring Points, as the server answers", () => {
     const seen = serving(() => json({ ignored: 3 }));
 
     expect(await fetchIgnoring(choice, 3)).toBe(3);
-    expect(seen.map(({ method, path, body }) => ({ method, path, body }))).toEqual([
+    expect(seen).toMatchObject([
       {
         method: "POST",
         path: "/api/ignored-points",

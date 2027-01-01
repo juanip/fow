@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, test, vi } from "vitest";
+import { describe, expect, test } from "vitest";
 import { apiRequest, apiStream, failureOf, RequestFailed, type RequestFailure } from "../src/web/api-request.ts";
 import { cutShort, hanging, json, serving } from "./support/fake-fetch.ts";
 
@@ -14,9 +14,6 @@ async function failureFrom(request: Promise<unknown>): Promise<RequestFailure> {
   return error.failure;
 }
 
-afterEach(() => {
-  vi.unstubAllGlobals();
-});
 
 describe("A request to the API", () => {
   test("gives its answer, read as JSON, asking with the method, the path and the body given", async () => {
