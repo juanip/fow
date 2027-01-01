@@ -1,8 +1,8 @@
 import { describe, expect, test } from "vitest";
 import { expandPeriod, type Period } from "../src/shared/period.ts";
+import { RequestFailed } from "../src/web/api-request.ts";
 import type { DayCount } from "../src/web/period-choice.ts";
 import {
-  PeriodRequestFailed,
   startRediscovering,
   type DayRange,
   type Rediscovering,
@@ -195,8 +195,8 @@ describe("Rediscovering a Period", () => {
   });
 
   test.each([
-    ["the server can't be reached", new PeriodRequestFailed({ reason: "unreachable" }), { reason: "unreachable" }],
-    ["the server fails", new PeriodRequestFailed({ reason: "failed", status: 500 }), { reason: "failed", status: 500 }],
+    ["the server can't be reached", new RequestFailed({ reason: "unreachable" }), { reason: "unreachable" }],
+    ["the server fails", new RequestFailed({ reason: "failed", status: 500 }), { reason: "failed", status: 500 }],
     ["anything else goes wrong", new Error("Something"), { reason: "unreachable" }],
   ] as const)("tells it when %s, with the dates kept, and asks again when accepted again", async (_case, error, failure) => {
     const { server, mode } = start();
@@ -517,7 +517,7 @@ describe("Changing the Period from the bar", () => {
     expect(mode.state).toMatchObject({ step: "choosing", asking: true });
     expect(mode.state.shown).toBe(shown);
 
-    await server.request.fail(new PeriodRequestFailed({ reason: "unreachable" }));
+    await server.request.fail(new RequestFailed({ reason: "unreachable" }));
     expect(mode.state).toMatchObject({ step: "choosing", problem: { reason: "failed" }, days: { from: "2024-04-01", to: "2024-04-02" } });
     mode.close();
     expect(mode.state.shown).toBe(shown);
@@ -690,7 +690,7 @@ describe("Drawing the Period shown again, as the Settings change", () => {
     expect(asked).toEqual(expect.arrayContaining([{ from: "2024-04-01", to: "2024-04-02" }, DAYS]));
     const other = server.requests.find((request, index) => index >= 2 && request.days.from === "2024-04-01");
     const again = server.requests.find((request, index) => index >= 2 && request.days.from === DAYS.from);
-    await other?.fail(new PeriodRequestFailed({ reason: "unreachable" }));
+    await other?.fail(new RequestFailed({ reason: "unreachable" }));
     await again?.answer(walk(), WIDER);
     mode.close();
 
@@ -712,7 +712,7 @@ describe("Drawing the Period shown again, as the Settings change", () => {
     const { server, mode } = await showingWalk();
     const { shown, replay } = mode.state;
     mode.settingsChanged();
-    await server.request.fail(new PeriodRequestFailed({ reason: "unreachable" }));
+    await server.request.fail(new RequestFailed({ reason: "unreachable" }));
 
     expect(mode.state).toMatchObject({ step: "shown", problem: null });
     expect(mode.state.shown).toBe(shown);

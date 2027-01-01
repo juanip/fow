@@ -1,3 +1,4 @@
+import type { RequestFailure } from "./api-request.ts";
 import type { ConnectionOutcome, LinkableConnector } from "./connectors.ts";
 
 /** An Import as the API reports it. */
@@ -32,8 +33,4 @@ export type ImmichFailure = Exclude<ConnectionOutcome, { outcome: "authorized" }
  * Why an Import failed: the server couldn't be reached (or its answer was cut short), the file isn't one the Source's
  * reader understands, the server failed otherwise (with the HTTP status), or Immich couldn't be read.
  */
-export type ImportFailure =
-  | { reason: "unreachable" }
-  | { reason: "unrecognized" }
-  | { reason: "failed"; status: number }
-  | { reason: "immich"; immich: ImmichFailure };
+export type ImportFailure = RequestFailure | { reason: "unrecognized" } | { reason: "immich"; immich: ImmichFailure };

@@ -1,3 +1,4 @@
+import { apiRequest, failureOf, RequestFailed, type RequestFailure } from "./api-request.ts";
 import type { Texts } from "./i18n/texts.ts";
 import type { PendingChanges, PendingState } from "./pending-changes.ts";
 import { pendingMark } from "./pending-mark.ts";
@@ -69,11 +70,7 @@ export type ConnectionOutcome =
  * Why a request about the Connectors failed: the server couldn't be reached, another link has the alias, the values were
  * refused (an empty alias, an address that isn't a web address), or the server failed otherwise (with the HTTP status).
  */
-export type LinkFailure =
-  | { reason: "unreachable" }
-  | { reason: "aliasTaken" }
-  | { reason: "invalid" }
-  | { reason: "failed"; status: number };
+export type LinkFailure = RequestFailure | { reason: "aliasTaken" } | { reason: "invalid" };
 
 /** A request to the API about the Connectors. */
 export interface ConnectorRequest {
@@ -147,28 +144,15 @@ export function linkFailureFor(status: number): LinkFailure {
   return { reason: "failed", status };
 }
 
-/** A request about the Connectors failed, as `failure` tells. */
-export class ConnectorRequestFailed extends Error {
-  readonly failure: LinkFailure;
-  constructor(failure: LinkFailure) {
-    super(`A request about the Connectors failed (${failure.reason})`);
-    this.failure = failure;
-  }
+/** Why a request about the Connectors failed, as `error` tells: the server names some by their statuses. */
+export function linkFailureOf(error: unknown): LinkFailure {
+  const failure = failureOf(error);
+  return failure.reason === "failed" ? linkFailureFor(failure.status) : failure;
 }
 
-/** Sends a request about the Connectors: its answer, if any. */
-async function send<T>(request: ConnectorRequest): Promise<T> {
-  let response: Response;
-  try {
-    response = await fetch(request.url, {
-      method: request.method,
-      ...(request.body && { headers: { "content-type": "application/json" }, body: JSON.stringify(request.body) }),
-    });
-  } catch {
-    throw new ConnectorRequestFailed({ reason: "unreachable" });
-  }
-  if (!response.ok) throw new ConnectorRequestFailed(linkFailureFor(response.status));
-  return (response.status === 204 ? undefined : await response.json()) as T;
+/** Sends a request about the Connectors: its answer, if any. Fails with a RequestFailed. */
+export function sendConnectorRequest<T>(request: ConnectorRequest): Promise<T> {
+  return apiRequest<T>(request.method, request.url, request.body && { body: request.body });
 }
 
 /** The Connectors and the links. */
@@ -193,7 +177,7 @@ export interface ConnectorsSection {
   relist(): void;
   /**
    * Turns Live Exploration off or on, for every device, and gives it as the server now tells it. Fails with a
-   * `ConnectorRequestFailed`, or with whatever else went wrong.
+   * `RequestFailed`, or with whatever else went wrong.
    */
   turnLive(on: boolean): Promise<LiveExploration>;
 }
@@ -254,8 +238,8 @@ export function setUpConnectorsSection(
   };
 
   const tellFailure = (error: unknown) => {
-    if (error instanceof ConnectorRequestFailed) {
-      const { failure } = error;
+    if (error instanceof RequestFailed) {
+      const failure = linkFailureOf(error);
       tell((t) => t.linkFailure(failure), "error");
     } else {
       console.error(error);
@@ -307,7 +291,7 @@ export function setUpConnectorsSection(
       remove.addEventListener("click", () => {
         if (!confirm(texts().linkUnlinkConfirm(link.alias))) return;
         remove.disabled = true;
-        send(unlinkRequest(link))
+        sendConnectorRequest(unlinkRequest(link))
           .then(async () => {
             if (editing?.id === link.id) closeForm();
             tell((t) => t.linkUnlinked(link.alias), "done");
@@ -460,7 +444,7 @@ export function setUpConnectorsSection(
     if (!address.reportValidity() || (editing === null && !apiKey.reportValidity())) return;
     busy(true);
     tell((t) => t.linkTesting, "busy");
-    send<ConnectionOutcome>(testConnectionRequest(values(), editing))
+    sendConnectorRequest<ConnectionOutcome>(testConnectionRequest(values(), editing))
       .then((outcome) => {
         tell((t) => t.connectionOutcome(outcome), outcome.outcome === "authorized" ? "done" : "error");
       })
@@ -477,7 +461,7 @@ export function setUpConnectorsSection(
     busy(true);
     // A change of kind redraws the map before the server answers, which may take a while with a large History.
     tell(redraws ? (t) => t.redrawing : undefined, redraws ? "busy" : undefined);
-    send<Link>(saveLinkRequest(values(), wasEditing))
+    sendConnectorRequest<Link>(saveLinkRequest(values(), wasEditing))
       .then(async (saved) => {
         closeForm();
         tell((t) => (wasEditing ? t.linkEdited(saved.alias) : t.linkLinked(saved.alias)), "done");
@@ -499,7 +483,7 @@ export function setUpConnectorsSection(
       refresh().catch(console.error);
     },
     async turnLive(on) {
-      const turned = await send<LiveExploration>(turnLiveExplorationRequest(on));
+      const turned = await sendConnectorRequest<LiveExploration>(turnLiveExplorationRequest(on));
       if (connectors) connectors.live = turned;
       renderList();
       return turned;

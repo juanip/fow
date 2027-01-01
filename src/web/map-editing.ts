@@ -1,4 +1,5 @@
 import type { IgnoringPreview } from "../shared/ignoring-preview.ts";
+import { apiRequest, failureOf, type RequestFailure } from "./api-request.ts";
 import type { LatLon } from "./lat-lon.ts";
 
 /** A circle around a spot, measured on the globe, within which Points are chosen. */
@@ -33,30 +34,6 @@ export interface PointsAround {
   legs?: number;
 }
 
-/** Why something couldn't be asked of the server: it couldn't be reached, or failed with an HTTP status. */
-export type RequestFailure = { reason: "unreachable" } | { reason: "failed"; status: number };
-
-/** Why the days around a spot couldn't be asked for. */
-export type DaysFailure = RequestFailure;
-
-/** Asking for the days around a spot failed, as `failure` tells. */
-export class DaysRequestFailed extends Error {
-  readonly failure: DaysFailure;
-  constructor(failure: DaysFailure) {
-    super(failure.reason === "failed" ? `Asking for the days failed: ${String(failure.status)}` : "The server can't be reached");
-    this.failure = failure;
-  }
-}
-
-/** Asking what ignoring Points would do failed, as `failure` tells. */
-export class PreviewRequestFailed extends Error {
-  readonly failure: RequestFailure;
-  constructor(failure: RequestFailure) {
-    super(failure.reason === "failed" ? `Asking for the preview failed: ${String(failure.status)}` : "The server can't be reached");
-    this.failure = failure;
-  }
-}
-
 /**
  * The days with Points within `circle`, newest first, each with its number of Points there and its fastest jump; when
  * there are none, how many Legs and Inferred Legs pass through it.
@@ -67,15 +44,7 @@ export async function fetchPointsAround(circle: Circle, signal: AbortSignal): Pr
     lon: String(circle.centre.lon),
     radiusMeters: String(circle.radiusMeters),
   });
-  let response: Response;
-  try {
-    response = await fetch(`/api/points-around?${query.toString()}`, { signal });
-  } catch (error) {
-    if (signal.aborted) throw error;
-    throw new DaysRequestFailed({ reason: "unreachable" });
-  }
-  if (!response.ok) throw new DaysRequestFailed({ reason: "failed", status: response.status });
-  return (await response.json()) as PointsAround;
+  return apiRequest<PointsAround>("GET", `/api/points-around?${query.toString()}`, { signal });
 }
 
 /**
@@ -84,19 +53,10 @@ export async function fetchPointsAround(circle: Circle, signal: AbortSignal): Pr
  */
 export type IgnoreFailure = RequestFailure | { reason: "choiceChanged" };
 
-/** Ignoring the Points chosen failed, as `failure` tells. */
-export class IgnoreRequestFailed extends Error {
-  readonly failure: IgnoreFailure;
-  constructor(failure: IgnoreFailure) {
-    super(
-      failure.reason === "choiceChanged"
-        ? "The choice no longer holds the Points previewed"
-        : failure.reason === "failed"
-          ? `Ignoring the Points failed: ${String(failure.status)}`
-          : "The server can't be reached",
-    );
-    this.failure = failure;
-  }
+/** Why ignoring the Points chosen failed, as `error` tells: the server answers 409 when the choice changed. */
+export function ignoreFailureOf(error: unknown): IgnoreFailure {
+  const failure = failureOf(error);
+  return failure.reason === "failed" && failure.status === 409 ? { reason: "choiceChanged" } : failure;
 }
 
 /** Points chosen, as the API takes them. */
@@ -114,19 +74,8 @@ export function choiceQuery(choice: PointChoice) {
  * are told without them, how many were ignored.
  */
 export async function fetchIgnoring(choice: PointChoice, expectedPoints: number): Promise<number> {
-  let response: Response;
-  try {
-    response = await fetch("/api/ignored-points", {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ ...choiceQuery(choice), expectedPoints }),
-    });
-  } catch {
-    throw new IgnoreRequestFailed({ reason: "unreachable" });
-  }
-  if (response.status === 409) throw new IgnoreRequestFailed({ reason: "choiceChanged" });
-  if (!response.ok) throw new IgnoreRequestFailed({ reason: "failed", status: response.status });
-  return ((await response.json()) as { ignored: number }).ignored;
+  const body = { ...choiceQuery(choice), expectedPoints };
+  return (await apiRequest<{ ignored: number }>("POST", "/api/ignored-points", { body })).ignored;
 }
 
 /** Points chosen to ignore: those within a circle, on some of its days. */
@@ -169,7 +118,7 @@ export interface EditingState {
   /** Whether the days of the circle placed are being asked for: meanwhile, no day can be chosen or unchosen. */
   readonly asking: boolean;
   /** Why asking for the days of the circle placed failed, until asked again. */
-  readonly failure: DaysFailure | null;
+  readonly failure: RequestFailure | null;
   /** The days chosen, all of them among `days`. */
   readonly chosen: ReadonlySet<string>;
   /** How many Points the days chosen have within the circle. */
@@ -247,7 +196,7 @@ const NOTHING: EditingState = {
 /**
  * Keeps the steps of editing the map, asking the server for the days around a spot with `askDays`, for what ignoring
  * the Points chosen would do with `askPreview`, and to ignore them with `ignore` (which resolves to how many were
- * ignored, or fails with `IgnoreRequestFailed`). It tells `onChange` each change of what it shows, and `onIgnored` how
+ * ignored, or fails with a `RequestFailed`). It tells `onChange` each change of what it shows, and `onIgnored` how
  * many Points were ignored once editing ends with them ignored. It knows nothing of the page nor of the map.
  *
  * No day is chosen to begin with. An answer for a circle that has changed since is dropped, and its request cancelled.
@@ -327,8 +276,7 @@ export function startMapEditing(options: {
       },
       (reason: unknown) => {
         if (!stillWanted()) return;
-        const failure = reason instanceof DaysRequestFailed ? reason.failure : { reason: "unreachable" as const };
-        update({ asking: false, failure });
+        update({ asking: false, failure: failureOf(reason) });
       },
     );
   };
@@ -355,8 +303,7 @@ export function startMapEditing(options: {
       },
       (reason: unknown) => {
         if (!stillWanted()) return;
-        const failure = reason instanceof PreviewRequestFailed ? reason.failure : { reason: "unreachable" as const };
-        update({ preview: { status: "failed", failure } });
+        update({ preview: { status: "failed", failure: failureOf(reason) } });
       },
     );
   };
@@ -376,7 +323,7 @@ export function startMapEditing(options: {
         onIgnored(ignored);
       },
       (reason: unknown) => {
-        const failure = reason instanceof IgnoreRequestFailed ? reason.failure : { reason: "unreachable" as const };
+        const failure = ignoreFailureOf(reason);
         if (failure.reason !== "choiceChanged") {
           update({ step: "confirming", ignoreFailure: failure });
           return;

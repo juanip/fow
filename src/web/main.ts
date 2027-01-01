@@ -1,6 +1,7 @@
 import * as maplibregl from "maplibre-gl";
 import workerUrl from "maplibre-gl/dist/maplibre-gl-worker.mjs?url";
 import type { Period } from "../shared/period.ts";
+import { RequestFailed } from "./api-request.ts";
 import {
   compassMove,
   nextFollowing,
@@ -17,7 +18,7 @@ import {
   type OpeningEvent,
 } from "./camera.ts";
 import { watchCompass } from "./compass.ts";
-import { ConnectorRequestFailed, sendLivePoints, setUpConnectorsSection, type LiveValues } from "./connectors.ts";
+import { sendLivePoints, setUpConnectorsSection, type LiveValues } from "./connectors.ts";
 import { locateCurrentPosition, positionAvailable, watchCurrentPosition } from "./current-position.ts";
 import { setUpEditingSheet } from "./editing-sheet.ts";
 import { ExplorerRequestFailed, fetchExplorer, saveExplorer, sameExplorerName, setUpExplorerSection, type ExplorerValues } from "./explorer.ts";
@@ -746,23 +747,11 @@ const liveStore: ValueStore<PanelValues, "liveExploration"> = {
     }),
 };
 
-/**
- * The HTTP status a request about Live Exploration failed with, or null if the server couldn't be reached: the
- * Connectors' failures name the statuses 400 and 409 by their reasons.
- */
+/** The HTTP status a request about Live Exploration failed with, or null if the server couldn't be reached. */
 function liveFailureStatus(error: unknown): number | null | undefined {
-  if (!(error instanceof ConnectorRequestFailed)) return undefined;
+  if (!(error instanceof RequestFailed)) return undefined;
   const { failure } = error;
-  switch (failure.reason) {
-    case "unreachable":
-      return null;
-    case "failed":
-      return failure.status;
-    case "invalid":
-      return 400;
-    case "aliasTaken":
-      return 409;
-  }
+  return failure.reason === "failed" ? failure.status : null;
 }
 
 // A value changed in the Settings panel is only a Pending Change, until applied from the bar at the panel's foot, and is

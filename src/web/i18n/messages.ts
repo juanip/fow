@@ -1,7 +1,8 @@
+import type { RequestFailure } from "../api-request.ts";
 import type { ConnectionOutcome, Link, LinkFailure, LiveExploration, SourceKind } from "../connectors.ts";
 import type { GazetteerFailure } from "../gazetteer.ts";
 import type { Import, ImportFailure, ImportRange } from "../imports.ts";
-import type { DaysFailure, Jump, RequestFailure } from "../map-editing.ts";
+import type { Jump } from "../map-editing.ts";
 import type { PeriodProblem } from "../rediscovering.ts";
 import type { SettingName } from "../settings.ts";
 import type { Language, Locale } from "./locale.ts";
@@ -167,7 +168,7 @@ export interface Messages {
   /** How many days are chosen, and how many Points they have in the circle. */
   editChosen: (points: number, days: number) => string;
   /** Looking for the days failed. */
-  editDaysFailure: (failure: DaysFailure) => string;
+  editDaysFailure: (failure: RequestFailure) => string;
   /** The button that looks for the days again, or asks again for what ignoring the days chosen would do. */
   editRetry: string;
   /** The button asking what ignoring the days chosen would do to the map. */

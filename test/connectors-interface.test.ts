@@ -1,6 +1,8 @@
-import { describe, expect, test } from "vitest";
+import { afterEach, describe, expect, test, vi } from "vitest";
 import {
   linkFailureFor,
+  linkFailureOf,
+  sendConnectorRequest,
   saveLinkRequest,
   turnLiveExplorationRequest,
   testConnectionRequest,
@@ -11,6 +13,7 @@ import {
 } from "../src/web/connectors.ts";
 import { textsFor } from "../src/web/i18n/texts.ts";
 import { cartographer } from "../src/web/skins/cartographer.ts";
+import { json, serving } from "./support/fake-fetch.ts";
 
 const spanish = textsFor("es", {});
 const english = textsFor("en", {});
@@ -91,6 +94,46 @@ test("a refused request tells a taken alias and refused values apart from other 
   expect(linkFailureFor(409)).toEqual({ reason: "aliasTaken" });
   expect(linkFailureFor(400)).toEqual({ reason: "invalid" });
   expect(linkFailureFor(500)).toEqual({ reason: "failed", status: 500 });
+});
+
+describe("a request about the Connectors, as the server answers", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  /** Why saving the form as a new link failed, with the server answering `status`, or with no connection. */
+  async function failureAnswered(status: number | null) {
+    serving(() => (status === null ? Promise.reject(new TypeError("Failed to fetch")) : json({ error: "Synthetic" }, status)));
+    return linkFailureOf(await sendConnectorRequest(saveLinkRequest(typed, null)).catch((error: unknown) => error));
+  }
+
+  test("sends the request's method, address and body, and gives its answer", async () => {
+    const seen = serving(() => json(home, 201));
+
+    expect(await sendConnectorRequest(saveLinkRequest(typed, null))).toEqual(home);
+    expect(seen.map(({ method, path, body }) => ({ method, path, body }))).toEqual([
+      { method: "POST", path: "/api/links", body: { connector: "immich", ...typed } },
+    ]);
+  });
+
+  test("gives nothing once a link is unlinked", async () => {
+    const seen = serving(() => new Response(null, { status: 204 }));
+
+    await expect(sendConnectorRequest(unlinkRequest(home))).resolves.toBeUndefined();
+    expect(seen.map(({ method, path, body }) => ({ method, path, body }))).toEqual([
+      { method: "DELETE", path: "/api/links/7", body: undefined },
+    ]);
+  });
+
+  test("tells a 409 as another link having the alias, and a 400 as the values refused", async () => {
+    expect(await failureAnswered(409)).toEqual({ reason: "aliasTaken" });
+    expect(await failureAnswered(400)).toEqual({ reason: "invalid" });
+  });
+
+  test("tells any other status as the server failing with it, and no connection as the server not being reached", async () => {
+    expect(await failureAnswered(502)).toEqual({ reason: "failed", status: 502 });
+    expect(await failureAnswered(null)).toEqual({ reason: "unreachable" });
+  });
 });
 
 describe("the Connectors section's texts", () => {

@@ -1,5 +1,6 @@
 import { ANDROID_TIMELINE_SOURCE } from "../shared/android-timeline.ts";
 import { NotATimelineError, trimTimeline } from "../shared/timeline-trim.ts";
+import { apiStream, failureOf } from "./api-request.ts";
 import type { Connectors, FileSource, Link } from "./connectors.ts";
 import type { Texts } from "./i18n/texts.ts";
 import type { Import, ImportFailure, ImportRange } from "./imports.ts";
@@ -402,14 +403,13 @@ function sendImport(file: Blob, url: string, onProgress: (sent: number | null) =
 
 /** Starts an Import from a link where `url` says, reading the server's answer as it comes. */
 async function importFromLink(url: string, onRead: (assets: number) => void): Promise<Import> {
-  let response: Response;
+  let body: ReadableStream<Uint8Array>;
   try {
-    response = await fetch(url, { method: "POST" });
-  } catch {
-    throw new ImportFailed({ reason: "unreachable" });
+    body = await apiStream("POST", url);
+  } catch (error) {
+    throw new ImportFailed(failureOf(error));
   }
-  if (!response.ok || !response.body) throw new ImportFailed({ reason: "failed", status: response.status });
-  return readLinkImport(response.body, onRead);
+  return readLinkImport(body, onRead);
 }
 
 /** A line of the server's answer to an Import from a link. */

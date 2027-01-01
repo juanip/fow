@@ -1,10 +1,10 @@
-import { describe, expect, test } from "vitest";
+import { afterEach, describe, expect, test, vi } from "vitest";
 import type { IgnoringPreview } from "../src/shared/ignoring-preview.ts";
+import { RequestFailed } from "../src/web/api-request.ts";
 import {
   byYear,
-  DaysRequestFailed,
-  IgnoreRequestFailed,
-  PreviewRequestFailed,
+  fetchIgnoring,
+  ignoreFailureOf,
   MAX_RADIUS_METERS,
   MIN_RADIUS_METERS,
   radiusAt,
@@ -18,6 +18,7 @@ import {
   type PointsAround,
   type SpotDay,
 } from "../src/web/map-editing.ts";
+import { json, serving } from "./support/fake-fetch.ts";
 
 /** Lets every promise pending settle: the server's answers, and what the editing does with them. */
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
@@ -341,7 +342,7 @@ describe("Changing the circle", () => {
     const late = server.request;
 
     editing.resize(900);
-    await late.fail(new DaysRequestFailed({ reason: "failed", status: 500 }));
+    await late.fail(new RequestFailed({ reason: "failed", status: 500 }));
     editing.resize(500);
     editing.rest();
 
@@ -363,7 +364,7 @@ describe("A failure to ask for the days", () => {
     editing.choose("2024-05-02", true);
     editing.tap(ELSEWHERE, 500);
 
-    await server.request.fail(new DaysRequestFailed({ reason: "failed", status: 500 }));
+    await server.request.fail(new RequestFailed({ reason: "failed", status: 500 }));
 
     expect(editing.state).toMatchObject({ asking: false, failure: { reason: "failed", status: 500 } });
     expect([...editing.state.chosen]).toEqual(["2024-05-02"]);
@@ -392,7 +393,7 @@ describe("A failure to ask for the days", () => {
     const late = server.request;
     editing.tap(SPOT, 500);
 
-    await late.fail(new DaysRequestFailed({ reason: "failed", status: 500 }));
+    await late.fail(new RequestFailed({ reason: "failed", status: 500 }));
 
     expect(editing.state).toMatchObject({ asking: true, failure: null });
   });
@@ -697,7 +698,7 @@ describe("A failure to preview", () => {
     const { editing, server } = await withChoice();
     editing.askPreview();
 
-    await server.preview.fail(new PreviewRequestFailed({ reason: "failed", status: 500 }));
+    await server.preview.fail(new RequestFailed({ reason: "failed", status: 500 }));
     expect(editing.state.preview).toEqual({ status: "failed", failure: { reason: "failed", status: 500 } });
     expect([...editing.state.chosen].sort()).toEqual(["2023-12-31", "2024-05-02"]);
     expect(editing.state.circle).toEqual({ centre: SPOT, radiusMeters: 500 });
@@ -723,7 +724,7 @@ describe("A failure to preview", () => {
     editing.askPreview();
     editing.choose("2024-05-03", true);
 
-    await server.preview.fail(new PreviewRequestFailed({ reason: "failed", status: 500 }));
+    await server.preview.fail(new RequestFailed({ reason: "failed", status: 500 }));
 
     expect(editing.state.preview).toEqual({ status: "none" });
   });
@@ -731,7 +732,7 @@ describe("A failure to preview", () => {
   test("is gone once the choice changes", async () => {
     const { editing, server } = await withChoice();
     editing.askPreview();
-    await server.preview.fail(new PreviewRequestFailed({ reason: "failed", status: 500 }));
+    await server.preview.fail(new RequestFailed({ reason: "failed", status: 500 }));
 
     editing.choose("2024-05-03", true);
 
@@ -848,7 +849,7 @@ describe("The confirmation", () => {
     editing.confirm();
     expect(editing.state.step).toBe("choosing");
 
-    await server.preview.fail(new PreviewRequestFailed({ reason: "failed", status: 500 }));
+    await server.preview.fail(new RequestFailed({ reason: "failed", status: 500 }));
     editing.confirm();
     expect(editing.state.step).toBe("choosing");
   });
@@ -964,7 +965,7 @@ describe("A choice whose Points changed since the preview", () => {
     const { editing, server, ignored } = await confirming();
     editing.ignore();
 
-    await server.ignoring.fail(new IgnoreRequestFailed({ reason: "choiceChanged" }));
+    await server.ignoring.fail(new RequestFailed({ reason: "failed", status: 409 }));
 
     expect(ignored).toEqual([]);
     expect(editing.state).toMatchObject({
@@ -985,7 +986,7 @@ describe("A choice whose Points changed since the preview", () => {
   test("is no longer told once the preview is asked for again", async () => {
     const { editing, server } = await confirming();
     editing.ignore();
-    await server.ignoring.fail(new IgnoreRequestFailed({ reason: "choiceChanged" }));
+    await server.ignoring.fail(new RequestFailed({ reason: "failed", status: 409 }));
     await server.request.answer(DAYS);
 
     editing.askPreview();
@@ -999,7 +1000,7 @@ describe("Any other failure to ignore", () => {
     const { editing, server, ignored } = await confirming();
     editing.ignore();
 
-    await server.ignoring.fail(new IgnoreRequestFailed({ reason: "failed", status: 500 }));
+    await server.ignoring.fail(new RequestFailed({ reason: "failed", status: 500 }));
 
     expect(ignored).toEqual([]);
     expect(editing.state).toMatchObject({
@@ -1028,11 +1029,47 @@ describe("Any other failure to ignore", () => {
   test("is gone going back, with the choice kept", async () => {
     const { editing, server } = await confirming();
     editing.ignore();
-    await server.ignoring.fail(new IgnoreRequestFailed({ reason: "failed", status: 500 }));
+    await server.ignoring.fail(new RequestFailed({ reason: "failed", status: 500 }));
 
     editing.back();
 
     expect(editing.state).toMatchObject({ step: "choosing", ignoreFailure: null, preview: { status: "told" } });
     expect(editing.state.chosen.size).toBe(2);
+  });
+});
+
+describe("Ignoring Points, as the server answers", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  const choice: PointChoice = { circle: { centre: SPOT, radiusMeters: 500 }, days: ["2024-05-02"] };
+
+  /** Why ignoring `choice` failed, with the server answering `status`. */
+  async function failureAnswered(status: number) {
+    serving(() => json({ error: "Synthetic failure" }, status));
+    return ignoreFailureOf(await fetchIgnoring(choice, 3).catch((error: unknown) => error));
+  }
+
+  test("asks to ignore the Points chosen, as many as previewed, and tells how many were", async () => {
+    const seen = serving(() => json({ ignored: 3 }));
+
+    expect(await fetchIgnoring(choice, 3)).toBe(3);
+    expect(seen.map(({ method, path, body }) => ({ method, path, body }))).toEqual([
+      {
+        method: "POST",
+        path: "/api/ignored-points",
+        body: { lat: SPOT.lat, lon: SPOT.lon, radiusMeters: 500, days: ["2024-05-02"], expectedPoints: 3 },
+      },
+    ]);
+  });
+
+  test("tells a 409 as the choice no longer holding the Points previewed", async () => {
+    expect(await failureAnswered(409)).toEqual({ reason: "choiceChanged" });
+  });
+
+  test("tells any other status as the server failing with it", async () => {
+    expect(await failureAnswered(400)).toEqual({ reason: "failed", status: 400 });
+    expect(await failureAnswered(500)).toEqual({ reason: "failed", status: 500 });
   });
 });

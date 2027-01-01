@@ -1,6 +1,6 @@
 import { expandPeriod, type CompactPeriod, type Period } from "../shared/period.ts";
+import { apiRequest, failureOf, type RequestFailure } from "./api-request.ts";
 import type { Language } from "./i18n/locale.ts";
-import type { RequestFailure } from "./map-editing.ts";
 import {
   lastDaysWithPoints,
   STARTING_DAYS,
@@ -17,38 +17,15 @@ export type { DayRange };
 
 /** The days asked for with Points: the API tells them from the first to the last. */
 export async function fetchDaysWithPoints(signal: AbortSignal): Promise<DayCount[]> {
-  let response: Response;
-  try {
-    response = await fetch("/api/period-days", { signal });
-  } catch (error) {
-    if (signal.aborted) throw error;
-    throw new PeriodRequestFailed({ reason: "unreachable" });
-  }
-  if (!response.ok) throw new PeriodRequestFailed({ reason: "failed", status: response.status });
-  return ((await response.json()) as { days: DayCount[] }).days;
-}
-
-/** Asking for a Period failed, as `failure` tells. */
-export class PeriodRequestFailed extends Error {
-  readonly failure: RequestFailure;
-  constructor(failure: RequestFailure) {
-    super(failure.reason === "failed" ? `Asking for the Period failed: ${String(failure.status)}` : "The server can't be reached");
-    this.failure = failure;
-  }
+  return (await apiRequest<{ days: DayCount[] }>("GET", "/api/period-days", { signal })).days;
 }
 
 /** The Period of these days, as the API tells it, its places named in `language`, and the Settings it was worked out with. */
 export async function fetchPeriod(days: DayRange, language: Language, signal: AbortSignal): Promise<ToldPeriod> {
   const query = new URLSearchParams({ from: days.from, to: days.to, lang: language });
-  let response: Response;
-  try {
-    response = await fetch(`/api/period?${query.toString()}`, { signal });
-  } catch (error) {
-    if (signal.aborted) throw error;
-    throw new PeriodRequestFailed({ reason: "unreachable" });
-  }
-  if (!response.ok) throw new PeriodRequestFailed({ reason: "failed", status: response.status });
-  const { settings, ...period } = (await response.json()) as CompactPeriod & { settings: Settings };
+  const { settings, ...period } = await apiRequest<CompactPeriod & { settings: Settings }>("GET", `/api/period?${query.toString()}`, {
+    signal,
+  });
   return { period: expandPeriod(period), settings };
 }
 
@@ -389,8 +366,7 @@ export function startRediscovering(options: {
       },
       (reason: unknown) => {
         if (!stillWanted()) return;
-        const failure = reason instanceof PeriodRequestFailed ? reason.failure : { reason: "unreachable" as const };
-        update({ asking: false, problem: { reason: "failed", failure } });
+        update({ asking: false, problem: { reason: "failed", failure: failureOf(reason) } });
       },
     );
   };

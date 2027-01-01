@@ -2,27 +2,15 @@ import type { Feature, FeatureCollection, LineString, MultiLineString, MultiPoly
 import polygonClipping, { type Geom, type MultiPolygon as Clipped } from "polygon-clipping";
 import type { IgnoringPreview } from "../shared/ignoring-preview.ts";
 import type { ZoneKind } from "../shared/zone-kind.ts";
+import { apiRequest } from "./api-request.ts";
 import { polygonsOf, uncoveredBy, type FogQueryResult } from "./fog.ts";
 import { metersBetween } from "./globe.ts";
 import type { Language } from "./i18n/locale.ts";
-import { choiceQuery, PreviewRequestFailed, type PointChoice } from "./map-editing.ts";
+import { choiceQuery, type PointChoice } from "./map-editing.ts";
 
 /** What ignoring the Points of `choice` would do, with the names of the Known Places lost in `language`. */
 export async function fetchIgnoringPreview(choice: PointChoice, language: Language, signal: AbortSignal): Promise<IgnoringPreview> {
-  let response: Response;
-  try {
-    response = await fetch("/api/ignored-points/preview", {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ ...choiceQuery(choice), lang: language }),
-      signal,
-    });
-  } catch (error) {
-    if (signal.aborted) throw error;
-    throw new PreviewRequestFailed({ reason: "unreachable" });
-  }
-  if (!response.ok) throw new PreviewRequestFailed({ reason: "failed", status: response.status });
-  return (await response.json()) as IgnoringPreview;
+  return apiRequest<IgnoringPreview>("POST", "/api/ignored-points/preview", { body: { ...choiceQuery(choice), lang: language }, signal });
 }
 
 /** Legs joining what is left shorter than this aren't shown nor told: they are noise. */
