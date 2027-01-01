@@ -1,25 +1,10 @@
-import type * as maplibregl from "maplibre-gl";
 import { beforeAll, describe, expect, test } from "vitest";
 import { dressMap, styleFor } from "../src/web/map-layers.ts";
 import { cartographer } from "../src/web/skins/cartographer.ts";
 import { type Rgb, tonedSkin, tonePixels, toneColours } from "../src/web/skins/tone.ts";
 import { inThePast, type Skin } from "../src/web/skins/skin.ts";
-
-/** The browser's `ImageData`, as far as the Skin's images need it: made from its size, or from pixels and a width. */
-class StubImageData {
-  data: Uint8ClampedArray;
-  width: number;
-  height: number;
-  constructor(first: Uint8ClampedArray | number, second: number, third?: number) {
-    if (typeof first === "number") {
-      this.data = new Uint8ClampedArray(first * second * 4);
-      [this.width, this.height] = [first, second];
-    } else {
-      this.data = first;
-      [this.width, this.height] = [second, third ?? first.length / 4 / second];
-    }
-  }
-}
+import { StubImageData } from "./support/image-data.ts";
+import { recordingMap } from "./support/recording-map.ts";
 
 // A test runs without a browser, and so without `ImageData`.
 beforeAll(() => {
@@ -240,25 +225,17 @@ const withoutCanvas: Skin = {
   },
 };
 
-/** A map that records its paint properties and the images it holds, as `dressMap` changes them. */
-function recordingMap(images: string[]) {
-  const paints = new Map<string, Record<string, unknown>>();
-  const updated: string[] = [];
-  const map = {
-    setPaintProperty: (layer: string, name: string, value: unknown) => {
-      paints.set(layer, { ...paints.get(layer), [name]: value });
-    },
-    hasImage: (id: string) => images.includes(id),
-    updateImage: (id: string) => {
-      updated.push(id);
-    },
-  };
-  return { map: map as unknown as maplibregl.Map, paints, updated };
+/** A recording map that already holds these images, and which of them it was given anew since. */
+function mapHolding(images: string[]) {
+  const { map, images: holding } = recordingMap();
+  const held = new ImageData(1, 1);
+  for (const id of images) holding.set(id, held);
+  return { map, updated: () => [...holding].filter(([, image]) => image !== held).map(([id]) => id) };
 }
 
 describe("dressing the map in a Skin", () => {
   test("gives each layer the Skin's paint", () => {
-    const { map, paints } = recordingMap([]);
+    const { map, paints } = recordingMap();
 
     dressMap(map, withoutCanvas, "es");
 
@@ -269,7 +246,7 @@ describe("dressing the map in a Skin", () => {
   });
 
   test("brings the full map's paints back exactly as they were, after the past's", () => {
-    const { map, paints } = recordingMap([]);
+    const { map, paints } = recordingMap();
 
     dressMap(map, inThePast(withoutCanvas), "es");
     const past = JSON.stringify([...paints]);
@@ -284,18 +261,18 @@ describe("dressing the map in a Skin", () => {
 
   test("changes the images the map already holds: the textures, the feet and the ribbon", () => {
     const held = ["parchment", "hatch", "current-position-standing", "footprint-left", "explorer-name-ribbon"];
-    const { map, updated } = recordingMap([...held, "something-else"]);
+    const { map, updated } = mapHolding([...held, "something-else"]);
 
     dressMap(map, inThePast(withoutCanvas), "es");
 
-    expect(updated.sort()).toEqual([...held].sort());
+    expect(updated().sort()).toEqual([...held].sort());
   });
 
   test("leaves alone the images the map doesn't hold yet: it asks for them, in the Skin it has then", () => {
-    const { map, updated } = recordingMap(["parchment"]);
+    const { map, updated } = mapHolding(["parchment"]);
 
     dressMap(map, inThePast(withoutCanvas), "es");
 
-    expect(updated).toEqual(["parchment"]);
+    expect(updated()).toEqual(["parchment"]);
   });
 });

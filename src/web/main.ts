@@ -428,7 +428,7 @@ const editing = startMapEditing({
     document.body.toggleAttribute("data-editing", state.step !== "off");
     editingSheet.show(state);
     showEditCircle(map, state.circle);
-    // Once ignored, the map stays as it was left until the Fog Query tells it anew, rather than showing the zones before.
+    // Once ignored, the map stays as it was left, rather than showing the zones before, until the Fog Query tells it anew.
     if (ignored) shownMap.pointsIgnored();
     shownMap.show(shownNow());
   },

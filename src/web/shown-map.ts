@@ -53,9 +53,9 @@ export interface ShownMap {
   /** The History changed (an Import, Live Exploration, the Settings, a link's kind, Points ignored). */
   historyChanged(): void;
   /**
-   * The Points of the preview shown were ignored: the map keeps the zones it shows until the Fog Query tells them anew,
-   * whatever it is told to show meanwhile, rather than showing those from before. Told before it is told what to show
-   * next, and before the History changed.
+   * The Points of the preview shown were ignored: the zones the map shows are the Full Map's from now on, rather than
+   * those told before, until the Fog Query tells them anew, which may fail. Told before it is told what to show next,
+   * and before the History changed.
    */
   pointsIgnored(): void;
   /** A Gazetteer was loaded, which may name places the map named none of. */
@@ -118,16 +118,33 @@ export function startShownMap(options: {
   time?: ReplayTime;
 }): ShownMap {
   const { map, time = PAGE_TIME } = options;
-  const zones = startZonesAndNames({ ...options, time });
+  /** Whether the parts are being told what to show, and whether the page is to be told after that it can't be as left. */
+  let showing = false;
+  let cantShowOwed = false;
+  const zones = startZonesAndNames({
+    ...options,
+    time,
+    cantShowAsLeft() {
+      if (showing) cantShowOwed = true;
+      else options.cantShowAsLeft();
+    },
+  });
   const marker = startShownMarker({ map, time, drewReplayMarker: options.drewReplayMarker });
   const tone = startTone(options);
   return {
     ...zones,
     ...marker,
     show(shown) {
+      showing = true;
       zones.show(shown);
       marker.show(shown);
       tone.show(shown);
+      showing = false;
+      // Told once every part shows the same: being told, the page may tell what to show anew.
+      if (cantShowOwed) {
+        cantShowOwed = false;
+        options.cantShowAsLeft();
+      }
     },
     speak(language) {
       zones.speak(language);
@@ -185,12 +202,13 @@ function startZonesAndNames(options: {
   let streetNamesFollow = false;
   let namesOnMap: PlaceNames | null = null;
 
-  /** The Full Map's zones in view, as last told, and the requests for them and for its Known Places. */
+  /**
+   * The Full Map's zones in view, as last told, or as ignoring Points has left them since; and the requests for them
+   * and for its Known Places.
+   */
   let fullMapTold: FogQueryResult | null = null;
   const fogRequest = latestRequest<FogQueryResult>();
   const placesRequest = latestRequest<KnownPlaces>();
-  /** Whether the zones on the map are held as they are, once Points were ignored, until the Fog Query tells them. */
-  let zonesHeld = false;
 
   /** The Full Map's zones last worked out as a preview leaves them, or null where it couldn't. */
   let asLeft: { told: FogQueryResult; preview: IgnoringPreview; zones: FogQueryResult | null } | null = null;
@@ -266,7 +284,7 @@ function startZonesAndNames(options: {
     const zonesLeft = shown.kind === "asLeft" && fullMapTold ? zonesLeftBy(fullMapTold, shown.preview) : undefined;
     const cantLeave = zonesLeft === null;
     const zones = zonesLeft ?? fullMapTold;
-    if (zones && zones !== zonesOnMap && !zonesHeld) giveZones(zones, true);
+    if (zones && zones !== zonesOnMap) giveZones(zones, true);
     givePreview(preview ? { preview, asLeft: shown.kind === "asLeft" && !cantLeave } : null);
     if (cantLeave) options.cantShowAsLeft();
   }
@@ -286,7 +304,6 @@ function startZonesAndNames(options: {
       (signal) => options.askFog(view, signal),
       (told) => {
         fullMapTold = told;
-        zonesHeld = false;
         drawToldZones();
       },
     );
@@ -362,7 +379,6 @@ function startZonesAndNames(options: {
   function showPeriod(next: Extract<Shown, { kind: "period" }>, fromFullMap: boolean): void {
     fogRequest.cancel();
     placesRequest.cancel();
-    zonesHeld = false;
     const { period: shownPeriod, settings, namedIn } = next;
     const { period: points } = shownPeriod;
     period = { shown: shownPeriod, fog: periodFog(points, settings), names: periodNames(points.places, points), namedIn };
@@ -415,7 +431,8 @@ function startZonesAndNames(options: {
     },
     historyChanged: askFullMap,
     pointsIgnored() {
-      zonesHeld = true;
+      // The zones told before still count the Points ignored; those the map shows are the nearest to what will be told.
+      if (toldZonesShown() && zonesOnMap) fullMapTold = zonesOnMap;
     },
     gazetteerChanged: askFullMapNames,
     speak(next) {

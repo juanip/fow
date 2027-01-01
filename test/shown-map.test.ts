@@ -465,12 +465,13 @@ describe("going to a Period and back", () => {
 
 describe("previewing ignoring Points", () => {
   /**
-   * A synthetic preview over the Full Map's zones: the Fog would return over their west half, where the Known Place 7
-   * (Corvel) would be lost, and a Leg would join what is left across their east half. Its area can be one the clipping
-   * can't take.
+   * A synthetic preview over the Full Map's zones: the Fog would return over their west half, unless told from and to
+   * which longitude, where the Known Place 7 (Corvel) would be lost, and a Leg would join what is left across their east
+   * half. Its area can be one the clipping can't take.
    */
-  function previewOf(options: { clippable?: boolean } = {}): IgnoringPreview {
-    const returning: Position[][] = [[[100, 0], [100.5, 0], [100.5, 1], [100, 1], [100, 0]]];
+  function previewOf(options: { clippable?: boolean; west?: number; east?: number } = {}): IgnoringPreview {
+    const { west = 100, east = 100.5 } = options;
+    const returning: Position[][] = [[[west, 0], [east, 0], [east, 1], [west, 1], [west, 0]]];
     // A position without its latitude, which the clipping refuses.
     if (options.clippable === false) returning[0]?.splice(4, 0, [100]);
     return {
@@ -692,6 +693,52 @@ describe("previewing ignoring Points", () => {
     expect(exploredOn(page.map)).toEqual(exploredFrom(now));
     expect(namesOn(page.map)).toEqual(["Left"]);
     expect(previewDrawn(page.map)).toEqual({ tint: false, legs: false });
+  });
+
+  test("once the Points are ignored and the new Fog fails, previews ignoring others over the map as it was left", async () => {
+    const page = started();
+    const told = fullMapZones();
+    await page.answerFullMap(told);
+    const ignored = previewOf();
+    page.shownMap.show({ kind: "asLeft", preview: ignored });
+    page.shownMap.pointsIgnored();
+    page.shownMap.show({ kind: "fullMap" });
+    page.shownMap.historyChanged();
+    page.fogs.at(-1)?.fail(new Error("No Fog"));
+    await settle();
+    const left = zonesAsLeft(told, ignored);
+    expect(exploredOn(page.map)).toEqual(exploredFrom(left));
+
+    // Others, in the east quarter of what the first ones left.
+    const others = previewOf({ west: 100.75, east: 101 });
+    page.shownMap.show({ kind: "fullMap", preview: others });
+    expect(mapShows(page.map, left, others)).toEqual(WITH_PREVIEW);
+    page.shownMap.show({ kind: "asLeft", preview: others });
+
+    expect(mapShows(page.map, left, others)).toEqual(AS_LEFT);
+    page.shownMap.show({ kind: "fullMap" });
+    expect(mapShows(page.map, left, others)).toEqual(AS_THEY_ARE);
+  });
+
+  test("shows, whole, what it is told to show anew on telling that what would be left can't be drawn", async () => {
+    let anew: Shown | null = null;
+    const page = started({
+      cantShowAsLeft() {
+        if (anew) page.shownMap.show(anew);
+      },
+    });
+    await page.answerFullMap();
+    await page.showPeriod(walk(3));
+    anew = shownOf(page.mode.state, "es");
+    page.mode.leave();
+    await page.answerFullMap();
+    const tones = page.tones.length;
+
+    page.shownMap.show({ kind: "asLeft", preview: previewOf({ clippable: false }) });
+    page.frame();
+
+    expect(zonesShown(page.map)).toBe("period");
+    expect(page.tones.slice(tones).map((skin) => skin.themeColor)).toEqual([inThePast(cartographer).themeColor]);
   });
 
   test("brings the Full Map back at once on leaving editing, with every Known Place's name, asking for nothing", async () => {
