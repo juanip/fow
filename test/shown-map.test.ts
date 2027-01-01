@@ -10,7 +10,15 @@ import type { KnownPlaces } from "../src/web/known-places.ts";
 import type { Stance } from "../src/web/footprints.ts";
 import type { LatLon } from "../src/web/lat-lon.ts";
 import { periodFog } from "../src/web/period-fog.ts";
-import { startRediscovering, type DayRange, type Rediscovering, type RediscoveringState } from "../src/web/rediscovering.ts";
+import {
+  startRediscovering,
+  type DayRange,
+  type Rediscovering,
+  type RediscoveringState,
+  type ToldPeriod,
+} from "../src/web/rediscovering.ts";
+import type { Settings } from "../src/web/settings.ts";
+import { DEFAULT_SETTINGS } from "../src/server/settings.ts";
 import { startShownMap, type Shown, type ShownMap } from "../src/web/shown-map.ts";
 import { styleFor } from "../src/web/map-layers.ts";
 import { cartographer } from "../src/web/skins/cartographer.ts";
@@ -25,8 +33,8 @@ const GLOBE_RADIUS_METERS = 6_371_009;
 /** Degrees of longitude along the equator, or of latitude anywhere, that `meters` span. */
 const degrees = (meters: number) => (meters / GLOBE_RADIUS_METERS) * (180 / Math.PI);
 
-/** The Settings a Period's zones are worked out with. */
-const SIZES = { sightRadiusMeters: 100, minimumVisibleSizePx: 12 };
+/** The Settings a Period is worked out with, unless told. */
+const SETTINGS: Settings = { ...DEFAULT_SETTINGS, sightRadiusMeters: 100, minimumVisibleSizePx: 12 };
 
 /** The view around where the synthetic Periods lie, on the equator, close enough to tell streets. */
 const CLOSE: View = { west: -0.02, south: -0.02, east: 0.04, north: 0.04, zoom: 14 };
@@ -119,7 +127,7 @@ const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
 /** What the map shows, as told to the module, for the state of rediscovering. */
 function shownOf(state: RediscoveringState, namedIn: Language): Shown {
   return state.shown && state.replay
-    ? { kind: "period", period: state.shown, settings: SIZES, namedIn, replay: state.replay }
+    ? { kind: "period", period: state.shown, namedIn, replay: state.replay }
     : { kind: "fullMap" };
 }
 
@@ -134,7 +142,7 @@ function started(options: { styleLoaded?: boolean; cantShowAsLeft?: () => void; 
   const fogs: Asked<FogQueryResult>[] = [];
   const places: Asked<KnownPlaces>[] = [];
   const names: Asked<readonly PeriodPlace[]>[] = [];
-  const periods: ((period: Period) => void)[] = [];
+  const periods: ((told: ToldPeriod) => void)[] = [];
   /** Where the module told it drew the Replay's marker, each time. */
   const replayMarkerAt: LatLon[] = [];
   /** The tone the module told the page it wears, each time it changed. */
@@ -160,7 +168,7 @@ function started(options: { styleLoaded?: boolean; cantShowAsLeft?: () => void; 
   const mode: Rediscovering = startRediscovering({
     askDays: () => Promise.resolve([]),
     askPeriod: () =>
-      new Promise<Period>((resolve) => {
+      new Promise<ToldPeriod>((resolve) => {
         periods.push(resolve);
       }),
     today: () => "2024-05-20",
@@ -181,13 +189,22 @@ function started(options: { styleLoaded?: boolean; cantShowAsLeft?: () => void; 
     tones,
     shownMap,
     mode,
-    /** Shows this Period, asked for in `language`, as the user does from the dialog, with its days. */
-    async showPeriod(period: Period, days: DayRange = { from: "2024-05-01", to: "2024-05-01" }, language: Language = "es") {
+    periods,
+    /**
+     * Shows this Period, asked for in `language`, as the user does from the dialog, with its days: the server worked it
+     * out with `settings`.
+     */
+    async showPeriod(
+      period: Period,
+      days: DayRange = { from: "2024-05-01", to: "2024-05-01" },
+      language: Language = "es",
+      settings: Settings = SETTINGS,
+    ) {
       askedIn = language;
       mode.open();
       mode.choose(days);
       mode.accept();
-      periods.at(-1)?.(period);
+      periods.at(-1)?.({ period, settings });
       await settle();
     },
     /** Lets a frame come. */
@@ -232,10 +249,10 @@ function givenSince(map: RecordingMap, since: number): { zones: ("fullMap" | "pe
 /** The names of the Known Places the map was last given. */
 const namesOn = (map: RecordingMap) => ((map.data.get("known-places") as KnownPlaces | undefined)?.features ?? []).map((place) => place.properties.name);
 
-/** The Explored Zone a Period clears by `moment`, in `view`, as its own Fog works it out. */
-function exploredAt(period: Period, moment: number, view: View): Feature<MultiPolygon> {
+/** The Explored Zone a Period clears by `moment`, in `view`, as its own Fog works it out with these Settings. */
+function exploredAt(period: Period, moment: number, view: View, settings: Settings = SETTINGS): Feature<MultiPolygon> {
   const mercator = { x0: mercatorX(view.west), y0: mercatorY(view.north), x1: mercatorX(view.east), y1: mercatorY(view.south), zoom: view.zoom };
-  return exploredFrom(periodFog(period, SIZES).zonesAt(mercator, moment));
+  return exploredFrom(periodFog(period, settings).zonesAt(mercator, moment));
 }
 
 /** The Replay of the Period shown. */
@@ -460,6 +477,59 @@ describe("going to a Period and back", () => {
     page.frame();
 
     expect(exploredOn(page.map)).toEqual(exploredAt(period, period.size - 1, CLOSE));
+  });
+});
+
+// #81: a Period kept the Settings the page knew as it was opened, whatever the server worked it out with, and as they
+// changed while it was shown.
+describe("a Period's Settings", () => {
+  /** Other Settings than those a Period is worked out with to begin with: a wider Fog, and fewer Known Places. */
+  const CHANGED: Settings = { ...SETTINGS, sightRadiusMeters: 400, knownCityDistanceMeters: 100 };
+
+  test("draws a Period's Fog with the Settings its Legs and Known Places were worked out with, whatever the page knew", async () => {
+    const page = started();
+    await page.answerFullMap();
+    const period = walk(3);
+    await page.showPeriod(period, undefined, "es", CHANGED);
+    page.frame();
+
+    expect(exploredOn(page.map)).toEqual(exploredAt(period, period.size - 1, CLOSE, CHANGED));
+    expect(exploredOn(page.map)).not.toEqual(exploredAt(period, period.size - 1, CLOSE));
+  });
+
+  test("draws the Period shown again with the new Settings once they change, its Fog and its Known Places, asked for anew", async () => {
+    const page = started();
+    await page.answerFullMap();
+    const period = walk(3);
+    await page.showPeriod(period);
+    page.frame();
+    expect(exploredOn(page.map)).toEqual(exploredAt(period, period.size - 1, CLOSE));
+
+    page.mode.settingsChanged();
+    expect(page.periods).toHaveLength(2);
+    // With a shorter distance for a city, only the first place is known now.
+    const redrawn: Period = { ...walk(3), places: walk(3).places.slice(0, 1) };
+    page.periods.at(-1)?.({ period: redrawn, settings: CHANGED });
+    await settle();
+    page.frame();
+
+    expect(exploredOn(page.map)).toEqual(exploredAt(redrawn, redrawn.size - 1, CLOSE, CHANGED));
+    expect(namesOn(page.map)).toEqual([placeName(0, "es")]);
+  });
+
+  test("still brings the Full Map back at once on leaving a Period being drawn again", async () => {
+    const page = started();
+    await page.answerFullMap();
+    await page.showPeriod(walk(3));
+    page.frame();
+    page.mode.settingsChanged();
+    page.mode.leave();
+    expect(zonesShown(page.map)).toBe("fullMap");
+
+    page.periods.at(-1)?.({ period: walk(3), settings: CHANGED });
+    await settle();
+    page.frame();
+    expect(zonesShown(page.map)).toBe("fullMap");
   });
 });
 

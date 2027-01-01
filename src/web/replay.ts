@@ -72,6 +72,11 @@ export interface Replay {
   readonly jumps: readonly number[];
   /** What it shows at `at`, in replay time: from 0, its first Point, to its length, everything cleared. */
   at(at: number): ReplayMoment;
+  /**
+   * When it first shows `moment`, as `ReplayMoment.moment` tells it, in replay time: a Point's index is when the
+   * marker reaches it, and a fraction of the way on to the next Point that fraction of the time it takes.
+   */
+  timeOf(moment: number): number;
 }
 
 /** Which way one place lies from another, in degrees clockwise from north. */
@@ -181,6 +186,13 @@ export function replayOf(period: Period): Replay {
     length,
     dayStarts,
     jumps,
+    timeOf(moment) {
+      const wanted = Math.max(0, Math.min(size - 1, moment));
+      const reached = Math.floor(wanted);
+      const from = reachedAt[reached] ?? 0;
+      const to = reached + 1 < size ? (reachedAt[reached + 1] ?? from) : from;
+      return from + (wanted - reached) * (to - from);
+    },
     at(wanted) {
       const at = Math.max(0, Math.min(length, wanted));
       const reached = reachedBy(at);

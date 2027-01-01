@@ -16,7 +16,7 @@ import {
   showZones,
   type PreviewShown,
 } from "./map-layers.ts";
-import { periodFog, type FogSizes, type MercatorView, type PeriodFog } from "./period-fog.ts";
+import { periodFog, type MercatorView, type PeriodFog } from "./period-fog.ts";
 import { periodNames, type PeriodNames, type PlaceNames } from "./period-names.ts";
 import { PAGE_TIME, type DayRange, type ReplayState, type ReplayTime, type ShownPeriod } from "./rediscovering.ts";
 import { startShownMarker, type Marker } from "./shown-marker.ts";
@@ -28,8 +28,8 @@ export type { Marker };
 /**
  * What the map shows, always whole, one of three things: the Full Map, with the preview of ignoring Points told while
  * editing the map, if any, drawn over it as it is; the map as ignoring the Points of a preview would leave it; or a
- * Period at a moment of its Replay, with the Settings in force its zones are worked out with and the language its
- * places were named in when the API told it.
+ * Period at a moment of its Replay, with the language its places were named in when the API told it. A Period's zones
+ * are worked out with the Settings it was told with, those its Legs and Known Places were worked out with.
  */
 export type Shown =
   | { readonly kind: "fullMap"; readonly preview?: IgnoringPreview }
@@ -37,7 +37,6 @@ export type Shown =
   | {
       readonly kind: "period";
       readonly period: ShownPeriod;
-      readonly settings: FogSizes;
       readonly namedIn: Language;
       readonly replay: ReplayState;
     };
@@ -46,8 +45,8 @@ export type Shown =
 export interface ShownMap {
   /**
    * Shows this on the map, in its tone. Told the same again, nothing changes; told another thing, only what differs
-   * does. A Period is the same as long as it is the same `ShownPeriod`: its Settings and its language are those it was
-   * first told with. A preview is the same as long as it is the same `IgnoringPreview`.
+   * does. A Period is the same as long as it is the same `ShownPeriod`: its language is the one it was first told
+   * with. Drawn again with other Settings, it is another `ShownPeriod`. A preview is the same as long as it is the same `IgnoringPreview`.
    */
   show(shown: Shown): void;
   /** The History changed (an Import, Live Exploration, the Settings, a link's kind, Points ignored). */
@@ -379,8 +378,8 @@ function startZonesAndNames(options: {
   function showPeriod(next: Extract<Shown, { kind: "period" }>, fromFullMap: boolean): void {
     fogRequest.cancel();
     placesRequest.cancel();
-    const { period: shownPeriod, settings, namedIn } = next;
-    const { period: points } = shownPeriod;
+    const { period: shownPeriod, namedIn } = next;
+    const { period: points, settings } = shownPeriod;
     period = { shown: shownPeriod, fog: periodFog(points, settings), names: periodNames(points.places, points), namedIn };
     // None of the Full Map's names, nor of its preview, stays while the Period's are worked out.
     if (fromFullMap && styleLoaded) {

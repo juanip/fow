@@ -41,7 +41,7 @@ import { markerAt, showEditCircle, styleFor } from "./map-layers.ts";
 import { showTexts } from "./page-texts.ts";
 import { boundsOf } from "./period-fog.ts";
 import { setUpRediscoverView } from "./rediscover-view.ts";
-import { fetchDaysWithPoints, fetchPeriod, PeriodRequestFailed, startRediscovering, type ShownPeriod } from "./rediscovering.ts";
+import { fetchDaysWithPoints, fetchPeriod, startRediscovering, type ShownPeriod } from "./rediscovering.ts";
 import { setUpPanels } from "./panels.ts";
 import { setUpPendingBar } from "./pending-bar.ts";
 import { startPendingChanges, type ValueStore } from "./pending-changes.ts";
@@ -297,7 +297,7 @@ const shownMap = startShownMap({
   language,
   askFog: fetchFog,
   askKnownPlaces: fetchKnownPlaces,
-  askPeriodNames: async (days, asked, signal) => (await fetchPeriod(days, asked, signal)).places,
+  askPeriodNames: async (days, asked, signal) => (await fetchPeriod(days, asked, signal)).period.places,
   // Geometry the clipping can't take: editing shows the map as it is, as the shown map already does.
   cantShowAsLeft() {
     editing.showAsLeft(false);
@@ -506,26 +506,6 @@ document.addEventListener("keydown", (event) => {
 // Exploration goes on recording, and what it records shows once back on the full map. The Period is kept in memory
 // only: reloading the page opens the full map.
 const rediscoverButton = required("#journal .rediscover");
-/** The Settings in force, as the server last told them: what the zones of a Period follow. */
-let settingsInForce: Settings | null = null;
-
-/**
- * The Settings in force, asked for again if they aren't known yet: a Period is shown only with them. Failing to have
- * them fails as asking for the Period does.
- */
-async function knownSettings(): Promise<Settings> {
-  if (settingsInForce) return settingsInForce;
-  try {
-    settingsInForce = await fetchSettings();
-  } catch (error) {
-    throw new PeriodRequestFailed(
-      error instanceof SettingsFailed && error.status !== null
-        ? { reason: "failed", status: error.status }
-        : { reason: "unreachable" },
-    );
-  }
-  return settingsInForce;
-}
 /** The Period the page last followed. */
 let periodFollowed: ShownPeriod | null = null;
 /** The language each Period's places were named in when the API told it. */
@@ -538,7 +518,7 @@ function periodShown(): boolean {
 
 /**
  * What the map shows as rediscovering and editing the map now ask, never both on at once: a Period alone, with the
- * Settings in force; the map as ignoring the Points chosen would leave it; or the Full Map, with the preview of
+ * Settings it was worked out with; the map as ignoring the Points chosen would leave it; or the Full Map, with the preview of
  * ignoring them, if told.
  */
 function shownNow(): Shown {
@@ -548,9 +528,7 @@ function shownNow(): Shown {
     if (preview.status !== "told") return { kind: "fullMap" };
     return preview.asLeft ? { kind: "asLeft", preview: preview.told } : { kind: "fullMap", preview: preview.told };
   }
-  // A Period is told only once the Settings are known (see `knownSettings`).
-  if (!settingsInForce) throw new Error("A Period is shown before the Settings are known");
-  return { kind: "period", period: shown, settings: settingsInForce, namedIn: periodLanguages.get(shown.period) ?? language, replay };
+  return { kind: "period", period: shown, namedIn: periodLanguages.get(shown.period) ?? language, replay };
 }
 
 /** The room the bar takes at the map's foot, in pixels, for framing what lies above it. */
@@ -580,6 +558,9 @@ function followRediscovering(): void {
   if (shown === periodFollowed) return;
   const before = periodFollowed;
   periodFollowed = shown;
+  // The same Period drawn again, with other Settings: the map stays where it is, the focus where it was, and the map
+  // goes on following the Replay's marker, if it did.
+  if (shown && before?.showing === shown.showing) return;
   stopFollowingReplay();
   document.body.toggleAttribute("data-rediscovering", shown !== null);
   if (shown) {
@@ -592,6 +573,10 @@ function followRediscovering(): void {
     // The Journal, where the dialog was opened from, gives way to the bar: the focus goes to its play button. A Period
     // changed from the bar leaves it on the bar.
     if (!before) required("#period-bar .play").focus();
+  } else if (required("#period-bar").contains(document.activeElement)) {
+    // Left with no Points that count once drawn again with other Settings: the bar goes, and the focus goes back to the
+    // Journal's flap, as on leaving.
+    required('#drawer .flap[data-panel="journal"]').focus();
   }
 }
 
@@ -608,9 +593,9 @@ function stopFollowingReplay(): void {
 const rediscovering = startRediscovering({
   async askPeriod(days, signal) {
     const asked = language;
-    const [period] = await Promise.all([fetchPeriod(days, asked, signal), knownSettings()]);
-    periodLanguages.set(period, asked);
-    return period;
+    const told = await fetchPeriod(days, asked, signal);
+    periodLanguages.set(told.period, asked);
+    return told;
   },
   askDays: fetchDaysWithPoints,
   today: () => dayOf(new Date()),
@@ -709,8 +694,9 @@ const settingsStore: ValueStore<PanelValues, SettingName> = {
     storing("settings", (error) => (error instanceof SettingsFailed ? error.status : undefined), async () => {
       // Every Setting is known before any can be changed.
       const settings = await saveSettings({ ...(inForce as Settings), ...changes });
-      settingsInForce = settings;
       redrawFromHistory();
+      // The server answers once it works out Periods with them: the Period shown is drawn again with them.
+      rediscovering.settingsChanged();
       return settings;
     }),
 };
@@ -810,7 +796,6 @@ panels.onChange((open, before) => {
 });
 fetchSettings()
   .then((settings) => {
-    settingsInForce = settings;
     pendingChanges.know(settings);
   })
   .catch(console.error);

@@ -656,12 +656,15 @@ export async function buildApp(options: AppOptions): Promise<App> {
   app.get("/api/period-days", async () => ({ days: await daysWithPoints(pool, settings) }));
 
   // The Period of the days given, both included: its Points and what joins them, as if they were the only ones of the
-  // History, and the Known Places they make, named in the language asked for, written compactly. It may be the whole History: compressed, if the client takes it so.
+  // History, and the Known Places they make, named in the language asked for, written compactly, with the Settings it
+  // was worked out with, for the page to draw its Fog with the same. Those are the Settings in force as it is asked:
+  // while a change of them is being applied, those before. It may be the whole History: compressed, if the client takes it so.
   app.get<{ Querystring: { from: string; to: string; lang: NameLanguage } }>("/api/period", { schema: periodSchema }, async (request, reply) => {
     const { from, to, lang } = request.query;
     if (!isDay(from) || !isDay(to)) return reply.code(400).send({ error: "A Period's days must be days of the calendar" });
     if (from > to) return reply.code(400).send({ error: "A Period can't end before it starts" });
-    const body = JSON.stringify(await periodOf(pool, settings, { from, to }, lang));
+    const workedOutWith = settings;
+    const body = JSON.stringify({ ...(await periodOf(pool, workedOutWith, { from, to }, lang)), settings: workedOutWith });
     reply.type("application/json").header("vary", "accept-encoding");
     if (!takesGzip(request.headers["accept-encoding"])) return reply.send(body);
     return reply.header("content-encoding", "gzip").send(await gzipped(body));

@@ -11,6 +11,7 @@ import {
   type DayRange,
 } from "./period-choice.ts";
 import { replayOf, speedsFor, type DayStart, type Replay, type ReplayMoment } from "./replay.ts";
+import type { Settings } from "./settings.ts";
 
 export type { DayRange };
 
@@ -36,8 +37,8 @@ export class PeriodRequestFailed extends Error {
   }
 }
 
-/** The Period of these days, as the API tells it, its places named in `language`. */
-export async function fetchPeriod(days: DayRange, language: Language, signal: AbortSignal): Promise<Period> {
+/** The Period of these days, as the API tells it, its places named in `language`, and the Settings it was worked out with. */
+export async function fetchPeriod(days: DayRange, language: Language, signal: AbortSignal): Promise<ToldPeriod> {
   const query = new URLSearchParams({ from: days.from, to: days.to, lang: language });
   let response: Response;
   try {
@@ -47,7 +48,8 @@ export async function fetchPeriod(days: DayRange, language: Language, signal: Ab
     throw new PeriodRequestFailed({ reason: "unreachable" });
   }
   if (!response.ok) throw new PeriodRequestFailed({ reason: "failed", status: response.status });
-  return expandPeriod((await response.json()) as CompactPeriod);
+  const { settings, ...period } = (await response.json()) as CompactPeriod & { settings: Settings };
+  return { period: expandPeriod(period), settings };
 }
 
 /**
@@ -60,10 +62,22 @@ export type PeriodProblem =
   | { reason: "empty" }
   | { reason: "failed"; failure: RequestFailure };
 
-/** A Period shown on the map, and the days it was asked for. */
-export interface ShownPeriod {
-  days: DayRange;
-  period: Period;
+/**
+ * A Period as the API tells it, and the Settings its Legs, Inferred Legs and Known Places were worked out with: its Fog
+ * is drawn with the same, whatever Settings the page knows.
+ */
+export interface ToldPeriod {
+  readonly period: Period;
+  readonly settings: Settings;
+}
+
+/**
+ * A Period shown on the map, the days it was asked for, and which showing of a Period it is: the same while it is drawn
+ * again, with other Settings, and another for the days accepted from the dialog, the same days included.
+ */
+export interface ShownPeriod extends ToldPeriod {
+  readonly days: DayRange;
+  readonly showing: number;
 }
 
 /**
@@ -160,6 +174,14 @@ export interface Rediscovering {
   widen(day: string): void;
   /** The user asked to see the days chosen: their Period is asked for, and shown once told, if it has Points. */
   accept(): void;
+  /**
+   * The Settings in force changed, and the server works out Periods with them now: the Period shown, or being asked
+   * for, is asked for again, and shown with them once told. Drawn again, the Period keeps its Replay's place while its
+   * Points are the same: the same moment, playing or not, held or not, at the same speed; once they change, its Replay
+   * starts over, as when it opens. A Period left with no Points that count gives way to the Full Map; one that can't be
+   * had again stays as it was.
+   */
+  settingsChanged(): void;
   /** The dialog closed without seeing new days: what was on the map stays. */
   close(): void;
   /** The user left: the full map comes back, and everything but the days chosen is dropped. */
@@ -180,6 +202,15 @@ export interface Rediscovering {
   faster(): void;
 }
 
+/** Whether two Periods have the same Points: the same places at the same moments, in the same order. */
+function samePoints(one: Period, other: Period): boolean {
+  if (one.size !== other.size) return false;
+  for (let index = 0; index < one.size; index++) {
+    if (one.lat[index] !== other.lat[index] || one.lon[index] !== other.lon[index] || one.time[index] !== other.time[index]) return false;
+  }
+  return true;
+}
+
 /** The day `days` before `day`, both as `YYYY-MM-DD`. */
 function daysBefore(day: string, days: number): string {
   const time = Date.parse(`${day}T00:00:00Z`);
@@ -192,12 +223,14 @@ function daysBefore(day: string, days: number): string {
  * the map, and keeps everything in memory only: reloading the page starts it off.
  *
  * An answer for days changed since, or once the dialog closed or the user left, is dropped, and its request cancelled.
+ * So is the Period shown being asked for again once the user leaves or other days are shown, though not while the
+ * dialog is only open over it, nor while other days are asked for.
  *
  * A Period opens all cleared, its Replay paused at its end. While it plays, the Replay moves on at every frame `time`
  * gives (the page's, unless told), by the time gone since the frame before, at its speed, and stops at its end.
  */
 export function startRediscovering(options: {
-  askPeriod: (days: DayRange, signal: AbortSignal) => Promise<Period>;
+  askPeriod: (days: DayRange, signal: AbortSignal) => Promise<ToldPeriod>;
   askDays: (signal: AbortSignal) => Promise<DayCount[]>;
   today: () => string;
   onChange?: () => void;
@@ -218,8 +251,12 @@ export function startRediscovering(options: {
   let cancelFrame: (() => void) | null = null;
   let lastFrame = 0;
   let opened = false;
-  /** The request for the Period last asked for, if it hasn't been answered. */
-  let request: AbortController | null = null;
+  /** The request for the Period last asked for, and the days it asks for, if it hasn't been answered. */
+  let request: { controller: AbortController; days: DayRange } | null = null;
+  /** The request for the Period shown, being asked for again with other Settings, if it hasn't been answered. */
+  let redrawing: AbortController | null = null;
+  /** How many Periods have been shown: the showing of the last. */
+  let showings = 0;
   /** The request for the days with Points, if it hasn't been answered. */
   let daysRequest: AbortController | null = null;
   /** Whether the days in the dialog are the ones it came with, which the user hasn't chosen or asked for yet. */
@@ -231,8 +268,14 @@ export function startRediscovering(options: {
   };
 
   const cancel = () => {
-    request?.abort();
+    request?.controller.abort();
     request = null;
+  };
+
+  /** The Period shown is no longer to be drawn again: its request is cancelled. */
+  const cancelRedrawing = () => {
+    redrawing?.abort();
+    redrawing = null;
   };
 
   /** The days with Points are no longer wanted: what was asking goes back to not being known. */
@@ -318,26 +361,29 @@ export function startRediscovering(options: {
     cancel();
     suggested = false;
     const controller = new AbortController();
-    request = controller;
+    request = { controller, days };
     update({ asking: true, problem: null });
     const stillWanted = () => {
-      if (request !== controller) return false;
+      if (request?.controller !== controller) return false;
       request = null;
       return true;
     };
     askPeriod(days, controller.signal).then(
-      (period) => {
+      (told) => {
         if (!stillWanted()) return;
-        if (period.size === 0) {
+        if (told.period.size === 0) {
           update({ asking: false, problem: { reason: "empty" } });
           return;
         }
+        // The Period told takes the place of the one shown: drawing that again is no longer wanted.
+        cancelRedrawing();
         stopFrames();
-        replay = replayOf(period);
+        replay = replayOf(told.period);
+        showings += 1;
         update({
           step: "shown",
           asking: false,
-          shown: { days, period },
+          shown: { ...told, days, showing: showings },
           replay: replayAt(replay.length, false, speedsFor(replay.length)),
         });
       },
@@ -345,6 +391,44 @@ export function startRediscovering(options: {
         if (!stillWanted()) return;
         const failure = reason instanceof PeriodRequestFailed ? reason.failure : { reason: "unreachable" as const };
         update({ asking: false, problem: { reason: "failed", failure } });
+      },
+    );
+  };
+
+  /** Asks for the Period shown again, and shows it with the Settings it is told with, keeping what it can of its Replay. */
+  const redraw = (shown: ShownPeriod) => {
+    cancelRedrawing();
+    const controller = new AbortController();
+    redrawing = controller;
+    askPeriod(shown.days, controller.signal).then(
+      (told) => {
+        if (redrawing !== controller) return;
+        redrawing = null;
+        const before = state.replay;
+        stopFrames();
+        if (told.period.size === 0) {
+          replay = null;
+          // The dialog open over the Period stays open, over the Full Map.
+          update({ step: state.step === "choosing" ? "choosing" : "off", shown: null, replay: null });
+          return;
+        }
+        replay = replayOf(told.period);
+        const startingSpeeds = speedsFor(replay.length);
+        let next = replayAt(replay.length, false, startingSpeeds);
+        if (before && samePoints(shown.period, told.period)) {
+          const at = replay.timeOf(before.moment);
+          // The same speed, if the Replay still has it; else the one it would start at.
+          const speedStep = startingSpeeds.speeds.indexOf(before.speeds[before.speedStep] ?? Number.NaN);
+          const speeds = speedStep < 0 ? startingSpeeds : { speeds: startingSpeeds.speeds, speedStep };
+          const playing = before.playing && at < replay.length;
+          next = replayAt(at, playing, speeds, before.held);
+          if (playing && !before.held) nextFrame();
+        }
+        update({ shown: { ...told, days: shown.days, showing: shown.showing }, replay: next });
+      },
+      () => {
+        // Drawn with the Settings before, the Period still agrees with itself: it stays as it was.
+        if (redrawing === controller) redrawing = null;
       },
     );
   };
@@ -398,9 +482,16 @@ export function startRediscovering(options: {
       cancel();
       update({ step: state.shown ? "shown" : "off", asking: false, problem: null, ...cancelDays() });
     },
+    settingsChanged() {
+      // The Period being asked for may be worked out with the Settings before. It may never be shown, too: the Period
+      // shown is drawn again meanwhile, until the other takes its place.
+      if (request) ask(request.days);
+      if (state.shown) redraw(state.shown);
+    },
     leave() {
       if (state.step === "off") return;
       cancel();
+      cancelRedrawing();
       stopFrames();
       replay = null;
       update({ step: "off", asking: false, problem: null, shown: null, replay: null, ...cancelDays() });

@@ -228,6 +228,20 @@ describe("A Period", () => {
     expect((await askPeriod(app, "2024-05-01", "2024-05-01")).legs).toEqual([leg("transit", [0, 0], [0, 3_000])]);
   });
 
+  // #81: the page drew a Period's Fog with the Settings it knew, and its Legs and Known Places came with the server's.
+  it("tells the Settings it was worked out with, those in force once changed", async () => {
+    app = await buildApp({ databaseUrl, settings: { ...DEFAULT_SETTINGS, sightRadiusMeters: 150 } });
+    await travel(app, at(0, 0, "2024-05-01T10:00:00.000-03:00"), at(0, 3_000, "2024-05-01T10:10:00.000-03:00"));
+    const told = async () => (await sendPeriod(app as App, { from: "2024-05-01", to: "2024-05-01" })).json<{ settings: unknown }>().settings;
+    expect(await told()).toEqual({ ...DEFAULT_SETTINGS, sightRadiusMeters: 150 });
+
+    const changed = { ...DEFAULT_SETTINGS, sightRadiusMeters: 400, knownCityDistanceMeters: 5_000 };
+    const response = await app.inject({ method: "PUT", url: "/api/settings", payload: changed });
+    expect(response.statusCode, response.body).toBe(200);
+
+    expect(await told()).toEqual(changed);
+  });
+
   it("without Points answers empty, in an empty History too", async () => {
     const server = await start();
     expect(await askPeriod(server, "2024-05-01", "2024-05-31")).toEqual({ points: [], legs: [] });

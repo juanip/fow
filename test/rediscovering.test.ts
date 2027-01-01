@@ -1,17 +1,31 @@
 import { describe, expect, test } from "vitest";
 import { expandPeriod, type Period } from "../src/shared/period.ts";
 import type { DayCount } from "../src/web/period-choice.ts";
-import { PeriodRequestFailed, startRediscovering, type DayRange, type Rediscovering } from "../src/web/rediscovering.ts";
+import {
+  PeriodRequestFailed,
+  startRediscovering,
+  type DayRange,
+  type Rediscovering,
+  type ToldPeriod,
+} from "../src/web/rediscovering.ts";
+import type { Settings } from "../src/web/settings.ts";
+import { DEFAULT_SETTINGS } from "../src/server/settings.ts";
 
 /** Lets every promise pending settle: the server's answers, and what the mode does with them. */
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
 
-/** A Period of `size` Points, joined one after the other by Legs. */
-function periodOf(size: number): Period {
+/** The Settings the Periods are worked out with, unless told. */
+const SETTINGS: Settings = DEFAULT_SETTINGS;
+
+/**
+ * A Period of `size` Points, a minute apart, each `apart` millionths of a degree north and east of the one before (100:
+ * about 15 m), joined one after the other by Legs.
+ */
+function periodOf(size: number, apart = 100): Period {
   return expandPeriod({
     points: {
-      lat: Array.from({ length: size }, (_, index) => (index === 0 ? -34_603_700 : 100)),
-      lon: Array.from({ length: size }, (_, index) => (index === 0 ? -58_381_600 : 100)),
+      lat: Array.from({ length: size }, (_, index) => (index === 0 ? -34_603_700 : apart)),
+      lon: Array.from({ length: size }, (_, index) => (index === 0 ? -58_381_600 : apart)),
       time: Array.from({ length: size }, (_, index) => (index === 0 ? 1_714_568_400 : 60)),
     },
     days: { first: size > 0 ? [0] : [], day: size > 0 ? ["2024-05-01"] : [] },
@@ -30,17 +44,18 @@ class FakeServer {
   readonly requests: {
     days: DayRange;
     signal: AbortSignal;
-    answer: (period: Period) => Promise<void>;
+    /** Answers with this Period, worked out with these Settings. */
+    answer: (period: Period, settings?: Settings) => Promise<void>;
     fail: (reason: Error) => Promise<void>;
   }[] = [];
 
   askPeriod = (days: DayRange, signal: AbortSignal) =>
-    new Promise<Period>((resolve, reject) => {
+    new Promise<ToldPeriod>((resolve, reject) => {
       this.requests.push({
         days,
         signal,
-        answer: async (period) => {
-          resolve(period);
+        answer: async (period, settings = SETTINGS) => {
+          resolve({ period, settings });
           await settle();
         },
         fail: async (reason) => {
@@ -518,5 +533,204 @@ describe("Changing the Period from the bar", () => {
 
     expect(mode.state).toMatchObject({ step: "choosing", problem: { reason: "empty" } });
     expect(mode.state.shown).toBe(shown);
+  });
+});
+
+// #81: a Period kept the Settings it was opened with, as they changed while it was shown.
+describe("Drawing the Period shown again, as the Settings change", () => {
+  const DAYS: DayRange = { from: "2024-05-01", to: "2024-05-02" };
+  /** Other Settings than those the Period was first worked out with. */
+  const WIDER: Settings = { ...SETTINGS, sightRadiusMeters: 400 };
+  /** A walk of 5 Points, each stretch of it taking a minute of the Replay: 4 minutes in all. */
+  const walk = () => periodOf(5, 1000);
+
+  async function showingWalk() {
+    const started = start();
+    started.mode.open();
+    started.mode.choose(DAYS);
+    started.mode.accept();
+    await started.server.request.answer(walk());
+    return started;
+  }
+
+  test("asks for the Period shown again, the same days, and shows it with the Settings it was worked out with", async () => {
+    const { server, mode } = await showingWalk();
+    const before = mode.state.shown;
+    mode.settingsChanged();
+
+    expect(server.requests).toHaveLength(2);
+    expect(server.request.days).toEqual(DAYS);
+    // Meanwhile the Period stays as it is, and the dialog is told of nothing being prepared.
+    expect(mode.state).toMatchObject({ step: "shown", asking: false, problem: null });
+    expect(mode.state.shown).toBe(before);
+
+    const period = walk();
+    await server.request.answer(period, WIDER);
+    expect(mode.state).toMatchObject({ step: "shown", asking: false, shown: { days: DAYS, period, settings: WIDER } });
+    expect(mode.state.shown).not.toBe(before);
+  });
+
+  test("is still the same showing of a Period once it is drawn again, and not once other days are accepted", async () => {
+    const { server, mode } = await showingWalk();
+    const first = mode.state.shown?.showing;
+    mode.settingsChanged();
+    await server.request.answer(walk(), WIDER);
+    expect(mode.state.shown?.showing).toBe(first);
+
+    mode.open();
+    mode.choose({ from: "2024-04-01", to: "2024-04-02" });
+    mode.accept();
+    await server.request.answer(walk());
+    expect(mode.state.shown?.showing).not.toBe(first);
+  });
+
+  test("keeps the Replay's place while the Points are the same: the same moment of the Period, playing on, at its speed", async () => {
+    const { server, mode } = await showingWalk();
+    mode.faster();
+    // Half way from the third Point to the fourth.
+    mode.seek(150_000);
+    mode.play();
+    const { speedStep } = mode.state.replay ?? {};
+    expect(mode.state.replay?.moment).toBe(2.5);
+    mode.settingsChanged();
+
+    // The Legs changed: nothing joins the first two Points any more, a stretch that now takes no time.
+    const joinedLess = walk();
+    await server.request.answer({ ...joinedLess, legs: joinedLess.legs.slice(1) }, WIDER);
+
+    expect(mode.state.replay).toMatchObject({ moment: 2.5, at: 90_000, length: 180_000, playing: true, speedStep });
+  });
+
+  test("starts the Replay over, as a Period opens, once the Points change", async () => {
+    const { server, mode } = await showingWalk();
+    mode.seek(150_000);
+    mode.play();
+    mode.settingsChanged();
+
+    // The accuracy threshold leaves out the last Point, say.
+    await server.request.answer(periodOf(4, 1000), WIDER);
+    expect(mode.state.replay).toMatchObject({ moment: 3, at: 180_000, length: 180_000, playing: false, held: false });
+  });
+
+  test("asks again for the Period being asked for, whose answer may be worked out with the Settings before", async () => {
+    const { server, mode } = start();
+    mode.open();
+    mode.choose(DAYS);
+    mode.accept();
+    const first = server.request;
+    mode.settingsChanged();
+
+    expect(first.signal.aborted).toBe(true);
+    expect(server.requests).toHaveLength(2);
+    expect(server.request.days).toEqual(DAYS);
+    expect(mode.state).toMatchObject({ step: "choosing", asking: true });
+    await first.answer(walk());
+    expect(mode.state.shown).toBeNull();
+
+    await server.request.answer(walk(), WIDER);
+    expect(mode.state).toMatchObject({ step: "shown", shown: { settings: WIDER } });
+  });
+
+  test("asks for nothing while no Period is shown nor asked for", async () => {
+    const { server, mode, changes } = start();
+    mode.settingsChanged();
+    mode.open();
+    await server.dayRequest.answer(SOME_DAYS);
+    const told = changes();
+    mode.settingsChanged();
+
+    expect(server.requests).toEqual([]);
+    expect(changes()).toBe(told);
+  });
+
+  test("asks only for the Settings last changed to, as they change again", async () => {
+    const { server, mode } = await showingWalk();
+    mode.settingsChanged();
+    const first = server.request;
+    mode.settingsChanged();
+
+    expect(first.signal.aborted).toBe(true);
+    expect(server.requests).toHaveLength(3);
+    await first.answer(walk(), SETTINGS);
+    await server.request.answer(walk(), WIDER);
+    expect(mode.state.shown?.settings).toEqual(WIDER);
+  });
+
+  test("keeps drawing the Period again while the dialog over it changes its days, and drops it once others are shown", async () => {
+    const { server, mode } = await showingWalk();
+    mode.settingsChanged();
+    const again = server.request;
+    mode.open();
+    mode.choose({ from: "2024-04-01", to: "2024-04-02" });
+    mode.close();
+    expect(again.signal.aborted).toBe(false);
+    await again.answer(walk(), WIDER);
+    expect(mode.state).toMatchObject({ step: "shown", shown: { days: DAYS, settings: WIDER } });
+
+    mode.settingsChanged();
+    const dropped = server.request;
+    mode.open();
+    mode.choose({ from: "2024-04-01", to: "2024-04-02" });
+    mode.accept();
+    expect(dropped.signal.aborted).toBe(false);
+    await server.request.answer(walk());
+    expect(dropped.signal.aborted).toBe(true);
+    await dropped.answer(walk(), SETTINGS);
+    expect(mode.state).toMatchObject({ step: "shown", shown: { days: { from: "2024-04-01", to: "2024-04-02" } } });
+  });
+
+  test("draws the Period shown again too while other days are asked for, as they may never be shown", async () => {
+    const { server, mode } = await showingWalk();
+    mode.open();
+    mode.choose({ from: "2024-04-01", to: "2024-04-02" });
+    mode.accept();
+    mode.settingsChanged();
+
+    const asked = server.requests.slice(2).map((request) => request.days);
+    expect(asked).toEqual(expect.arrayContaining([{ from: "2024-04-01", to: "2024-04-02" }, DAYS]));
+    const other = server.requests.find((request, index) => index >= 2 && request.days.from === "2024-04-01");
+    const again = server.requests.find((request, index) => index >= 2 && request.days.from === DAYS.from);
+    await other?.fail(new PeriodRequestFailed({ reason: "unreachable" }));
+    await again?.answer(walk(), WIDER);
+    mode.close();
+
+    expect(mode.state).toMatchObject({ step: "shown", shown: { days: DAYS, settings: WIDER } });
+  });
+
+  test("drops the Period drawn again once it is left: the Full Map stays", async () => {
+    const { server, mode } = await showingWalk();
+    mode.settingsChanged();
+    const again = server.request;
+    mode.leave();
+
+    expect(again.signal.aborted).toBe(true);
+    await again.answer(walk(), WIDER);
+    expect(mode.state).toMatchObject({ step: "off", shown: null, replay: null });
+  });
+
+  test("keeps the Period as it was when it can't be had again", async () => {
+    const { server, mode } = await showingWalk();
+    const { shown, replay } = mode.state;
+    mode.settingsChanged();
+    await server.request.fail(new PeriodRequestFailed({ reason: "unreachable" }));
+
+    expect(mode.state).toMatchObject({ step: "shown", problem: null });
+    expect(mode.state.shown).toBe(shown);
+    expect(mode.state.replay).toBe(replay);
+  });
+
+  test("leaves for the Full Map once the Period has no Points that count, with the dialog over it still open", async () => {
+    const { server, mode } = await showingWalk();
+    mode.settingsChanged();
+    await server.request.answer(periodOf(0), WIDER);
+    expect(mode.state).toMatchObject({ step: "off", shown: null, replay: null });
+
+    const other = await showingWalk();
+    other.mode.settingsChanged();
+    other.mode.open();
+    await other.server.request.answer(periodOf(0), WIDER);
+    expect(other.mode.state).toMatchObject({ step: "choosing", shown: null, replay: null });
+    other.mode.close();
+    expect(other.mode.state.step).toBe("off");
   });
 });

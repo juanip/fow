@@ -1,7 +1,8 @@
 import { describe, expect, test } from "vitest";
 import { compactPeriod, expandPeriod, type Period, type PeriodLeg } from "../src/shared/period.ts";
 import type { ZoneKind } from "../src/shared/zone-kind.ts";
-import { startRediscovering, type Rediscovering, type ReplayState } from "../src/web/rediscovering.ts";
+import { DEFAULT_SETTINGS } from "../src/server/settings.ts";
+import { startRediscovering, type Rediscovering, type ReplayState, type ToldPeriod } from "../src/web/rediscovering.ts";
 import { MINUTE, HOUR, DAY, jumpedBetween } from "../src/web/replay.ts";
 import { FakeTime } from "./support/fake-time.ts";
 
@@ -53,11 +54,11 @@ const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
 /** The mode, with this Period shown, as it opens. */
 async function shown(period: Period): Promise<{ mode: Rediscovering; time: FakeTime; replay: () => ReplayState }> {
   const time = new FakeTime();
-  const answers: ((period: Period) => void)[] = [];
+  const answers: ((told: ToldPeriod) => void)[] = [];
   const mode = startRediscovering({
     askDays: () => Promise.resolve([]),
     askPeriod: () =>
-      new Promise<Period>((resolve) => {
+      new Promise<ToldPeriod>((resolve) => {
         answers.push(resolve);
       }),
     today: () => "2024-05-20",
@@ -66,7 +67,7 @@ async function shown(period: Period): Promise<{ mode: Rediscovering; time: FakeT
   mode.open();
   mode.choose({ from: "2024-05-01", to: "2024-05-01" });
   mode.accept();
-  answers.at(-1)?.(period);
+  answers.at(-1)?.({ period, settings: DEFAULT_SETTINGS });
   await settle();
   const replay = () => {
     const { replay } = mode.state;
@@ -492,7 +493,7 @@ describe("Moving through the Replay", () => {
 
   test("does nothing before a Period is shown", () => {
     const mode = startRediscovering({
-      askPeriod: () => new Promise<Period>(() => undefined),
+      askPeriod: () => new Promise<ToldPeriod>(() => undefined),
       askDays: () => Promise.resolve([]),
       today: () => "2024-05-20",
     });
@@ -615,7 +616,7 @@ describe("Changing the Replay's speed", () => {
 
   test("does nothing before a Period is shown", () => {
     const mode = startRediscovering({
-      askPeriod: () => new Promise<Period>(() => undefined),
+      askPeriod: () => new Promise<ToldPeriod>(() => undefined),
       askDays: () => Promise.resolve([]),
       today: () => "2024-05-20",
     });
