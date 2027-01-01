@@ -1,4 +1,4 @@
-import { apiRequest, failureOf, RequestFailed, type RequestFailure } from "./api-request.ts";
+import { apiRequest, failureOf, RequestFailed, type Method, type RequestFailure } from "./api-request.ts";
 import type { Texts } from "./i18n/texts.ts";
 import type { PendingChanges, PendingState } from "./pending-changes.ts";
 import { pendingMark } from "./pending-mark.ts";
@@ -74,7 +74,7 @@ export type LinkFailure = RequestFailure | { reason: "aliasTaken" } | { reason: 
 
 /** A request to the API about the Connectors. */
 export interface ConnectorRequest {
-  method: "POST" | "PUT" | "DELETE";
+  method: Exclude<Method, "GET">;
   url: string;
   body?: Record<string, unknown>;
 }
@@ -144,7 +144,7 @@ export function linkFailureFor(status: number): LinkFailure {
   return { reason: "failed", status };
 }
 
-/** Why a request about the Connectors failed, as `error` tells: the server names some by their statuses. */
+/** Why a request about the Connectors failed, as `error` tells: the server answers 409 for a taken alias, 400 for refused values. */
 export function linkFailureOf(error: unknown): LinkFailure {
   const failure = failureOf(error);
   return failure.reason === "failed" ? linkFailureFor(failure.status) : failure;

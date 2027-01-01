@@ -11,7 +11,7 @@ export class RequestFailed extends Error {
   }
 }
 
-/** How a request to the API failed, as the one form tells it: anything but a RequestFailed as the server not being reached. */
+/** How a request to the API failed: as its RequestFailed tells, or, for anything else that went wrong, as the server not being reached. */
 export function failureOf(error: unknown): RequestFailure {
   return error instanceof RequestFailed ? error.failure : { reason: "unreachable" };
 }
@@ -27,19 +27,20 @@ export interface RequestOptions {
 
 /**
  * Asks the API with `method` at `path` (its query included): its answer read as JSON, or nothing for an answer without
- * content. Fails with a RequestFailed: as the server not being reached if there is no connection, the answer is cut
- * short, or `signal` runs out of time; with the status of an answer that isn't a success. Cancelled by `signal`, it
- * rejects with the cancellation itself.
+ * content (a 204 or a 205). Fails with a RequestFailed: as the server not being reached if there is no connection, the
+ * answer is cut short, or `signal` runs out of time; with the status of an answer that isn't a success. Cancelled by
+ * `signal`, it rejects with the cancellation itself. A garbled answer rejects with the SyntaxError of reading it.
  */
 export async function apiRequest<T>(method: Method, path: string, options: RequestOptions = {}): Promise<T> {
   const response = await answerTo(method, path, options);
+  if (response.status === 204 || response.status === 205) return undefined as T;
   let text: string;
   try {
     text = await response.text();
   } catch {
     throw stopped(method, path, options.signal);
   }
-  return (text === "" ? undefined : JSON.parse(text)) as T;
+  return JSON.parse(text) as T;
 }
 
 /**

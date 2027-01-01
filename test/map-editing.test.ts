@@ -1039,7 +1039,6 @@ describe("Any other failure to ignore", () => {
 });
 
 describe("Ignoring Points, as the server answers", () => {
-
   const choice: PointChoice = { circle: { centre: SPOT, radiusMeters: 500 }, days: ["2024-05-02"] };
 
   /** Why ignoring `choice` failed, with the server answering `status`. */

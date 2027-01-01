@@ -14,7 +14,6 @@ async function failureFrom(request: Promise<unknown>): Promise<RequestFailure> {
   return error.failure;
 }
 
-
 describe("A request to the API", () => {
   test("gives its answer, read as JSON, asking with the method, the path and the body given", async () => {
     const seen = serving(() => json({ ignored: 3 }));
@@ -39,6 +38,12 @@ describe("A request to the API", () => {
     serving(() => new Response(null, { status: 204 }));
 
     await expect(apiRequest("DELETE", "/api/links/7")).resolves.toBeUndefined();
+  });
+
+  test("takes an empty answer that should have content as a garbled one, not as one without content", async () => {
+    serving(() => new Response("", { status: 200 }));
+
+    await expect(apiRequest("GET", "/api/points-around")).rejects.toThrow(SyntaxError);
   });
 
   test("fails with the status of an answer that isn't a success", async () => {

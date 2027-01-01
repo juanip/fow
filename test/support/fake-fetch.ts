@@ -1,4 +1,4 @@
-import { onTestFinished, vi } from "vitest";
+import { onTestFinished } from "vitest";
 
 /** What the server would see of a request: its method, its address, the type of its body and its body, read as JSON. */
 export interface Seen {
@@ -10,15 +10,17 @@ export interface Seen {
 
 /**
  * The browser's `fetch`, replaced by one that answers as `respond` says, once the request is seen. Like the browser's, it
- * rejects with the signal's reason when the request is cancelled before its answer starts. The browser's is back once
- * the test ends. What was asked is given, in order.
+ * rejects with the signal's reason when the request is cancelled before its answer starts. Unlike the browser's, the
+ * body of an answer given is not broken off by a cancellation, unless the answer itself does so, as `cutShort` does.
+ * The browser's is back once the test ends. What was asked is given, in order.
  */
 export function serving(respond: (seen: Seen, signal: AbortSignal | undefined) => Response | Promise<Response>): Seen[] {
   const seen: Seen[] = [];
+  const browsers = globalThis.fetch;
   onTestFinished(() => {
-    vi.unstubAllGlobals();
+    globalThis.fetch = browsers;
   });
-  vi.stubGlobal("fetch", async (path: string, init: RequestInit = {}) => {
+  globalThis.fetch = (async (path: string, init: RequestInit = {}) => {
     const { signal } = init;
     if (signal?.aborted) throw signal.reason;
     const headers = new Headers(init.headers);
@@ -39,7 +41,7 @@ export function serving(respond: (seen: Seen, signal: AbortSignal | undefined) =
         });
       }),
     ]);
-  });
+  }) as typeof fetch;
   return seen;
 }
 

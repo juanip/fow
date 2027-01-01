@@ -97,7 +97,6 @@ test("a refused request tells a taken alias and refused values apart from other 
 });
 
 describe("a request about the Connectors, as the server answers", () => {
-
   /** Why saving the form as a new link failed, with the server answering `status`, or with no connection. */
   async function failureAnswered(status: number | null) {
     serving(() => (status === null ? Promise.reject(new TypeError("Failed to fetch")) : json({ error: "Synthetic" }, status)));
