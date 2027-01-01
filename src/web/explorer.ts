@@ -1,3 +1,4 @@
+import { apiRequest } from "./api-request.ts";
 import type { Texts } from "./i18n/texts.ts";
 import type { PendingChanges, PendingState } from "./pending-changes.ts";
 import { pendingMark } from "./pending-mark.ts";
@@ -7,32 +8,12 @@ export interface Explorer {
   name: string;
 }
 
-/** Asking for the Explorer's Name, or storing it, failed: the server answered with an HTTP status, or couldn't be reached (null). */
-export class ExplorerRequestFailed extends Error {
-  readonly status: number | null;
-  constructor(status: number | null) {
-    super(status === null ? "The server can't be reached" : `The Explorer request failed (${String(status)})`);
-    this.status = status;
-  }
-}
+/** What the server keeps about the explorer. Fails with a RequestFailed. */
+export const fetchExplorer = (): Promise<Explorer> => apiRequest<Explorer>("GET", "/api/explorer");
 
-async function ask(init?: RequestInit): Promise<Explorer> {
-  let response: Response;
-  try {
-    response = await fetch("/api/explorer", init);
-  } catch {
-    throw new ExplorerRequestFailed(null);
-  }
-  if (!response.ok) throw new ExplorerRequestFailed(response.status);
-  return (await response.json()) as Explorer;
-}
-
-/** What the server keeps about the explorer. */
-export const fetchExplorer = (): Promise<Explorer> => ask();
-
-/** Stores the Explorer's Name, and gives it as kept: the server drops the spaces around it. */
+/** Stores the Explorer's Name, and gives it as kept: the server drops the spaces around it. Fails with a RequestFailed. */
 export const saveExplorer = (explorer: Explorer): Promise<Explorer> =>
-  ask({ method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify(explorer) });
+  apiRequest<Explorer>("PUT", "/api/explorer", { body: explorer });
 
 /** What the Settings panel shows of the explorer. */
 export interface ExplorerValues {

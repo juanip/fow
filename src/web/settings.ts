@@ -1,3 +1,5 @@
+import { apiRequest } from "./api-request.ts";
+
 /**
  * The Settings as the API gives them: the Sight Radius, Exploration Speed, Inference Window and Inference Speed,
  * accuracy threshold, Minimum Visible Size, Merge Distance, and the distance that makes each kind of place a Known
@@ -50,34 +52,12 @@ export function sliderBounds(slider: SettingSlider, value: number): { min: numbe
   return { min: Math.min(slider.min, value), max: Math.max(slider.max, value) };
 }
 
-/** The Settings in force. */
-export async function fetchSettings(): Promise<Settings> {
-  const response = await fetch("/api/settings");
-  if (!response.ok) throw new SettingsFailed(response.status);
-  return (await response.json()) as Settings;
-}
+/** The Settings in force. Fails with a RequestFailed. */
+export const fetchSettings = (): Promise<Settings> => apiRequest<Settings>("GET", "/api/settings");
 
-/** Stores the Settings, and answers once what derives from them has been recomputed: the Settings now in force. */
-export async function saveSettings(settings: Settings): Promise<Settings> {
-  let response: Response;
-  try {
-    response = await fetch("/api/settings", {
-      method: "PUT",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify(settings),
-    });
-  } catch {
-    throw new SettingsFailed(null);
-  }
-  if (!response.ok) throw new SettingsFailed(response.status);
-  return (await response.json()) as Settings;
-}
-
-/** The Settings couldn't be read or stored: the server failed with an HTTP status, or couldn't be reached (null). */
-export class SettingsFailed extends Error {
-  readonly status: number | null;
-  constructor(status: number | null) {
-    super(status === null ? "The server can't be reached" : `The Settings request failed (${String(status)})`);
-    this.status = status;
-  }
-}
+/**
+ * Stores the Settings, and answers once what derives from them has been recomputed: the Settings now in force. Fails
+ * with a RequestFailed.
+ */
+export const saveSettings = (settings: Settings): Promise<Settings> =>
+  apiRequest<Settings>("PUT", "/api/settings", { body: settings });

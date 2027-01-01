@@ -241,12 +241,12 @@ export const es: Catalogue = {
       gazetteerRefresh: "Actualizar",
       gazetteerRefreshing: "Actualizando el nomenclátor desde GeoNames…",
       gazetteerFailed: "La última actualización falló: el nomenclátor quedó como estaba.",
-      gazetteerFailure: ({ request, status }) => {
-        if (request === "refresh" && status === 409) return "La aplicación no tiene de dónde cargar el nomenclátor.";
+      gazetteerFailure: ({ request, failure }) => {
+        if (request === "refresh" && failure.reason === "failed" && failure.status === 409) return "La aplicación no tiene de dónde cargar el nomenclátor.";
         const outcome = request === "refresh" ? "no se pudo actualizar" : "no se sabe cómo está el nomenclátor";
-        return status === null
+        return failure.reason === "unreachable"
           ? `El servidor no responde: ${outcome}.`
-          : `Algo falló en el servidor (error ${String(status)}): ${outcome}.`;
+          : `Algo falló en el servidor (error ${String(failure.status)}): ${outcome}.`;
       },
 
       connectorsHeading: "Conectores",
@@ -258,10 +258,10 @@ export const es: Catalogue = {
         const last = ago(locale, new Date(lastPointAt), now);
         return points === 1 ? `1 punto, ${last}` : `${count(points, "punto", "puntos")} · el último, ${last}`;
       },
-      liveExplorationFailure: (status) =>
-        status === null
+      liveExplorationFailure: (failure) =>
+        failure.reason === "unreachable"
           ? "El servidor no responde: la exploración en vivo no cambió."
-          : `Algo falló en el servidor (error ${String(status)}): la exploración en vivo no cambió.`,
+          : `Algo falló en el servidor (error ${String(failure.status)}): la exploración en vivo no cambió.`,
       liveExplorationUnavailable: "Este dispositivo no puede grabar: el navegador no le da la posición (hace falta HTTPS).",
       linkDetails: (link) => `${CONNECTORS[link.connector]} · ${SOURCE_KINDS[link.kind].toLowerCase()}`,
       linkImmich: "Vincular Immich",
@@ -300,10 +300,10 @@ export const es: Catalogue = {
       explorerName: "Nombre del explorador",
       explorerNameHint: "Se muestra junto a tu posición en el mapa, en todos tus dispositivos. Vacío, no se muestra.",
       explorerNameValue: (name) => name.trim() || "sin nombre",
-      explorerNameFailure: (status) =>
-        status === null
+      explorerNameFailure: (failure) =>
+        failure.reason === "unreachable"
           ? "El servidor no responde: el nombre no se guardó."
-          : `Algo falló en el servidor (error ${String(status)}): el nombre no se guardó.`,
+          : `Algo falló en el servidor (error ${String(failure.status)}): el nombre no se guardó.`,
 
       explorationHeading: "Exploración",
       settingNames: {
@@ -334,10 +334,10 @@ export const es: Catalogue = {
       },
       settingValue: settingValue(locale),
       redrawing: "Redibujando el mapa…",
-      settingsFailure: (status) =>
-        status === null
+      settingsFailure: (failure) =>
+        failure.reason === "unreachable"
           ? "El servidor no responde: los ajustes no se guardaron."
-          : `Algo falló en el servidor (error ${String(status)}): los ajustes no se guardaron.`,
+          : `Algo falló en el servidor (error ${String(failure.status)}): los ajustes no se guardaron.`,
       pendingChanges: "Cambios pendientes",
       applyChanges: (n) => `Aplicar ${count(n, "cambio", "cambios")}`,
       discardChanges: "Descartar",

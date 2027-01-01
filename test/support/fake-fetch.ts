@@ -68,3 +68,24 @@ export function cutShort(signal?: AbortSignal): Response {
 /** An answer of `body` as JSON, with `status`. */
 export const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
+
+/**
+ * The browser's `AbortSignal.timeout`, replaced by one whose signals run out of time only when the test says: calling
+ * what it gives aborts each signal given so far, as the browser's does once its time is up. The browser's is back once
+ * the test ends.
+ */
+export function timingOut(): () => void {
+  const clocks: AbortController[] = [];
+  const browsers = AbortSignal.timeout.bind(AbortSignal);
+  onTestFinished(() => {
+    AbortSignal.timeout = browsers;
+  });
+  AbortSignal.timeout = () => {
+    const clock = new AbortController();
+    clocks.push(clock);
+    return clock.signal;
+  };
+  return () => {
+    for (const clock of clocks.splice(0)) clock.abort(new DOMException("The operation timed out.", "TimeoutError"));
+  };
+}

@@ -1,7 +1,7 @@
 import * as maplibregl from "maplibre-gl";
 import workerUrl from "maplibre-gl/dist/maplibre-gl-worker.mjs?url";
 import type { Period } from "../shared/period.ts";
-import { RequestFailed } from "./api-request.ts";
+import { failureOf, RequestFailed, type RequestFailure } from "./api-request.ts";
 import {
   compassMove,
   nextFollowing,
@@ -21,7 +21,7 @@ import { watchCompass } from "./compass.ts";
 import { sendLivePoints, setUpConnectorsSection, type LiveValues } from "./connectors.ts";
 import { locateCurrentPosition, positionAvailable, watchCurrentPosition } from "./current-position.ts";
 import { setUpEditingSheet } from "./editing-sheet.ts";
-import { ExplorerRequestFailed, fetchExplorer, saveExplorer, sameExplorerName, setUpExplorerSection, type ExplorerValues } from "./explorer.ts";
+import { fetchExplorer, saveExplorer, sameExplorerName, setUpExplorerSection, type ExplorerValues } from "./explorer.ts";
 import { fetchFog } from "./fog.ts";
 import { setUpGazetteerSection } from "./gazetteer.ts";
 import { chosenLanguage, localeFor, type Language } from "./i18n/locale.ts";
@@ -50,7 +50,7 @@ import { RECORD_EVERY, startRecorder } from "./recorder.ts";
 import { screenChoiceIn, startScreenKeeper } from "./screen-keeper.ts";
 import { setUpScreenSwitch, type ScreenValues } from "./screen-switch.ts";
 import { setUpSettingSliders } from "./setting-sliders.ts";
-import { fetchSettings, saveSettings, SETTING_SLIDERS, SettingsFailed, type SettingName, type Settings } from "./settings.ts";
+import { fetchSettings, saveSettings, SETTING_SLIDERS, type SettingName, type Settings } from "./settings.ts";
 import { applyToInterface, DEFAULT_SKIN } from "./skins/index.ts";
 import type { Skin } from "./skins/skin.ts";
 import { startShownMap, type Marker, type Shown } from "./shown-map.ts";
@@ -649,32 +649,27 @@ const importAction = setUpImportAction(
 /** Every value the Settings panel shows: the Settings, the Explorer's Name, the language, the screen's and Live Exploration's switches. */
 type PanelValues = Settings & ExplorerValues & LanguageValues & ScreenValues & LiveValues;
 
-/** Which of the panel's values a store failed to store, and the HTTP status the server failed with, or null. */
+/** Which of the panel's values a store failed to store, and why. */
 class StoreFailed extends Error {
   readonly values: "settings" | "explorerName" | "liveExploration";
-  readonly status: number | null;
-  constructor(values: StoreFailed["values"], status: number | null) {
+  readonly failure: RequestFailure;
+  constructor(values: StoreFailed["values"], failure: RequestFailure) {
     super(`Storing ${values} failed`);
     this.values = values;
-    this.status = status;
+    this.failure = failure;
   }
 }
 
 /**
- * Stores some of the panel's values as `store` does: failing, with why as `statusOf` tells it, or as the server not
- * answering where it can't tell (undefined), which is logged.
+ * Stores some of the panel's values as `store` does: failing as its request failed, or, for anything else that went
+ * wrong, which is logged, as the server not being reached.
  */
-async function storing<T>(
-  values: StoreFailed["values"],
-  statusOf: (error: unknown) => number | null | undefined,
-  store: () => Promise<T>,
-): Promise<T> {
+async function storing<T>(values: StoreFailed["values"], store: () => Promise<T>): Promise<T> {
   try {
     return await store();
   } catch (error) {
-    const status = statusOf(error);
-    if (status === undefined) console.error(error);
-    throw new StoreFailed(values, status ?? null);
+    if (!(error instanceof RequestFailed)) console.error(error);
+    throw new StoreFailed(values, failureOf(error));
   }
 }
 
@@ -683,11 +678,11 @@ function reasonOf(failure: unknown, now: Texts): string {
   if (!(failure instanceof StoreFailed)) return String(failure);
   switch (failure.values) {
     case "settings":
-      return now.settingsFailure(failure.status);
+      return now.settingsFailure(failure.failure);
     case "explorerName":
-      return now.explorerNameFailure(failure.status);
+      return now.explorerNameFailure(failure.failure);
     case "liveExploration":
-      return now.liveExplorationFailure(failure.status);
+      return now.liveExplorationFailure(failure.failure);
   }
 }
 
@@ -697,7 +692,7 @@ const SETTING_NAMES: readonly SettingName[] = SETTING_SLIDERS.map(({ name }) => 
 const settingsStore: ValueStore<PanelValues, SettingName> = {
   keys: SETTING_NAMES,
   store: (changes, inForce) =>
-    storing("settings", (error) => (error instanceof SettingsFailed ? error.status : undefined), async () => {
+    storing("settings", async () => {
       // Every Setting is known before any can be changed.
       const settings = await saveSettings({ ...(inForce as Settings), ...changes });
       redrawFromHistory();
@@ -711,7 +706,7 @@ const settingsStore: ValueStore<PanelValues, SettingName> = {
 const explorerStore: ValueStore<PanelValues, "explorerName"> = {
   keys: ["explorerName"],
   store: ({ explorerName: name = "" }) =>
-    storing("explorerName", (error) => (error instanceof ExplorerRequestFailed ? error.status : undefined), async () => {
+    storing("explorerName", async () => {
       const kept = await saveExplorer({ name: name.trim() });
       showExplorerName(kept.name);
       return { explorerName: kept.name };
@@ -740,19 +735,12 @@ const screenStore: ValueStore<PanelValues, "keepScreenOn"> = {
 const liveStore: ValueStore<PanelValues, "liveExploration"> = {
   keys: ["liveExploration"],
   store: ({ liveExploration: on = true }) =>
-    storing("liveExploration", liveFailureStatus, async () => {
+    storing("liveExploration", async () => {
       const live = await connectorsSection.turnLive(on);
       recorder?.turn(live.on);
       return { liveExploration: live.on };
     }),
 };
-
-/** The HTTP status a request about Live Exploration failed with, or null if the server couldn't be reached. */
-function liveFailureStatus(error: unknown): number | null | undefined {
-  if (!(error instanceof RequestFailed)) return undefined;
-  const { failure } = error;
-  return failure.reason === "failed" ? failure.status : null;
-}
 
 // A value changed in the Settings panel is only a Pending Change, until applied from the bar at the panel's foot, and is
 // dropped when the panel closes. Applying stores each value where it is kept, with today's effects once stored.

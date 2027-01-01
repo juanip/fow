@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, test } from "vitest";
+import { sendLivePoints } from "../src/web/connectors.ts";
 import { MAX_LIVE_POINTS_IN_A_BATCH } from "../src/server/live-exploration.ts";
 import type { LatLon } from "../src/web/lat-lon.ts";
 import type { Fix } from "../src/web/current-position.ts";
@@ -9,6 +10,7 @@ import {
   type Recorder,
   type RecordedPoint,
 } from "../src/web/recorder.ts";
+import { json, serving, timingOut } from "./support/fake-fetch.ts";
 import { spot } from "./support/spot.ts";
 
 /** A moment of a synthetic day, in milliseconds. */
@@ -137,14 +139,15 @@ class FakeDevice {
 
   /**
    * The app is closed and opened again on this device: what was in memory is gone, what is in durable storage and the
-   * clock stay. The new recorder is told nothing yet of Live Exploration.
+   * clock stay. The new recorder is told nothing yet of Live Exploration. It sends as `send` does: by default, to the
+   * server the test stands in for.
    */
-  reopen(): Recorder {
+  reopen(send = this.device.send): Recorder {
     this.sent.length = 0;
     this.visibilityListeners = [];
     this.reconnectListeners = [];
     this.clock.stopAll();
-    return startRecorder(this.device);
+    return startRecorder({ ...this.device, send });
   }
 
   /** The device tells, at last, where the user is, to every search still pending. */
@@ -490,5 +493,60 @@ describe("opening the app again", () => {
       [at(0), "session-1"],
       [at(RECORD_EVERY / 2), "session-2"],
     ]);
+  });
+});
+
+describe("sending a batch to the API", () => {
+  /** The moments of the Points in each batch the API was sent, as ISO 8601. */
+  const momentsIn = (seen: { body: unknown }[]) =>
+    seen.map(({ body }) => (body as { points: RecordedPoint[] }).points.map((point) => point.recordedAt));
+
+  const summary = { read: 1, new: 1, duplicates: 0, imprecise: 0, range: null };
+
+  test("a batch that takes too long is taken as failed, and sent again later", async () => {
+    const runOut = timingOut();
+    let answering = false;
+    const seen = serving(() => (answering ? json(summary) : new Promise<never>(() => undefined)));
+    recorder = device.reopen(sendLivePoints);
+    await turnOn();
+
+    runOut();
+    await settle();
+    expect(device.kept.map((point) => point.recordedAt)).toEqual([at(0)]);
+
+    answering = true;
+    await device.clock.advance(RECORD_EVERY);
+
+    expect(momentsIn(seen)).toEqual([[at(0)], [at(0), at(RECORD_EVERY)]]);
+    expect(device.kept).toEqual([]);
+    expect(device.redraws).toBe(1);
+  });
+
+  test("a batch the server refuses as invalid (400) is not sent again", async () => {
+    let refusing = true;
+    const seen = serving(() => (refusing ? json({ error: "Synthetic refusal" }, 400) : json(summary)));
+    recorder = device.reopen(sendLivePoints);
+    await turnOn();
+
+    expect(device.kept).toEqual([]);
+    refusing = false;
+    await device.clock.advance(RECORD_EVERY);
+
+    expect(momentsIn(seen)).toEqual([[at(0)], [at(RECORD_EVERY)]]);
+    expect(device.redraws).toBe(1);
+  });
+
+  test("a batch the server fails with another status is kept, and sent again later", async () => {
+    let failing = true;
+    const seen = serving(() => (failing ? json({ error: "Synthetic failure" }, 500) : json(summary)));
+    recorder = device.reopen(sendLivePoints);
+    await turnOn();
+
+    expect(device.kept.map((point) => point.recordedAt)).toEqual([at(0)]);
+    failing = false;
+    await device.clock.advance(RECORD_EVERY);
+
+    expect(momentsIn(seen)).toEqual([[at(0)], [at(0), at(RECORD_EVERY)]]);
+    expect(device.kept).toEqual([]);
   });
 });

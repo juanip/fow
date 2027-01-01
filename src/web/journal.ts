@@ -1,3 +1,4 @@
+import { apiRequest } from "./api-request.ts";
 import type { Language } from "./i18n/locale.ts";
 import type { Texts } from "./i18n/texts.ts";
 
@@ -21,12 +22,12 @@ export interface JournalEntry {
   bounds: [number, number, number, number];
 }
 
-/** The Journal, newest first, its places named in `language`. */
-export async function fetchJournal(language: Language, signal: AbortSignal): Promise<JournalEntry[]> {
-  const response = await fetch(`/api/journal?${new URLSearchParams({ lang: language }).toString()}`, { signal });
-  if (!response.ok) throw new Error(`Asking for the Journal failed: ${String(response.status)}`);
-  return (await response.json()) as JournalEntry[];
-}
+/**
+ * The Journal, newest first, its places named in `language`. Fails with a RequestFailed; cancelled by `signal`, it
+ * rejects with the cancellation.
+ */
+export const fetchJournal = (language: Language, signal: AbortSignal): Promise<JournalEntry[]> =>
+  apiRequest<JournalEntry[]>("GET", `/api/journal?${new URLSearchParams({ lang: language }).toString()}`, { signal });
 
 /** The Journal's list in the page, wired. */
 export interface JournalList {

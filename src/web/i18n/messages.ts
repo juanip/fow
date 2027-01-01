@@ -252,8 +252,8 @@ export interface Messages {
   liveExplorationHint: string;
   /** How many Points Live Exploration recorded, and how long before `now` the last of them was. */
   liveExplorationRecorded: (recorded: Pick<LiveExploration, "points" | "lastPointAt">, now: Date) => string;
-  /** Turning Live Exploration failed: the server failed with an HTTP status, or couldn't be reached (null). */
-  liveExplorationFailure: (status: number | null) => string;
+  /** Turning Live Exploration failed. */
+  liveExplorationFailure: (failure: RequestFailure) => string;
   /** Why this device can't record: the browser gives it no position. */
   liveExplorationUnavailable: string;
   /** How the list of Connectors describes a link, under its alias: its service and kind. */
@@ -292,8 +292,8 @@ export interface Messages {
   explorerNameHint: string;
   /** An Explorer's Name as a Pending Change's mark tells it, maybe none. */
   explorerNameValue: (name: string) => string;
-  /** Storing the name failed: the server failed with an HTTP status, or couldn't be reached (null). */
-  explorerNameFailure: (status: number | null) => string;
+  /** Storing the name failed. */
+  explorerNameFailure: (failure: RequestFailure) => string;
 
   /** The heading of the Settings that shape the map. */
   explorationHeading: string;
@@ -304,8 +304,8 @@ export interface Messages {
   settingValue: (name: SettingName, value: number) => string;
   /** While a change of Settings, or of a link's kind, is stored and the map recomputed. */
   redrawing: string;
-  /** The server failed with an HTTP status, or couldn't be reached (null). */
-  settingsFailure: (status: number | null) => string;
+  /** Storing the Settings failed. */
+  settingsFailure: (failure: RequestFailure) => string;
 
   /** The bar that applies or discards the Pending Changes, as a whole. */
   pendingChanges: string;

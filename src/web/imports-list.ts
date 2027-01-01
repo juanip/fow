@@ -1,12 +1,9 @@
+import { apiRequest } from "./api-request.ts";
 import type { Texts } from "./i18n/texts.ts";
 import type { Import } from "./imports.ts";
 
-/** The Imports done, newest first, as the API lists them. */
-export async function fetchImports(): Promise<Import[]> {
-  const response = await fetch("/api/imports");
-  if (!response.ok) throw new Error(`Listing the Imports failed (${String(response.status)})`);
-  return (await response.json()) as Import[];
-}
+/** The Imports done, newest first, as the API lists them. Fails with a RequestFailed. */
+export const fetchImports = (): Promise<Import[]> => apiRequest<Import[]>("GET", "/api/imports");
 
 /** Shows the Imports in the section's list (date, Source and counts), and its `.empty` note while there are none. */
 export function showImports(section: HTMLElement, imports: readonly Import[], texts: Texts): void {

@@ -1,3 +1,4 @@
+import { apiRequest, failureOf, RequestFailed, type Method, type RequestFailure } from "./api-request.ts";
 import type { Texts } from "./i18n/texts.ts";
 
 /** The Gazetteer as the API reports it: when it was loaded (null if never), its places, and its refresh. */
@@ -12,36 +13,21 @@ export interface GazetteerStatus {
 /** What was asked about the Gazetteer: how it stands, or a refresh. */
 export type GazetteerRequest = "status" | "refresh";
 
-/** Asking about the Gazetteer failed: the server answered with an HTTP status, or couldn't be reached (null). */
+/** Asking about the Gazetteer failed, as `failure` tells. */
 export interface GazetteerFailure {
   request: GazetteerRequest;
-  status: number | null;
+  failure: RequestFailure;
 }
 
-class GazetteerRequestFailed extends Error {
-  readonly failure: GazetteerFailure;
-  constructor(failure: GazetteerFailure) {
-    super(`Asking for the Gazetteer's ${failure.request} failed (${String(failure.status ?? "unreachable")})`);
-    this.failure = failure;
-  }
-}
-
-const REQUESTS: Record<GazetteerRequest, { method: string; path: string }> = {
+const REQUESTS: Record<GazetteerRequest, { method: Method; path: string }> = {
   status: { method: "GET", path: "/api/gazetteer" },
   refresh: { method: "POST", path: "/api/gazetteer/refresh" },
 };
 
-/** Asks about the Gazetteer: its answer is how the Gazetteer stands. */
-async function ask(request: GazetteerRequest): Promise<GazetteerStatus> {
+/** Asks about the Gazetteer: its answer is how the Gazetteer stands. Fails with a RequestFailed. */
+function ask(request: GazetteerRequest): Promise<GazetteerStatus> {
   const { method, path } = REQUESTS[request];
-  let response: Response;
-  try {
-    response = await fetch(path, { method });
-  } catch {
-    throw new GazetteerRequestFailed({ request, status: null });
-  }
-  if (!response.ok) throw new GazetteerRequestFailed({ request, status: response.status });
-  return (await response.json()) as GazetteerStatus;
+  return apiRequest<GazetteerStatus>(method, path);
 }
 
 /** How often the status is asked for again while the Gazetteer is being loaded. */
@@ -111,8 +97,8 @@ export function setUpGazetteerSection(
         if (reloaded) onLoaded();
       })
       .catch((error: unknown) => {
-        if (!(error instanceof GazetteerRequestFailed)) console.error(error);
-        failure = error instanceof GazetteerRequestFailed ? error.failure : { request, status: null };
+        if (!(error instanceof RequestFailed)) console.error(error);
+        failure = { request, failure: failureOf(error) };
       })
       .finally(() => {
         render();

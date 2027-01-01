@@ -216,8 +216,8 @@ describe("Live Exploration's row", () => {
     for (const texts of [spanish, english]) {
       const told = [
         texts.liveExplorationHint,
-        texts.liveExplorationFailure(null),
-        texts.liveExplorationFailure(500),
+        texts.liveExplorationFailure({ reason: "unreachable" }),
+        texts.liveExplorationFailure({ reason: "failed", status: 500 }),
         texts.liveExplorationUnavailable,
       ];
       expect(new Set(told).size).toBe(told.length);

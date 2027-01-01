@@ -1,4 +1,5 @@
 import { describe, expect, test } from "vitest";
+import type { RequestFailure } from "../src/web/api-request.ts";
 import { textsFor } from "../src/web/i18n/texts.ts";
 import type { Import } from "../src/web/imports.ts";
 import { cartographer } from "../src/web/skins/cartographer.ts";
@@ -19,6 +20,9 @@ const anImport = (overrides: Partial<Import> = {}): Import => ({
 
 const spanish = textsFor("es", {});
 const english = textsFor("en", {});
+
+const unreachable: RequestFailure = { reason: "unreachable" };
+const failedWith = (status: number): RequestFailure => ({ reason: "failed", status });
 
 describe("an Import in the list of Imports", () => {
   const imported = anImport({ read: 60_000, new: 48_020, duplicates: 11_980, imprecise: 12_345, invalid: 10_001 });
@@ -209,9 +213,19 @@ describe("the texts of the Pending Changes", () => {
   });
 
   test("turning Live Exploration may fail, as the name may", () => {
-    expect(spanish.liveExplorationFailure(null)).toBe("El servidor no responde: la exploración en vivo no cambió.");
-    expect(english.liveExplorationFailure(503)).toBe("Something failed on the server (error 503): live exploration didn't change.");
-    expect(spanish.explorerNameFailure(500)).toBe("Algo falló en el servidor (error 500): el nombre no se guardó.");
+    expect(spanish.liveExplorationFailure(unreachable)).toBe("El servidor no responde: la exploración en vivo no cambió.");
+    expect(english.liveExplorationFailure(failedWith(503))).toBe(
+      "Something failed on the server (error 503): live exploration didn't change.",
+    );
+    expect(spanish.explorerNameFailure(failedWith(500))).toBe("Algo falló en el servidor (error 500): el nombre no se guardó.");
+    expect(english.explorerNameFailure(unreachable)).toBe("The server doesn't answer: the name wasn't saved.");
+  });
+
+  test("storing the Settings may fail, with the server unreachable or failing", () => {
+    expect(spanish.settingsFailure(unreachable)).toBe("El servidor no responde: los ajustes no se guardaron.");
+    expect(english.settingsFailure(failedWith(500))).toBe(
+      "Something failed on the server (error 500): the settings weren't saved.",
+    );
   });
 });
 

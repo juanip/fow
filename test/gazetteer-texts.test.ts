@@ -46,16 +46,16 @@ describe("the Gazetteer's age", () => {
 
 describe("a failure to ask about the Gazetteer", () => {
   test("tells whether it was the refresh that failed, or learning how the Gazetteer stands", () => {
-    expect(spanish.gazetteerFailure({ request: "refresh", status: 500 })).toBe(
+    expect(spanish.gazetteerFailure({ request: "refresh", failure: { reason: "failed", status: 500 } })).toBe(
       "Algo falló en el servidor (error 500): no se pudo actualizar.",
     );
-    expect(english.gazetteerFailure({ request: "status", status: null })).toBe(
+    expect(english.gazetteerFailure({ request: "status", failure: { reason: "unreachable" } })).toBe(
       "The server doesn't answer: the gazetteer's state is unknown.",
     );
   });
 
   test("tells when the app has nowhere to load the Gazetteer from", () => {
-    expect(spanish.gazetteerFailure({ request: "refresh", status: 409 })).toBe(
+    expect(spanish.gazetteerFailure({ request: "refresh", failure: { reason: "failed", status: 409 } })).toBe(
       "La aplicación no tiene de dónde cargar el nomenclátor.",
     );
   });

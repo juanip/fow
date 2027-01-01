@@ -239,12 +239,12 @@ export const en: Catalogue = {
       gazetteerRefresh: "Refresh",
       gazetteerRefreshing: "Refreshing the gazetteer from GeoNames…",
       gazetteerFailed: "The last refresh failed: the gazetteer is as it was.",
-      gazetteerFailure: ({ request, status }) => {
-        if (request === "refresh" && status === 409) return "The app has nowhere to load the gazetteer from.";
+      gazetteerFailure: ({ request, failure }) => {
+        if (request === "refresh" && failure.reason === "failed" && failure.status === 409) return "The app has nowhere to load the gazetteer from.";
         const outcome = request === "refresh" ? "it couldn't be refreshed" : "the gazetteer's state is unknown";
-        return status === null
+        return failure.reason === "unreachable"
           ? `The server doesn't answer: ${outcome}.`
-          : `Something failed on the server (error ${String(status)}): ${outcome}.`;
+          : `Something failed on the server (error ${String(failure.status)}): ${outcome}.`;
       },
 
       connectorsHeading: "Connectors",
@@ -256,10 +256,10 @@ export const en: Catalogue = {
         const last = ago(locale, new Date(lastPointAt), now);
         return points === 1 ? `1 point, ${last}` : `${count(points, "point", "points")} · the last, ${last}`;
       },
-      liveExplorationFailure: (status) =>
-        status === null
+      liveExplorationFailure: (failure) =>
+        failure.reason === "unreachable"
           ? "The server doesn't answer: live exploration didn't change."
-          : `Something failed on the server (error ${String(status)}): live exploration didn't change.`,
+          : `Something failed on the server (error ${String(failure.status)}): live exploration didn't change.`,
       liveExplorationUnavailable: "This device can't record: the browser gives it no position (it takes HTTPS).",
       linkDetails: (link) => `${CONNECTORS[link.connector]} · ${SOURCE_KINDS[link.kind].toLowerCase()}`,
       linkImmich: "Link Immich",
@@ -297,10 +297,10 @@ export const en: Catalogue = {
       explorerName: "Explorer's name",
       explorerNameHint: "Shown beside your position on the map, on all your devices. Left empty, none is shown.",
       explorerNameValue: (name) => name.trim() || "no name",
-      explorerNameFailure: (status) =>
-        status === null
+      explorerNameFailure: (failure) =>
+        failure.reason === "unreachable"
           ? "The server doesn't answer: the name wasn't saved."
-          : `Something failed on the server (error ${String(status)}): the name wasn't saved.`,
+          : `Something failed on the server (error ${String(failure.status)}): the name wasn't saved.`,
 
       explorationHeading: "Exploration",
       settingNames: {
@@ -331,10 +331,10 @@ export const en: Catalogue = {
       },
       settingValue: settingValue(locale),
       redrawing: "Redrawing the map…",
-      settingsFailure: (status) =>
-        status === null
+      settingsFailure: (failure) =>
+        failure.reason === "unreachable"
           ? "The server doesn't answer: the settings weren't saved."
-          : `Something failed on the server (error ${String(status)}): the settings weren't saved.`,
+          : `Something failed on the server (error ${String(failure.status)}): the settings weren't saved.`,
       pendingChanges: "Pending changes",
       applyChanges: (n) => `Apply ${count(n, "change", "changes")}`,
       discardChanges: "Discard",
