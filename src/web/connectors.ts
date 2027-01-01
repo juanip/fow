@@ -121,7 +121,7 @@ const SEND_LIVE_POINTS_WITHIN = 30_000;
 /**
  * Sends a batch of Points that Live Exploration recorded on this device to the History: whether the server accepted it
  * or refused it (as invalid, with a 400). It fails with a RequestFailed when the server couldn't be reached in time, or
- * failed otherwise.
+ * failed otherwise, and with the SyntaxError of reading a garbled answer: either way the batch is sent again.
  */
 export async function sendLivePoints(points: readonly RecordedPoint[]): Promise<"accepted" | "refused"> {
   try {
