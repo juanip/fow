@@ -7,6 +7,7 @@ import { importTimeline } from "./support/api.ts";
 import { freshDatabase } from "./support/fresh-database.ts";
 import { asCity, asTown, asVillage, place, startWithGazetteer } from "./support/gazetteer-app.ts";
 import { geoNamesDirectory, type SyntheticName, type SyntheticPlace } from "./support/geonames.ts";
+import { greatCircleArc } from "./support/great-circle.ts";
 import { ignoreAllChosen } from "./support/ignored-points.ts";
 import { importAssets, photoAt } from "./support/immich.ts";
 import { askPlaces, placeNames, sendPeriod } from "./support/period.ts";
@@ -115,6 +116,36 @@ describe("The Known Places of a Period", () => {
     expect(fraleigh?.madeBy).toMatchObject({ leg: { from: there(0, 0), to: there(0, 2_000) } });
     expect((fraleigh?.madeBy as { along: number }).along).toBeCloseTo(0.24, 1);
     expect(fraleigh?.moment).toBeCloseTo(0.24, 1);
+  });
+
+  it("can be made known by a long Leg, under the middle of its great-circle arc, as on the Full Map", async () => {
+    // About 456 km due east at 35° S in 14 hours, slower than the Exploration Speed. Its arc bows some 3 km toward the
+    // pole from the straight line between its ends: farther than a village's or a city's reach.
+    const from = { lat: -35, lon: -63 };
+    const to = { lat: -35, lon: -58 };
+    const [lat, lon] = greatCircleArc(from, to).at(0.5);
+    await startWith([
+      { id: 1, name: "Galdor", lat, lon, ...asCity },
+      { id: 2, name: "Hollin", lat, lon, ...asVillage },
+    ]);
+
+    await travel({ ...from, time: "2024-05-01T05:00:00.000-03:00" }, { ...to, time: "2024-05-01T19:00:00.000-03:00" });
+
+    const known = await askPlaces(app, ...MAY_1ST);
+    expect(known.map((reached) => reached.name)).toEqual(["Galdor", "Hollin"]);
+    for (const { name, madeBy } of known) {
+      expect(madeBy, name).toMatchObject({ leg: { from: [-35, -63], to: [-35, -58] } });
+      expect((madeBy as { along: number }).along, name).toBeCloseTo(0.5, 1);
+    }
+    const full = await app.inject({
+      method: "GET",
+      url: "/api/known-places",
+      query: { west: String(lon - 0.5), south: String(lat - 0.5), east: String(lon + 0.5), north: String(lat + 0.5), zoom: "14", lang: "es" },
+    });
+    expect(full.json<KnownPlaceCollection>().features.map((feature) => feature.properties.name).toSorted()).toEqual([
+      "Galdor",
+      "Hollin",
+    ]);
   });
 
   it("are made known where a Leg that skips Points reaches its end, as it clears whole there", async () => {

@@ -8,6 +8,7 @@ import {
   consecutiveForLegs,
   countsOnTheMap,
   inferredLegsArriving,
+  LEG_PIECE_METERS,
   legsArriving,
 } from "./exploration.ts";
 import type { NameLanguage } from "./geonames/dump.ts";
@@ -181,12 +182,14 @@ const CELL_DEGREES = 0.01;
 async function knownPlacesOf(client: pg.PoolClient, settings: Settings, language: NameLanguage): Promise<ToldPlace[]> {
   const distances = knownPlaceDistances(settings);
   // What clears Explored Zone in the Period alone: each Point, and each Leg that isn't faster than the Exploration
-  // Speed, the Sight Radius around either.
+  // Speed, the Sight Radius around either. A Leg is cut along its great-circle arc, as the Full Map's are, so that its
+  // bounding box, which the Known Place rule looks through first, holds the arc's bow toward the pole.
   await client.query(
     `CREATE TEMP TABLE period_clearing ON COMMIT DROP AS
      SELECT id AS point_index, -1 AS leg_from, -1 AS leg_to, geom FROM period_point
       UNION ALL
-     SELECT -1, from_index, to_index, ST_MakeLine(earlier.geom, later.geom)
+     SELECT -1, from_index, to_index,
+            ST_Segmentize(ST_MakeLine(earlier.geom, later.geom)::geography, ${String(LEG_PIECE_METERS)})::geometry
        FROM period_join
             JOIN period_point AS earlier ON earlier.id = from_index
             JOIN period_point AS later ON later.id = to_index
