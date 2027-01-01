@@ -1,10 +1,9 @@
 import type { Period } from "../shared/period.ts";
 import { mercatorX, mercatorY } from "../shared/web-mercator.ts";
+import { GLOBE_RADIUS_METERS, metersBetween } from "./globe.ts";
 
 /** How long the straight stretches drawing a great-circle arc are, at most. */
 const ARC_STEP_METERS = 50_000;
-/** The Earth's mean radius, as the server's distances on the globe take it. */
-const GLOBE_RADIUS_METERS = 6_371_009;
 
 /**
  * A line on the map, in normalized Web Mercator (its x running on past the world's edges, so as not to jump), and the
@@ -18,13 +17,10 @@ export interface Path {
 
 /** The distance between two Points of a Period on the globe, along its great circle, in meters. */
 export function distanceBetween(period: Period, a: number, b: number): number {
-  const radians = Math.PI / 180;
-  const lat1 = (period.lat[a] ?? 0) * radians;
-  const lat2 = (period.lat[b] ?? 0) * radians;
-  const haversine =
-    Math.sin((lat2 - lat1) / 2) ** 2 +
-    Math.cos(lat1) * Math.cos(lat2) * Math.sin((((period.lon[b] ?? 0) - (period.lon[a] ?? 0)) * radians) / 2) ** 2;
-  return 2 * GLOBE_RADIUS_METERS * Math.asin(Math.min(1, Math.sqrt(haversine)));
+  return metersBetween(
+    { lat: period.lat[a] ?? 0, lon: period.lon[a] ?? 0 },
+    { lat: period.lat[b] ?? 0, lon: period.lon[b] ?? 0 },
+  );
 }
 
 /** The path of a Leg between two Points of a Period: its great-circle arc, in straight stretches where it is long. */

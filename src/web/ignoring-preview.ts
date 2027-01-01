@@ -3,6 +3,7 @@ import polygonClipping, { type Geom, type MultiPolygon as Clipped } from "polygo
 import type { IgnoringPreview } from "../shared/ignoring-preview.ts";
 import type { ZoneKind } from "../shared/zone-kind.ts";
 import { polygonsOf, uncoveredBy, type FogQueryResult } from "./fog.ts";
+import { metersBetween } from "./globe.ts";
 import type { Language } from "./i18n/locale.ts";
 import { choiceQuery, PreviewRequestFailed, type PointChoice } from "./map-editing.ts";
 
@@ -26,16 +27,10 @@ export async function fetchIgnoringPreview(choice: PointChoice, language: Langua
 
 /** Legs joining what is left shorter than this aren't shown nor told: they are noise. */
 const SHORTEST_JOINING_LEG_METERS = 150;
-/** The Earth's mean radius, as the server's distances on the globe take it within a hair. */
-const EARTH_RADIUS_METERS = 6_371_009;
 
 /** The distance on the globe between two places, as longitude and latitude. */
 function distanceMeters([lon1 = 0, lat1 = 0]: Position, [lon2 = 0, lat2 = 0]: Position): number {
-  const radians = (degrees: number) => (degrees * Math.PI) / 180;
-  const sinLat = Math.sin(radians(lat2 - lat1) / 2);
-  const sinLon = Math.sin(radians(lon2 - lon1) / 2);
-  const a = sinLat ** 2 + Math.cos(radians(lat1)) * Math.cos(radians(lat2)) * sinLon ** 2;
-  return 2 * EARTH_RADIUS_METERS * Math.asin(Math.min(1, Math.sqrt(a)));
+  return metersBetween({ lat: lat1, lon: lon1 }, { lat: lat2, lon: lon2 });
 }
 
 /** How long a line is on the globe. */

@@ -9,6 +9,7 @@ import type {
 import { ageOf, type Print, type Stance } from "./footprints.ts";
 import type { IgnoringPreview } from "../shared/ignoring-preview.ts";
 import { exploredFrom, fogFrom, inferredFogFrom, transitFogFrom, type FogQueryResult } from "./fog.ts";
+import { GLOBE_RADIUS_METERS } from "./globe.ts";
 import type { Language } from "./i18n/locale.ts";
 import { joiningLegs } from "./ignoring-preview.ts";
 import type { KnownPlaces } from "./known-places.ts";
@@ -357,8 +358,6 @@ export function showCurrentPosition(map: maplibregl.Map, explorer: ExplorerOnMap
 
 /** How many sides the polygon drawing a circle has: enough to look round on a phone at any size. */
 const CIRCLE_SIDES = 128;
-/** The Earth's mean radius, as the server's distances on the globe take it within a hair. */
-const EARTH_RADIUS_METERS = 6_371_009;
 
 /**
  * The outline of a circle on the globe: the places at its radius from its centre, all around, the last one the first
@@ -369,7 +368,7 @@ function circleOutline({ centre, radiusMeters }: Circle): Position[] {
   const degrees = (angle: number) => (angle * 180) / Math.PI;
   const lat = radians(centre.lat);
   const lon = radians(centre.lon);
-  const angular = radiusMeters / EARTH_RADIUS_METERS;
+  const angular = radiusMeters / GLOBE_RADIUS_METERS;
   const ring: Position[] = [];
   for (let side = 0; side < CIRCLE_SIDES; side++) {
     const bearing = (2 * Math.PI * side) / CIRCLE_SIDES;
