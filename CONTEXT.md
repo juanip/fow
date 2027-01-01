@@ -162,6 +162,10 @@ _Avoid_: Label, alias, custom name
 The Fog computed only from Points recorded up to a given date; the current state is the Fog as of today.
 _Avoid_: Snapshot, historical view
 
+**Full Map**:
+The map as the whole History clears it, not limited to a Period: what the app opens on, and what leaving a Period brings back. What a preview of ignoring Points shows, the map as it would be left without them, is not the Full Map: that is always as the History is now.
+_Avoid_: Normal map, default view, current map
+
 **Period**:
 A range of days, both included, that the user limits the map to, counted in the local time of where each Point was recorded: the map shows only what the Points recorded on them clear, as if the rest of the History didn't exist, whether or not those places were explored before. A Leg or an Inferred Leg with an end outside it doesn't count, and only the places its own Points make known show their names. It changes neither the History nor the Journal. Unlike the Fog as of Date, it leaves out what came before its first day. It is chosen among the days that have Points (local days with at least one Point that counts, neither Imprecise nor Ignored), and the user can choose another while one is shown.
 _Avoid_: Import Range (which limits what an Import brings), date filter, window
