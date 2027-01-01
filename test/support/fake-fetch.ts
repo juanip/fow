@@ -75,17 +75,17 @@ export const json = (body: unknown, status = 200) =>
  * the test ends.
  */
 export function timingOut(): () => void {
-  const clocks: AbortController[] = [];
+  const timers: AbortController[] = [];
   const browsers = AbortSignal.timeout.bind(AbortSignal);
   onTestFinished(() => {
     AbortSignal.timeout = browsers;
   });
   AbortSignal.timeout = () => {
-    const clock = new AbortController();
-    clocks.push(clock);
-    return clock.signal;
+    const timer = new AbortController();
+    timers.push(timer);
+    return timer.signal;
   };
   return () => {
-    for (const clock of clocks.splice(0)) clock.abort(new DOMException("The operation timed out.", "TimeoutError"));
+    for (const timer of timers.splice(0)) timer.abort(new DOMException("The operation timed out.", "TimeoutError"));
   };
 }

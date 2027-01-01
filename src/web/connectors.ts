@@ -136,7 +136,7 @@ export async function sendLivePoints(points: readonly RecordedPoint[]): Promise<
   }
 }
 
-/** Whether the server refused a batch of Live Exploration Points as invalid: it answers 400. */
+/** Whether `error` tells that the server refused a batch of Live Exploration Points as invalid: it answers 400. */
 function refusedAsInvalid(error: unknown): boolean {
   const failure = failureOf(error);
   return failure.reason === "failed" && failure.status === 400;

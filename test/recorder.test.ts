@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, test } from "vitest";
-import { sendLivePoints } from "../src/web/connectors.ts";
 import { MAX_LIVE_POINTS_IN_A_BATCH } from "../src/server/live-exploration.ts";
+import { sendLivePoints } from "../src/web/connectors.ts";
 import type { LatLon } from "../src/web/lat-lon.ts";
 import type { Fix } from "../src/web/current-position.ts";
 import {

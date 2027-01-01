@@ -674,15 +674,15 @@ async function storing<T>(values: StoreFailed["values"], store: () => Promise<T>
 }
 
 /** Why a failure to store some of the panel's values happened, in `now`'s texts. */
-function reasonOf(failure: unknown, now: Texts): string {
-  if (!(failure instanceof StoreFailed)) return String(failure);
-  switch (failure.values) {
+function reasonOf(error: unknown, now: Texts): string {
+  if (!(error instanceof StoreFailed)) return String(error);
+  switch (error.values) {
     case "settings":
-      return now.settingsFailure(failure.failure);
+      return now.settingsFailure(error.failure);
     case "explorerName":
-      return now.explorerNameFailure(failure.failure);
+      return now.explorerNameFailure(error.failure);
     case "liveExploration":
-      return now.liveExplorationFailure(failure.failure);
+      return now.liveExplorationFailure(error.failure);
   }
 }
 
