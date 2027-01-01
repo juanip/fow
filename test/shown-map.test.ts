@@ -1,4 +1,4 @@
-import type { Feature, FeatureCollection, MultiPolygon, Position } from "geojson";
+import type { Feature, FeatureCollection, MultiPolygon, Point, Position } from "geojson";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { compactPeriod, expandPeriod, type Period, type PeriodPlace, type ToldPlace } from "../src/shared/period.ts";
 import { mercatorX, mercatorY } from "../src/shared/web-mercator.ts";
@@ -7,6 +7,8 @@ import { exploredFrom, type FogQueryResult } from "../src/web/fog.ts";
 import type { Language } from "../src/web/i18n/locale.ts";
 import { zonesAsLeft } from "../src/web/ignoring-preview.ts";
 import type { KnownPlaces } from "../src/web/known-places.ts";
+import type { Stance } from "../src/web/footprints.ts";
+import type { LatLon } from "../src/web/lat-lon.ts";
 import { periodFog } from "../src/web/period-fog.ts";
 import { startRediscovering, type DayRange, type Rediscovering, type RediscoveringState } from "../src/web/rediscovering.ts";
 import { startShownMap, type Shown, type ShownMap } from "../src/web/shown-map.ts";
@@ -27,10 +29,14 @@ const CLOSE: View = { west: -0.02, south: -0.02, east: 0.04, north: 0.04, zoom: 
 
 /**
  * A synthetic Period: a walk east along the equator, `northMeters` north of it, one Point every 10 minutes from 08:00,
- * `metersApart` apart, joined by Legs. Each Point but the last makes a city known, named after it in `language`.
+ * `metersApart` apart, joined by Legs, but for the Point `unjoinedAt`, which nothing joins with the one before: the
+ * Replay's marker jumps there. Each Point but the last makes a city known, named after it in `language`.
  */
-function walk(points: number, options: { metersApart?: number; northMeters?: number; language?: Language } = {}): Period {
-  const { metersApart = 1000, northMeters = 0, language = "es" } = options;
+function walk(
+  points: number,
+  options: { metersApart?: number; northMeters?: number; language?: Language; unjoinedAt?: number } = {},
+): Period {
+  const { metersApart = 1000, northMeters = 0, language = "es", unjoinedAt } = options;
   const indexes = Array.from({ length: points }, (_, index) => index);
   const places = indexes.slice(0, -1).map(
     (index): ToldPlace => ({
@@ -51,7 +57,7 @@ function walk(points: number, options: { metersApart?: number; northMeters?: num
         day: indexes.map(() => "2024-05-01"),
         timeZone: indexes.map(() => "America/Argentina/Buenos_Aires"),
       },
-      indexes.slice(1).map((index) => ({ from: index - 1, to: index, kind: "explored" })),
+      indexes.slice(1).flatMap((index) => (index === unjoinedAt ? [] : [{ from: index - 1, to: index, kind: "explored" as const }])),
       places,
     ),
   );
@@ -125,6 +131,8 @@ function started(options: { styleLoaded?: boolean; cantShowAsLeft?: () => void }
   const places: Asked<KnownPlaces>[] = [];
   const names: Asked<readonly PeriodPlace[]>[] = [];
   const periods: ((period: Period) => void)[] = [];
+  /** Where the module told it drew the Replay's marker, each time. */
+  const replayMarkerAt: LatLon[] = [];
   /** The language each Period shown was asked in. */
   let askedIn: Language = "es";
   const shownMap: ShownMap = startShownMap({
@@ -135,6 +143,9 @@ function started(options: { styleLoaded?: boolean; cantShowAsLeft?: () => void }
     askKnownPlaces: (view, language, signal) => asking(places, { view, language, signal }),
     askPeriodNames: (days, language, signal) => asking(names, { days, language, signal }),
     cantShowAsLeft: options.cantShowAsLeft ?? (() => undefined),
+    drewReplayMarker(position) {
+      replayMarkerAt.push(position);
+    },
   });
   const mode: Rediscovering = startRediscovering({
     askDays: () => Promise.resolve([]),
@@ -156,6 +167,7 @@ function started(options: { styleLoaded?: boolean; cantShowAsLeft?: () => void }
     fogs,
     places,
     names,
+    replayMarkerAt,
     shownMap,
     mode,
     /** Shows this Period, asked for in `language`, as the user does from the dialog, with its days. */
@@ -782,7 +794,10 @@ describe("the Replay", () => {
     page.frame();
     const paused = replayOf(page.mode).moment;
     expect(exploredOn(page.map)).toEqual(exploredAt(period, paused, CLOSE));
-    expect(page.map.given.at(-1)).toMatchObject({ kind: "filter", layer: "street-names" });
+    expect(page.map.given.filter((each) => each.kind !== "data" || each.source === "explored").at(-1)).toMatchObject({
+      kind: "filter",
+      layer: "street-names",
+    });
 
     page.mode.play();
     page.frame();
@@ -806,6 +821,302 @@ describe("the Replay", () => {
     await page.showPeriod(walk(3));
     page.frame();
 
+    expect(page.time.waiting).toBe(0);
+  });
+});
+
+/** Where the explorer is, far from the synthetic Periods. */
+const HERE: LatLon = { lat: 0.5, lon: 50 };
+
+/** A view so close that the Replay's marker steps, and leaves prints, frame after frame. */
+const CLOSER: View = { west: -0.001, south: -0.001, east: 0.002, north: 0.002, zoom: 17 };
+
+/** The shown map, as `started` gives it, looking at the map so close that the Replay's marker steps as it plays. */
+function closer() {
+  const page = started();
+  page.map.moveTo(CLOSER);
+  return page;
+}
+
+/** A marker on the map, where it is and how it looks there. */
+interface MarkerOnMap {
+  position: LatLon;
+  heading: number;
+  stance: Stance;
+  name: string;
+  following: boolean;
+  opacity?: number;
+}
+
+/** The marker the map shows, as it was last given: null for none. */
+function markerOn(map: RecordingMap): MarkerOnMap | null {
+  const data = map.data.get("current-position") as Feature<Point> | FeatureCollection<Point> | undefined;
+  if (data?.type !== "Feature") return null;
+  const [lon = 0, lat = 0] = data.geometry.coordinates;
+  return { position: { lat, lon }, ...(data.properties as Omit<MarkerOnMap, "position">) };
+}
+
+/** Where the footprints the map shows were left, as it was last given them. */
+function printsOn(map: RecordingMap): LatLon[] {
+  const data = map.data.get("footprints") as FeatureCollection<Point> | undefined;
+  return (data?.features ?? []).map(({ geometry: { coordinates: [lon = 0, lat = 0] } }) => ({ lat, lon }));
+}
+
+/** How old the map was told each footprint it shows is, by its id: undefined for a print not told yet. */
+function printAges(map: RecordingMap): (number | undefined)[] {
+  const data = map.data.get("footprints") as FeatureCollection<Point> | undefined;
+  const states = map.featureStates.get("footprints");
+  return (data?.features ?? []).map((print) => states?.get(print.id ?? "")?.age as number | undefined);
+}
+
+/** Whether every footprint the map shows was left by the Replay's marker, along the Period's walk, not at `HERE`. */
+const replayPrintsOnly = (map: RecordingMap) => printsOn(map).every((print) => print.lon < 10);
+
+describe("the marker and its footprints", () => {
+  test("shows the explorer's marker at the Current Position on the Full Map, with the Heading, the Explorer's Name and whether the map follows it", () => {
+    const page = closer();
+    page.shownMap.currentPosition(HERE);
+    page.shownMap.facing(90);
+    page.shownMap.explorerNamed("Ana");
+    page.frame();
+
+    expect(markerOn(page.map)).toEqual({ position: HERE, heading: 90, stance: "standing", name: "Ana", following: false });
+    page.shownMap.following("currentPosition", true);
+    page.shownMap.facing(180);
+    page.frame();
+    expect(markerOn(page.map)).toEqual({ position: HERE, heading: 180, stance: "standing", name: "Ana", following: true });
+    expect(page.replayMarkerAt).toEqual([]);
+  });
+
+  test("draws the marker and the footprints told before the style has loaded once it has", () => {
+    const page = started({ styleLoaded: false });
+    page.shownMap.currentPosition(HERE);
+    page.shownMap.moving(true);
+    page.time.pass(1500);
+    expect(page.map.given).toEqual([]);
+
+    page.map.load();
+    page.frame();
+
+    expect(markerOn(page.map)).toMatchObject({ position: HERE });
+    expect(printsOn(page.map)).toEqual([HERE, HERE]);
+    expect(printAges(page.map).every((age) => age !== undefined && age > 0)).toBe(true);
+  });
+
+  test("turns the marker only once the explorer turned enough to be seen", () => {
+    const page = closer();
+    page.shownMap.currentPosition(HERE);
+    page.shownMap.facing(90);
+    page.frame();
+
+    page.shownMap.facing(91);
+    expect(page.time.waiting).toBe(0);
+    page.shownMap.facing(95);
+    page.frame();
+    expect(markerOn(page.map)).toMatchObject({ heading: 95 });
+  });
+
+  test("hides the marker when the Current Position is lost, and shows it again once it is known", async () => {
+    const page = closer();
+    page.shownMap.currentPosition(HERE);
+    page.frame();
+
+    page.shownMap.currentPosition(null);
+    page.frame();
+    expect(markerOn(page.map)).toBeNull();
+    const elsewhere = { lat: 1, lon: 51 };
+    page.shownMap.currentPosition(elsewhere);
+    page.frame();
+    expect(markerOn(page.map)).toMatchObject({ position: elsewhere });
+
+    // The Replay's marker tells where the explorer was, not where they are.
+    await page.showPeriod(walk(3));
+    page.shownMap.currentPosition(null);
+    page.frame();
+    expect(markerOn(page.map)).toMatchObject({ position: replayOf(page.mode).marker.position });
+  });
+
+  test("leaves footprints behind the explorer as they move, aging them, as the marker's feet step", () => {
+    const page = closer();
+    page.shownMap.currentPosition(HERE);
+    page.shownMap.moving(true);
+    const stances = new Set<unknown>();
+
+    for (let frame = 0; frame < 150; frame++) {
+      page.frame();
+      stances.add(markerOn(page.map)?.stance);
+    }
+
+    expect(printsOn(page.map)).toEqual([HERE, HERE]);
+    expect(printAges(page.map).every((age) => age !== undefined && age > 0)).toBe(true);
+    expect(stances).toEqual(new Set(["leftAhead", "standing", "rightAhead"]));
+  });
+
+  test("asks for no frames once the explorer stands still and the last print is gone", () => {
+    const page = closer();
+    page.shownMap.currentPosition(HERE);
+    page.frame();
+    expect(page.time.waiting).toBe(0);
+
+    page.shownMap.moving(true);
+    page.time.pass(1500);
+    page.shownMap.moving(false);
+    page.time.pass(3000);
+
+    expect(printsOn(page.map)).toEqual([]);
+    expect(markerOn(page.map)).toMatchObject({ stance: "standing" });
+    expect(page.time.waiting).toBe(0);
+  });
+
+  test("shows only the Replay's marker while a Period is shown, with the Explorer's Name and whether the map follows it, and the explorer's once it is left", async () => {
+    const page = closer();
+    page.shownMap.currentPosition(HERE);
+    page.shownMap.explorerNamed("Ana");
+    page.shownMap.following("currentPosition", true);
+    page.frame();
+
+    await page.showPeriod(walk(3));
+    page.frame();
+    const { marker } = replayOf(page.mode);
+    expect(markerOn(page.map)).toEqual({ ...marker, stance: "standing", name: "Ana", following: false, opacity: 1 });
+    page.shownMap.following("replay", true);
+    page.shownMap.explorerNamed("Bea");
+    page.frame();
+    expect(markerOn(page.map)).toEqual({ ...marker, stance: "standing", name: "Bea", following: true, opacity: 1 });
+
+    page.shownMap.following("replay", false);
+    page.mode.leave();
+    page.frame();
+    expect(markerOn(page.map)).toEqual({ position: HERE, heading: 0, stance: "standing", name: "Bea", following: true });
+  });
+
+  test("steps the Replay's marker's feet, leaving its short trail, as it plays", async () => {
+    const page = closer();
+    await page.showPeriod(walk(40, { metersApart: 100 }));
+    page.mode.seek(0);
+    page.mode.play();
+    const stances = new Set<unknown>();
+
+    for (let frame = 0; frame < 50; frame++) {
+      page.frame();
+      stances.add(markerOn(page.map)?.stance);
+    }
+
+    expect(printsOn(page.map).length).toBeGreaterThan(1);
+    expect(printAges(page.map).every((age) => age !== undefined)).toBe(true);
+    expect(stances.has("leftAhead") || stances.has("rightAhead")).toBe(true);
+  });
+
+  // 627561b: every print the Current Position left while a Period was shown emptied the footprints the Replay's marker
+  // shares: its trail flickered as it played, and vanished at once when paused.
+  test("leaves the Replay's footprints alone while the Current Position goes on leaving its own, playing or paused", async () => {
+    const page = closer();
+    page.shownMap.currentPosition(HERE);
+    page.shownMap.moving(true);
+    page.time.pass(500);
+    await page.showPeriod(walk(40, { metersApart: 100 }));
+    expect(printsOn(page.map)).toEqual([]);
+    page.mode.seek(0);
+    page.mode.play();
+    page.time.pass(300);
+    expect(printsOn(page.map).length).toBeGreaterThan(0);
+
+    for (let frame = 0; frame < 200; frame++) {
+      if (frame % 100 === 0) page.shownMap.moving(true);
+      page.frame();
+      expect(replayOf(page.mode).playing).toBe(true);
+      expect(printsOn(page.map).length).toBeGreaterThan(0);
+      expect(replayPrintsOnly(page.map)).toBe(true);
+    }
+    page.mode.pause();
+    for (let frame = 0; frame < 110; frame++) {
+      if (frame % 100 === 0) page.shownMap.moving(true);
+      page.frame();
+      expect(printsOn(page.map).length).toBeGreaterThan(0);
+      expect(replayPrintsOnly(page.map)).toBe(true);
+    }
+  });
+
+  test("shows the Current Position's footprints again once the Period is left, as they are by then", async () => {
+    const page = closer();
+    page.shownMap.currentPosition(HERE);
+    page.shownMap.moving(true);
+    page.time.pass(500);
+    await page.showPeriod(walk(3));
+    page.shownMap.moving(true);
+    page.time.pass(1000);
+
+    page.mode.leave();
+
+    expect(printsOn(page.map)).toEqual([HERE, HERE]);
+    page.frame();
+    expect(printAges(page.map).every((age) => age !== undefined && age > 0)).toBe(true);
+  });
+
+  test("drops the last Replay's footprints and fade at once, changing the Period or leaving it", async () => {
+    const page = closer();
+    const period = walk(8, { unjoinedAt: 4 });
+    await page.showPeriod(period);
+    page.mode.seek(0);
+    page.mode.play();
+    page.time.pass(300);
+    expect(printsOn(page.map).length).toBeGreaterThan(0);
+
+    await page.showPeriod(walk(8, { unjoinedAt: 4, northMeters: 500 }), { from: "2024-05-02", to: "2024-05-02" });
+    expect(printsOn(page.map)).toEqual([]);
+
+    const [jump = 0] = replayOf(page.mode).jumps;
+    page.mode.seek(0);
+    page.mode.play();
+    page.frame();
+    page.mode.seek(jump - 1);
+    page.time.pass(50);
+    expect(markerOn(page.map)?.opacity).toBeLessThan(1);
+    await page.showPeriod(period, { from: "2024-05-03", to: "2024-05-03" });
+    page.frame();
+    expect(markerOn(page.map)).toMatchObject({ position: replayOf(page.mode).marker.position, opacity: 1 });
+
+    page.mode.play();
+    page.time.pass(300);
+    expect(printsOn(page.map).length).toBeGreaterThan(0);
+    page.mode.leave();
+    expect(printsOn(page.map)).toEqual([]);
+  });
+
+  test("tells where it draws the Replay's marker, each time, also while it fades where it jumps", async () => {
+    const page = closer();
+    await page.showPeriod(walk(8, { unjoinedAt: 4 }));
+    page.frame();
+    const [jump = 0] = replayOf(page.mode).jumps;
+    page.mode.seek(0);
+    page.mode.play();
+    page.frame();
+    page.mode.seek(jump - 1);
+    let fadedAway = false;
+
+    const told = page.replayMarkerAt.length;
+    for (let frame = 0; frame < 60; frame++) {
+      page.frame();
+      const drawn = markerOn(page.map);
+      expect(page.replayMarkerAt.at(-1)).toEqual(drawn?.position);
+      if ((drawn?.opacity ?? 1) < 1 && drawn?.position.lon !== replayOf(page.mode).marker.position.lon) fadedAway = true;
+    }
+    expect(page.replayMarkerAt.length - told).toBeGreaterThan(30);
+    expect(fadedAway).toBe(true);
+  });
+
+  test("asks for no frames once the Replay's marker settles, paused, while the Current Position stands still", async () => {
+    const page = closer();
+    page.shownMap.currentPosition(HERE);
+    await page.showPeriod(walk(40, { metersApart: 100 }));
+    page.mode.seek(0);
+    page.mode.play();
+    page.time.pass(300);
+    page.mode.pause();
+
+    page.time.pass(1500);
+
+    expect(printsOn(page.map)).toEqual([]);
     expect(page.time.waiting).toBe(0);
   });
 });

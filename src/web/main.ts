@@ -8,7 +8,6 @@ import {
   nextOpening,
   notFollowing,
   opening,
-  turnedVisibly,
   unknownHeading,
   WORLD,
   type Camera,
@@ -22,7 +21,6 @@ import { ConnectorRequestFailed, sendLivePoints, setUpConnectorsSection, type Li
 import { locateCurrentPosition, positionAvailable, watchCurrentPosition } from "./current-position.ts";
 import { setUpEditingSheet } from "./editing-sheet.ts";
 import { ExplorerRequestFailed, fetchExplorer, saveExplorer, sameExplorerName, setUpExplorerSection, type ExplorerValues } from "./explorer.ts";
-import { emptyTrail, heard, nextTrail, settled, stanceOf, type Print, type Stance } from "./footprints.ts";
 import { fetchFog } from "./fog.ts";
 import { setUpGazetteerSection } from "./gazetteer.ts";
 import { chosenLanguage, localeFor, type Language } from "./i18n/locale.ts";
@@ -39,21 +37,11 @@ import { setUpLanguageSelector, type LanguageValues } from "./language-selector.
 import { setUpMapControls } from "./map-controls.ts";
 import { fetchIgnoringPreview } from "./ignoring-preview.ts";
 import { fetchIgnoring, fetchPointsAround, startingRadius, startMapEditing, type EditingStep } from "./map-editing.ts";
-import {
-  ageFootprints,
-  markerAt,
-  dressMap,
-  provideImages,
-  showCurrentPosition,
-  showEditCircle,
-  showFootprints,
-  styleFor,
-} from "./map-layers.ts";
+import { markerAt, dressMap, provideImages, showEditCircle, styleFor } from "./map-layers.ts";
 import { showTexts } from "./page-texts.ts";
 import { boundsOf } from "./period-fog.ts";
 import { setUpRediscoverView } from "./rediscover-view.ts";
-import { lookAt, settledLook, startLook, type MarkerLook } from "./replay-marker.ts";
-import { fetchDaysWithPoints, fetchPeriod, PeriodRequestFailed, startRediscovering, type ReplayState, type ShownPeriod } from "./rediscovering.ts";
+import { fetchDaysWithPoints, fetchPeriod, PeriodRequestFailed, startRediscovering, type ShownPeriod } from "./rediscovering.ts";
 import { setUpPanels } from "./panels.ts";
 import { setUpPendingBar } from "./pending-bar.ts";
 import { startPendingChanges, type ValueStore } from "./pending-changes.ts";
@@ -64,7 +52,7 @@ import { setUpSettingSliders } from "./setting-sliders.ts";
 import { fetchSettings, saveSettings, SETTING_SLIDERS, SettingsFailed, type SettingName, type Settings } from "./settings.ts";
 import { applyToInterface, DEFAULT_SKIN } from "./skins/index.ts";
 import { inThePast, type Skin } from "./skins/skin.ts";
-import { startShownMap, type Shown } from "./shown-map.ts";
+import { startShownMap, type Marker, type Shown } from "./shown-map.ts";
 import type { Visibility } from "./visibility.ts";
 
 const skin = DEFAULT_SKIN;
@@ -153,9 +141,6 @@ let gesture: { dragged: boolean; pinched: boolean; zoomed: boolean; rotated: boo
 /** Where the following asked the map to be centred while it moved, which waits until it is still. */
 let centreWhenStill: LatLon | null = null;
 
-/** What the map follows: the Current Position, or the Replay's marker. */
-type Followed = "currentPosition" | "replay";
-
 /** Whether the map follows what it shows now: the Replay's marker while a Period is shown, else the Current Position. */
 const followingNow = (): boolean => (periodShown() ? replayFollowing.on : following.on);
 
@@ -163,7 +148,7 @@ const followingNow = (): boolean => (periodShown() ? replayFollowing.on : follow
  * Tells the following of what the map shows (or of `followed`, as the Current Position's own news is for its following
  * whatever the map shows) what happened, centres the map as it asks, and shows when it starts or stops.
  */
-function duringFollowing(event: FollowingEvent, followed: Followed = periodShown() ? "replay" : "currentPosition"): void {
+function duringFollowing(event: FollowingEvent, followed: Marker = periodShown() ? "replay" : "currentPosition"): void {
   const before = followed === "replay" ? replayFollowing : following;
   const next = nextFollowing(before, event);
   if (followed === "replay") replayFollowing = next.state;
@@ -173,7 +158,7 @@ function duringFollowing(event: FollowingEvent, followed: Followed = periodShown
   if (next.state.on !== before.on) {
     if (!next.state.on) centreWhenStill = null;
     zoomAroundCentre(next.state.on);
-    drawCurrentPosition();
+    shownMap.following(followed, next.state.on);
   }
 }
 
@@ -242,129 +227,15 @@ map.on("click", (event) => {
 });
 
 // The Current Position, drawn where it is known for as long as the app is open, turned to where the explorer faces:
-// it moves the drawing, never the map, once the map opened on it. One known before the map is loaded is drawn as it
-// loads.
+// it moves the drawing, never the map, once the map opened on it. The shown map draws it, with the footprints the
+// explorer leaves as they move.
 let currentPosition: LatLon | null = null;
 let heading = unknownHeading();
-/** The Explorer's Name, which the Skin may show beside the Current Position: empty until the server tells it. */
-let explorerName = "";
-/** The heading the marker was last drawn with. */
-let drawnHeading: number | null = null;
-let markerDrawPending = false;
 
-// The footprints the explorer leaves as they move, and the steps of the marker's feet: animated frame by frame while
-// the explorer moves or a print still shows, and not at all once the trail settles.
-let trail = emptyTrail();
-/** The prints last drawn, and the stance the marker's feet were last drawn in. */
-let drawnPrints = trail.prints;
-let drawnStance: Stance = "standing";
-let trailAnimating = false;
-
-/**
- * Draws the Skin's marker as the Current Position, the heading, the feet's stance and the Explorer's Name now are, at
- * the next frame: once, however often asked.
- */
-function drawCurrentPosition(): void {
-  if (markerDrawPending) return;
-  markerDrawPending = true;
-  requestAnimationFrame((now) => {
-    markerDrawPending = false;
-    drawnHeading = heading.degrees;
-    drawnStance = stanceOf(trail, now);
-    // While a Period is shown, the Current Position is hidden, and its Replay's marker shows where the explorer was:
-    // only one marker is ever on the map.
-    const { replay } = rediscovering.state;
-    if (replay) {
-      drawReplayMarker(replay, now);
-      return;
-    }
-    showCurrentPosition(
-      map,
-      currentPosition && !periodShown()
-        ? {
-            position: currentPosition,
-            heading: heading.degrees,
-            stance: drawnStance,
-            name: explorerName,
-            following: following.on,
-          }
-        : null,
-    );
-  });
-}
-
-/** What the Replay's marker looked like last, and the prints it left, which are drawn only when they change. */
-let replayLook: MarkerLook = startLook();
-let replayPrintsDrawn: readonly Print[] = [];
-
-/**
- * Draws the Replay's marker as the Skin's, as it looks this frame: faded where it jumps, its feet stepping, with the
- * short trail of footprints behind it, and the map centred on it while it follows it. Drawn at the next frames for as
- * long as something about it changes by itself.
- */
-function drawReplayMarker(replay: ReplayState, now: number): void {
-  const next = lookAt(replayLook, now, {
-    at: replay.at,
-    playing: replay.playing,
-    held: replay.held,
-    jumps: replay.jumps,
-    marker: replay.marker,
-    zoom: map.getZoom(),
-  });
-  replayLook = next.look;
-  const { position, heading, stance, opacity, prints } = next.appearance;
-  if (prints !== replayPrintsDrawn) {
-    replayPrintsDrawn = prints;
-    showFootprints(map, prints);
-  }
-  ageFootprints(map, prints, now);
-  showCurrentPosition(map, { position, heading, stance, name: explorerName, following: replayFollowing.on, opacity });
-  // The map goes where the marker is drawn, which isn't where the Replay says while it fades out, so that it never
-  // leaves the marker behind.
-  duringFollowing({ position }, "replay");
-  if (!settledLook(replayLook)) drawCurrentPosition();
-}
-
-/** Forgets what the Replay's marker looked like and followed, as a Period is shown or left. */
-function resetReplayMarker(): void {
-  const wasFollowing = replayFollowing.on;
-  replayFollowing = notFollowing();
-  replayLook = startLook();
-  replayPrintsDrawn = [];
-  if (wasFollowing) {
-    centreWhenStill = null;
-    zoomAroundCentre(false);
-  }
-}
-
-/** Moves the trail on to this frame: leaves and drops prints, ages them, and steps the marker's feet. */
-function animateTrail(now: number): void {
-  trail = nextTrail(trail, now, currentPosition && { position: currentPosition, heading: heading.degrees ?? 0 });
-  // While a Period is shown, the prints on the map are its Replay's marker's, left as they are: the Current Position's
-  // come back once it is left.
-  if (trail.prints !== drawnPrints) {
-    drawnPrints = trail.prints;
-    if (!periodShown()) showFootprints(map, drawnPrints);
-  }
-  if (!periodShown()) ageFootprints(map, trail.prints, now);
-  if (stanceOf(trail, now) !== drawnStance) drawCurrentPosition();
-  trailAnimating = !settled(trail, now);
-  if (trailAnimating) requestAnimationFrame(animateTrail);
-}
-
-/** Learns whether the explorer is moving, and animates the trail while it is unsettled. */
-function learnMovement(moving: boolean): void {
-  trail = heard(trail, performance.now(), moving);
-  if (!trailAnimating && !settled(trail, performance.now())) {
-    trailAnimating = true;
-    requestAnimationFrame(animateTrail);
-  }
-}
-
-/** Learns which way the explorer faces, and turns the marker when it has turned enough to be seen. */
+/** Learns which way the explorer faces, and tells the shown map. */
 function learnHeading(reading: HeadingReading): void {
   heading = nextHeading(heading, reading);
-  if (currentPosition && turnedVisibly(drawnHeading, heading.degrees)) drawCurrentPosition();
+  shownMap.facing(heading.degrees);
 }
 
 // The compass shows where north is, as the Skin draws it, and tapping it finds the explorer: it flies the map to the
@@ -396,9 +267,9 @@ let deviceCompassWatched = false;
 watchCurrentPosition({
   known(position, movement) {
     currentPosition = position;
-    heading = nextHeading(heading, movement);
-    learnMovement(movement !== "still");
-    drawCurrentPosition();
+    learnHeading(movement);
+    shownMap.moving(movement !== "still");
+    shownMap.currentPosition(position);
     drawCompass();
     duringOpening({ position });
     duringFollowing({ position }, "currentPosition");
@@ -414,16 +285,15 @@ watchCurrentPosition({
   lost() {
     currentPosition = null;
     duringFollowing("lost", "currentPosition");
-    learnMovement(false);
-    drawCurrentPosition();
+    shownMap.moving(false);
+    shownMap.currentPosition(null);
     drawCompass();
   },
 });
-map.on("load", drawCurrentPosition);
 
 /**
  * What the map shows, the Full Map, the map as ignoring Points would leave it, or a Period, with their zones and names,
- * and the requests that tell them.
+ * and the requests that tell them, and the one marker with its footprints.
  */
 const shownMap = startShownMap({
   map,
@@ -434,6 +304,10 @@ const shownMap = startShownMap({
   // Geometry the clipping can't take: editing shows the map as it is, as the shown map already does.
   cantShowAsLeft() {
     editing.showAsLeft(false);
+  },
+  // The map goes where the Replay's marker is drawn, so that it never leaves the marker behind.
+  drewReplayMarker(position) {
+    duringFollowing({ position }, "replay");
   },
 });
 
@@ -647,9 +521,8 @@ async function knownSettings(): Promise<Settings> {
   }
   return settingsInForce;
 }
-/** The Period the page last followed, and the moment of its Replay the marker was last asked to be drawn at. */
+/** The Period the page last followed. */
 let periodFollowed: ShownPeriod | null = null;
-let drawnReplay: ReplayState | null = null;
 /** The language each Period's places were named in when the API told it. */
 const periodLanguages = new WeakMap<Period, Language>();
 /**
@@ -715,20 +588,12 @@ function dressIn(next: Skin): void {
 /** Shows the map as rediscovering now asks: a Period alone, or the full map once more. */
 function followRediscovering(): void {
   shownMap.show(shownNow());
-  const { shown, replay } = rediscovering.state;
+  const { shown } = rediscovering.state;
   // The same Period as followed, or still none: while only the dialog changes, the Full Map stays as it is.
-  if (shown === periodFollowed) {
-    // The Replay moved on: its marker, drawn at the next frame, as it is then.
-    if (replay !== drawnReplay) {
-      drawnReplay = replay;
-      drawCurrentPosition();
-    }
-    return;
-  }
+  if (shown === periodFollowed) return;
   const before = periodFollowed;
   periodFollowed = shown;
-  drawnReplay = replay;
-  resetReplayMarker();
+  stopFollowingReplay();
   document.body.toggleAttribute("data-rediscovering", shown !== null);
   // The past reads in its own tone, which the full map brings back as it is left.
   dressIn(shown ? skinInThePast : skin);
@@ -738,17 +603,21 @@ function followRediscovering(): void {
     // which this stops.
     duringOpening("userMoved");
     duringFollowing("movedAway", "currentPosition");
-    // The Current Position's prints, or the last Period's Replay's.
-    showFootprints(map, []);
     framePeriod(shown.period);
-    drawCurrentPosition();
     // The Journal, where the dialog was opened from, gives way to the bar: the focus goes to its play button. A Period
     // changed from the bar leaves it on the bar.
     if (!before) required("#period-bar .play").focus();
-  } else {
-    showFootprints(map, drawnPrints);
-    drawCurrentPosition();
   }
+}
+
+/** Stops following the Replay's marker, as a Period is shown or left. */
+function stopFollowingReplay(): void {
+  const wasFollowing = replayFollowing.on;
+  replayFollowing = notFollowing();
+  if (!wasFollowing) return;
+  centreWhenStill = null;
+  zoomAroundCentre(false);
+  shownMap.following("replay", false);
 }
 
 const rediscovering = startRediscovering({
@@ -970,8 +839,7 @@ const explorerSection = setUpExplorerSection(required("#settings .explorer"), ()
 
 /** Shows the Explorer's Name in force beside the Current Position. */
 function showExplorerName(name: string): void {
-  explorerName = name;
-  drawCurrentPosition();
+  shownMap.explorerNamed(name);
 }
 
 fetchExplorer()

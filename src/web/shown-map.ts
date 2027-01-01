@@ -6,11 +6,15 @@ import type { FogQueryResult } from "./fog.ts";
 import type { Language } from "./i18n/locale.ts";
 import { zonesAsLeft } from "./ignoring-preview.ts";
 import type { KnownPlaces } from "./known-places.ts";
+import type { LatLon } from "./lat-lon.ts";
 import { showIgnoringPreview, showKnownPlaces, showNamesIn, showZones, type PreviewShown } from "./map-layers.ts";
 import { periodFog, type FogSizes, type MercatorView, type PeriodFog } from "./period-fog.ts";
 import { periodNames, type PeriodNames, type PlaceNames } from "./period-names.ts";
 import { PAGE_TIME, type DayRange, type ReplayState, type ReplayTime, type ShownPeriod } from "./rediscovering.ts";
+import { startShownMarker, type Marker } from "./shown-marker.ts";
 import type { View } from "./view.ts";
+
+export type { Marker };
 
 /**
  * What the map shows, always whole, one of three things: the Full Map, with the preview of ignoring Points told while
@@ -49,7 +53,20 @@ export interface ShownMap {
   gazetteerChanged(): void;
   /** The interface speaks `language` now. */
   speak(language: Language): void;
+  /** The Current Position is known here now; or lost, null. */
+  currentPosition(position: LatLon | null): void;
+  /** The device said whether the explorer moves. */
+  moving(moving: boolean): void;
+  /** Which way the explorer faces, in degrees clockwise from north, or null while unknown. */
+  facing(degrees: number | null): void;
+  /** The Explorer's Name, empty when they have given none. */
+  explorerNamed(name: string): void;
+  /** Whether the map follows this marker now. */
+  following(marker: Marker, on: boolean): void;
 }
+
+/** What the zones with the names are told: what is shown, and what happened that changes them. */
+type ZonesAndNames = Pick<ShownMap, "show" | "historyChanged" | "pointsIgnored" | "gazetteerChanged" | "speak">;
 
 /**
  * How often, at most, the zones are worked out while the Replay plays, and the streets' names follow the Explored Zone,
@@ -60,6 +77,42 @@ const PLAYING_NAMES_MS = 1500;
 
 /** No names of Known Places. */
 const NO_NAMES: PlaceNames = { type: "FeatureCollection", features: [] };
+
+/**
+ * Keeps on `map` what it is told to show, and draws it: the zones with the names, and the one marker with its
+ * footprints, two parts that share only what is shown.
+ *
+ * The zones with the names: see `startZonesAndNames`. The marker: the explorer's at the Current Position, with the
+ * Heading, the stance of its feet, the Explorer's Name and whether the map follows it, or hidden while the Current
+ * Position is lost; or the Replay's, while a Period is shown, which fades where it jumps and leaves its short trail.
+ * The Current Position's trail goes on meanwhile, without touching the Replay's footprints, and is back on the map once
+ * the Period is left. Each time it draws the Replay's marker, it tells `drewReplayMarker` where, for Following to
+ * centre the map there.
+ *
+ * It asks for frames only while something changes by itself, and listens to `map` itself, from now on.
+ */
+export function startShownMap(options: {
+  map: maplibregl.Map;
+  language: Language;
+  askFog: (view: View, signal: AbortSignal) => Promise<FogQueryResult>;
+  askKnownPlaces: (view: View, language: Language, signal: AbortSignal) => Promise<KnownPlaces>;
+  askPeriodNames: (days: DayRange, language: Language, signal: AbortSignal) => Promise<readonly PeriodPlace[]>;
+  cantShowAsLeft: () => void;
+  drewReplayMarker: (position: LatLon) => void;
+  time?: ReplayTime;
+}): ShownMap {
+  const { map, time = PAGE_TIME } = options;
+  const zones = startZonesAndNames({ ...options, time });
+  const marker = startShownMarker({ map, time, drewReplayMarker: options.drewReplayMarker });
+  return {
+    ...zones,
+    ...marker,
+    show(shown) {
+      zones.show(shown);
+      marker.show(shown);
+    },
+  };
+}
 
 /**
  * Keeps on `map` the zones (the Explored, Inferred and Transit Zones and the Fog) and the names (of the Known Places and
@@ -79,7 +132,7 @@ const NO_NAMES: PlaceNames = { type: "FeatureCollection", features: [] };
  * cancelling what is no longer wanted and dropping late answers. A failed request leaves the map as it was.
  *
  * What it can't draw before the map has loaded its style, it draws once it has: it doesn't wait for tiles. A Period is
- * drawn at the next frame `time` gives (the page's, unless told): while its Replay plays, its zones are worked out at
+ * drawn at the next frame `time` gives: while its Replay plays, its zones are worked out at
  * most every 50 ms, and the streets' names follow at most every 1.5 s; what is the same as what the map holds is never
  * given to it again.
  *
@@ -87,16 +140,16 @@ const NO_NAMES: PlaceNames = { type: "FeatureCollection", features: [] };
  *
  * It listens to `map` itself, from now on.
  */
-export function startShownMap(options: {
+function startZonesAndNames(options: {
   map: maplibregl.Map;
   language: Language;
   askFog: (view: View, signal: AbortSignal) => Promise<FogQueryResult>;
   askKnownPlaces: (view: View, language: Language, signal: AbortSignal) => Promise<KnownPlaces>;
   askPeriodNames: (days: DayRange, language: Language, signal: AbortSignal) => Promise<readonly PeriodPlace[]>;
   cantShowAsLeft: () => void;
-  time?: ReplayTime;
-}): ShownMap {
-  const { map, time = PAGE_TIME } = options;
+  time: ReplayTime;
+}): ZonesAndNames {
+  const { map, time } = options;
   let shown: Shown = { kind: "fullMap" };
   let language = options.language;
   /**

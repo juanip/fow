@@ -9,8 +9,8 @@ export type Given =
 
 /**
  * A fake MapLibre map that records what it is given: the data of each source, the filter of each layer, the layout
- * properties, and everything in the order given. It shows `view`, fires its events when the test does, and has loaded
- * its style, and the tiles in view, when the test says so.
+ * properties, and everything in the order given; and, not among those, the state of each feature. It shows `view`,
+ * fires its events when the test does, and has loaded its style, and the tiles in view, when the test says so.
  */
 export class RecordingMap {
   /** The data last given to each source, by source. */
@@ -19,6 +19,8 @@ export class RecordingMap {
   readonly filters = new Map<string, unknown>();
   /** The layout properties last given to each layer, by layer. */
   readonly layouts = new Map<string, Record<string, unknown>>();
+  /** The state last given to each feature, by source and by feature id: what `removeFeatureState` drops, it drops. */
+  readonly featureStates = new Map<string, Map<string | number, Record<string, unknown>>>();
   /** Everything the map was given, in order. */
   readonly given: Given[] = [];
   /** What the map shows. */
@@ -54,7 +56,14 @@ export class RecordingMap {
         this.layouts.set(layer, { ...this.layouts.get(layer), [name]: value });
         give({ kind: "layout", layer, name, value });
       },
-      removeFeatureState: () => undefined,
+      setFeatureState: ({ source, id }: { source: string; id: string | number }, state: Record<string, unknown>) => {
+        const states = this.featureStates.get(source) ?? new Map<string | number, Record<string, unknown>>();
+        states.set(id, { ...states.get(id), ...state });
+        this.featureStates.set(source, states);
+      },
+      removeFeatureState: ({ source }: { source: string }) => {
+        this.featureStates.delete(source);
+      },
       getBounds: () => {
         this.viewsRead++;
         const { west, south, east, north } = this.view;
