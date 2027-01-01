@@ -4,16 +4,13 @@ import type { Period } from "../shared/period.ts";
 import { failureOf, RequestFailed, type RequestFailure } from "./api-request.ts";
 import {
   compassMove,
-  nextFollowing,
   nextHeading,
   nextOpening,
-  notFollowing,
   opening,
   unknownHeading,
   WORLD,
   type Camera,
   type CameraMove,
-  type FollowingEvent,
   type HeadingReading,
   type OpeningEvent,
 } from "./camera.ts";
@@ -33,12 +30,13 @@ import { fetchHistory, type HistorySummary } from "./history.ts";
 import type { LatLon } from "./lat-lon.ts";
 import type { Import } from "./imports.ts";
 import { fetchImports, showImports } from "./imports-list.ts";
+import { startFollowing } from "./following.ts";
 import { fetchJournal, setUpJournalList } from "./journal.ts";
 import { setUpLanguageSelector, type LanguageValues } from "./language-selector.ts";
 import { setUpMapControls } from "./map-controls.ts";
 import { fetchIgnoringPreview } from "./ignoring-preview.ts";
 import { fetchIgnoring, fetchPointsAround, startingRadius, startMapEditing, type EditingStep } from "./map-editing.ts";
-import { markerAt, showEditCircle, styleFor } from "./map-layers.ts";
+import { showEditCircle, styleFor } from "./map-layers.ts";
 import { showTexts } from "./page-texts.ts";
 import { boundsOf } from "./period-fog.ts";
 import { setUpRediscoverView } from "./rediscover-view.ts";
@@ -53,7 +51,7 @@ import { setUpSettingSliders } from "./setting-sliders.ts";
 import { fetchSettings, saveSettings, SETTING_SLIDERS, type SettingName, type Settings } from "./settings.ts";
 import { applyToInterface, DEFAULT_SKIN } from "./skins/index.ts";
 import type { Skin } from "./skins/skin.ts";
-import { startShownMap, type Marker, type Shown } from "./shown-map.ts";
+import { startShownMap, type Shown } from "./shown-map.ts";
 import type { Visibility } from "./visibility.ts";
 
 const skin = DEFAULT_SKIN;
@@ -122,106 +120,15 @@ map.on("movestart", (event) => {
   if (event.originalEvent) duringOpening("userMoved");
 });
 
-// Tapping the explorer's marker makes the map follow them, keeping the Current Position at its centre as it moves,
-// which the Skin shows. A drag stops it; a zoom or a turn keeps it, around the explorer, who is centred again once the
-// gesture ends. The opening and the compass never start it, and it never interrupts a move, neither the user's nor
-// a flight of the map: it centres the map on the explorer once the map is still. While a Period is shown, the Replay's
-// marker takes the Current Position's place: tapping it makes the map keep it at its centre as the Replay plays, by the
-// same rules, and the two followings never mix.
-let following = notFollowing();
-/** The following of the Replay's marker, while a Period is shown: off as one is shown, and when it is left. */
-let replayFollowing = notFollowing();
-/**
- * The user's own gesture moving the map now, if any: whether it dragged the map, whether two fingers or more were on
- * the screen, and whether it zoomed or turned the map. It may go on, gliding, after the fingers leave the screen.
- */
-let gesture: { dragged: boolean; pinched: boolean; zoomed: boolean; rotated: boolean } | null = null;
-/** Where the following asked the map to be centred while it moved, which waits until it is still. */
-let centreWhenStill: LatLon | null = null;
-
-/** Whether the map follows what it shows now: the Replay's marker while a Period is shown, else the Current Position. */
-const followingNow = (): boolean => (periodShown() ? replayFollowing.on : following.on);
-
-/**
- * Tells the following of what the map shows (or of `followed`, as the Current Position's own news is for its following
- * whatever the map shows) what happened, centres the map as it asks, and shows when it starts or stops.
- */
-function duringFollowing(event: FollowingEvent, followed: Marker = periodShown() ? "replay" : "currentPosition"): void {
-  const before = followed === "replay" ? replayFollowing : following;
-  const next = nextFollowing(before, event);
-  if (followed === "replay") replayFollowing = next.state;
-  else following = next.state;
-  // The Replay's marker moves at every frame, and the map goes with it at once: only a tap on it flies.
-  if (next.centre) centreOn(next.centre, followed === "currentPosition" || typeof event !== "object");
-  if (next.state.on !== before.on) {
-    if (!next.state.on) centreWhenStill = null;
-    zoomAroundCentre(next.state.on);
-    shownMap.following(followed, next.state.on);
-  }
-}
-
-/**
- * Centres the map on what it follows, keeping its zoom and bearing: now if the map is still, else once it is. In a
- * flight, or at once.
- */
-function centreOn(position: LatLon, animated: boolean): void {
-  if (gesture || map.isMoving()) centreWhenStill = position;
-  else if (animated) map.easeTo({ center: [position.lon, position.lat] });
-  else map.jumpTo({ center: [position.lon, position.lat] });
-}
-
-/** Has the wheel and the pinch zoom the map around its centre, where the explorer is, or around the pointer. */
-function zoomAroundCentre(aroundCentre: boolean): void {
-  const options = aroundCentre ? { around: "center" as const } : undefined;
-  // The wheel's handler keeps the options it was first enabled with.
-  map.scrollZoom.disable();
-  map.scrollZoom.enable(options);
-  map.touchZoomRotate.enable(options);
-}
-
-/**
- * What the user's gesture did to the following, once it ended. A drag with one finger, or the mouse, moved the map away
- * from the explorer. Two fingers pan the map as they pinch or turn it, and may land one after the other: a gesture
- * with two of them on the screen at any moment is a pinch, which keeps it, as do the wheel and the zoom buttons.
- */
-function followingEventOf(ended: NonNullable<typeof gesture>): FollowingEvent {
-  if (ended.dragged && !ended.pinched) return "movedAway";
-  return ended.rotated && !ended.zoomed ? "rotated" : "zoomed";
-}
-
-map.on("movestart", (event) => {
-  if (event.originalEvent) gesture ??= { dragged: false, pinched: false, zoomed: false, rotated: false };
-});
-map.on("move", (event) => {
-  const original = event.originalEvent;
-  if (gesture && original && "touches" in original && original.touches.length > 1) gesture.pinched = true;
-});
-map.on("dragstart", (event) => {
-  if (event.originalEvent && gesture) gesture.dragged = true;
-});
-map.on("zoomstart", (event) => {
-  if (event.originalEvent && gesture) gesture.zoomed = true;
-});
-map.on("rotatestart", (event) => {
-  if (event.originalEvent && gesture) gesture.rotated = true;
-});
-map.on("moveend", () => {
-  const ended = gesture;
-  gesture = null;
-  if (ended) duringFollowing(followingEventOf(ended));
-  // The map is still only once the move's listeners are done: the end of a turn may snap it north, and the user's
-  // gesture may have interrupted a flight.
-  queueMicrotask(() => {
-    if (!centreWhenStill || gesture || map.isMoving()) return;
-    const centre = centreWhenStill;
-    centreWhenStill = null;
-    if (!followingNow()) return;
-    if (periodShown()) map.jumpTo({ center: [centre.lon, centre.lat] });
-    else map.easeTo({ center: [centre.lon, centre.lat] });
-  });
-});
-map.on("click", (event) => {
-  if (!editingMap() && markerAt(map, event.point)) duringFollowing("markerTapped");
+// Tapping the marker the map shows, the explorer's or, while a Period is shown, the Replay's, makes the map follow it,
+// which the Skin shows, until a drag or the page moves the map away; not while editing the map, where a tap chooses a
+// spot.
+const following = startFollowing({
+  map,
+  tapsFollow: () => !editingMap(),
+  changed(marker, on) {
+    shownMap.following(marker, on);
+  },
 });
 
 // The Current Position, drawn where it is known for as long as the app is open, turned to where the explorer faces:
@@ -270,7 +177,7 @@ watchCurrentPosition({
     shownMap.currentPosition(position);
     drawCompass();
     duringOpening({ position });
-    duringFollowing({ position }, "currentPosition");
+    following.currentPosition(position);
     // The device's compass only matters where the explorer is: on iOS, it is asked for once the Current Position is
     // known.
     if (!deviceCompassWatched) {
@@ -282,7 +189,7 @@ watchCurrentPosition({
   },
   lost() {
     currentPosition = null;
-    duringFollowing("lost", "currentPosition");
+    following.currentPosition(null);
     shownMap.moving(false);
     shownMap.currentPosition(null);
     drawCompass();
@@ -305,7 +212,7 @@ const shownMap = startShownMap({
   },
   // The map goes where the Replay's marker is drawn, so that it never leaves the marker behind.
   drewReplayMarker(position) {
-    duringFollowing({ position }, "replay");
+    following.drewReplayMarker(position);
   },
   skin,
   // The interface and the compass wear the tone the map wears: the past's while a Period is shown.
@@ -346,9 +253,9 @@ const journalList = setUpJournalList(
   (entry) => {
     panels.dispatch("close");
     // The user asked for this place: the Current Position, if it arrives later, mustn't take the map away from it,
-    // nor the following, which this stops.
+    // nor Following, which this stops.
     duringOpening("userMoved");
-    duringFollowing("movedAway");
+    following.movedAway();
     map.fitBounds(entry.bounds, { padding: 40, maxZoom: 12 });
   },
 );
@@ -486,7 +393,7 @@ editMapButton.addEventListener("click", () => {
   panels.dispatch("close");
   // The user is about to choose a place: the Current Position mustn't take the map away from it.
   duringOpening("userMoved");
-  duringFollowing("movedAway");
+  following.movedAway();
   editing.begin();
   editingSheet.focus();
 });
@@ -560,6 +467,7 @@ function framePeriod(period: Period): void {
 function followRediscovering(): void {
   shownMap.show(shownNow());
   const { shown } = rediscovering.state;
+  following.shows(shown ? "replay" : "currentPosition");
   // The same Period as followed, or still none: while only the dialog changes, the Full Map stays as it is.
   if (shown === periodFollowed) return;
   const before = periodFollowed;
@@ -567,14 +475,14 @@ function followRediscovering(): void {
   // The same Period drawn again, with other Settings: the map stays where it is, the focus where it was, and the map
   // goes on following the Replay's marker, if it did.
   if (shown && before?.showing === shown.showing) return;
-  stopFollowingReplay();
+  // Another Period is framed, which moves the map away from the Replay's marker. (Showing or leaving one showed the
+  // other marker, which stopped Following already.)
+  following.movedAway();
   document.body.toggleAttribute("data-rediscovering", shown !== null);
   if (shown) {
     panels.dispatch("close");
-    // The user asked for these days: the Current Position mustn't take the map away from them, nor the following,
-    // which this stops.
+    // The user asked for these days: the Current Position mustn't take the map away from them.
     duringOpening("userMoved");
-    duringFollowing("movedAway", "currentPosition");
     framePeriod(shown.period);
     // The Journal, where the dialog was opened from, gives way to the bar: the focus goes to its play button. A Period
     // changed from the bar leaves it on the bar.
@@ -584,16 +492,6 @@ function followRediscovering(): void {
     // Journal's flap, as on leaving.
     focusJournalFlap();
   }
-}
-
-/** Stops following the Replay's marker, as a Period is shown or left. */
-function stopFollowingReplay(): void {
-  const wasFollowing = replayFollowing.on;
-  replayFollowing = notFollowing();
-  if (!wasFollowing) return;
-  centreWhenStill = null;
-  zoomAroundCentre(false);
-  shownMap.following("replay", false);
 }
 
 const rediscovering = startRediscovering({
