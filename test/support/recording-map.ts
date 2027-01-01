@@ -54,7 +54,10 @@ export class RecordingMap {
   moving = false;
   /** Where the map's camera was asked to go, in order. */
   readonly cameraMoves: CameraMoveAsked[] = [];
-  /** Around what the wheel and the pinch zoom the map, as last enabled: its centre, or the pointer. */
+  /**
+   * Around what the wheel and the pinch zoom the map, as last enabled: its centre, or the pointer. The wheel's handler,
+   * as MapLibre's, keeps the options it was first enabled with until it is disabled.
+   */
   wheelZoomsAround: ZoomsAround = "pointer";
   pinchZoomsAround: ZoomsAround = "pointer";
   /** The layers drawn at points of the screen, which a query of what is drawn in a box finds. */
@@ -68,6 +71,8 @@ export class RecordingMap {
   readonly map: maplibregl.Map;
 
   constructor() {
+    // MapLibre enables the wheel as it creates the map.
+    let wheelEnabled = true;
     const give = (given: Given) => {
       this.given.push(given);
     };
@@ -125,9 +130,13 @@ export class RecordingMap {
       },
       scrollZoom: {
         enable: (options?: { around?: "center" }) => {
+          if (wheelEnabled) return;
+          wheelEnabled = true;
           this.wheelZoomsAround = options?.around ?? "pointer";
         },
-        disable: () => undefined,
+        disable: () => {
+          wheelEnabled = false;
+        },
       },
       touchZoomRotate: {
         enable: (options?: { around?: "center" }) => {

@@ -18,15 +18,20 @@ const centre = ({ lat, lon }: LatLon): [number, number] => [lon, lat];
 /** Lets the listeners queued after a move's end run, as MapLibre's own do before the map is still. */
 const afterListeners = () => Promise.resolve();
 
-/** The user's original events, as the browser gives them to MapLibre: a touch with these many fingers, the mouse, the wheel. */
+/**
+ * The user's original events, as the browser gives them to MapLibre: a touch with these many fingers on the screen,
+ * the fingers lifting, the mouse, the wheel, a zoom button.
+ */
 const touch = (fingers: number) => ({ type: "touchmove", touches: Array.from({ length: fingers }, () => ({})) });
+const LIFTED = { type: "touchend", touches: [] };
 const MOUSE = { type: "mousemove" };
 const WHEEL = { type: "wheel" };
 const BUTTON = { type: "click" };
 
 /**
  * Following on a recording map that loaded its style, with the explorer's marker drawn at `MARKER`, and what it told
- * the page: each time Following started or stopped, and for which marker. Taps on a marker follow it unless the test says they don't.
+ * the page: each time Following started or stopped, and for which marker. Taps on a marker follow it unless the test
+ * says they don't.
  */
 function started() {
   const map = recordingMap();
@@ -243,9 +248,9 @@ describe("the gestures that keep Following", () => {
     expect(page.map.cameraMoves).toEqual([{ kind: "ease", center: centre(HERE) }]);
   });
 
-  test("a pinch whose fingers land together keeps Following", async () => {
+  test("a pinch whose fingers land together keeps Following, though it pans the map as MapLibre's pinches do", async () => {
     const page = followingTheExplorer();
-    page.begin(touch(2), "zoom");
+    page.begin(touch(2), "drag", "zoom");
     page.move(touch(2));
     page.end(touch(2));
     await afterListeners();
@@ -283,7 +288,7 @@ describe("the gestures that keep Following", () => {
       page.map.moving = true;
       page.map.fire("movestart");
     });
-    page.begin(touch(2), "rotate");
+    page.begin(touch(2), "drag", "rotate");
     page.move(touch(2));
     page.end(touch(2));
     await afterListeners();
@@ -331,14 +336,32 @@ describe("moving the map while it follows", () => {
     const page = followingTheExplorer();
     page.begin(touch(2), "zoom");
     page.move(touch(2));
-    // The fingers lift: MapLibre glides on, and tells the move's end once the map is still.
-    page.move(touch(2));
+    // The fingers lift: MapLibre glides on, as a move of its own, and tells the move's end once the map is still.
+    page.map.fire("movestart", { originalEvent: LIFTED });
+    page.move(LIFTED);
     page.following.currentPosition(LATER);
     await afterListeners();
     expect(page.map.cameraMoves).toEqual([]);
-    page.end(touch(2));
+    page.end(LIFTED);
     await afterListeners();
     expect(page.map.cameraMoves).toEqual([{ kind: "ease", center: centre(LATER) }]);
+  });
+
+  test("a Current Position arriving while Following's own glide goes on waits until the map is still", async () => {
+    const page = started();
+    page.following.currentPosition(HERE);
+    page.tap();
+    // The tap's glide, which moves the map without the user.
+    page.map.moving = true;
+    page.map.fire("movestart");
+    page.following.currentPosition(LATER);
+    expect(page.map.cameraMoves).toEqual([{ kind: "ease", center: centre(HERE) }]);
+    page.end();
+    await afterListeners();
+    expect(page.map.cameraMoves).toEqual([
+      { kind: "ease", center: centre(HERE) },
+      { kind: "ease", center: centre(LATER) },
+    ]);
   });
 
   test("a Current Position arriving during a flight of the map waits until it lands", async () => {
@@ -359,6 +382,7 @@ describe("moving the map while it follows", () => {
     page.map.fire("movestart");
     page.following.currentPosition(LATER);
     // The user's pinch stops the flight, which ends, and moves the map on at once.
+    page.map.moving = false;
     page.map.fire("moveend");
     page.begin(touch(2), "zoom");
     await afterListeners();
@@ -482,6 +506,15 @@ describe("following the Replay's marker", () => {
     page.tap();
     expect(page.told).toEqual([{ marker: "currentPosition", on: true }]);
     expect(page.map.cameraMoves).toEqual([{ kind: "ease", center: centre(LATEST) }]);
+  });
+
+  test("a tap on the Replay's marker of another Period, before it is drawn, doesn't follow where the last one was", () => {
+    const page = periodShown();
+    page.following.shows("currentPosition");
+    page.following.shows("replay");
+    page.tap();
+    expect(page.told).toEqual([]);
+    expect(page.map.cameraMoves).toEqual([]);
   });
 
   test("another Period shown, as the page moves the map away to frame it, stops following the Replay's marker", () => {

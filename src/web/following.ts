@@ -20,7 +20,7 @@ export interface Following {
    * stops Following.
    */
   shows(marker: Marker): void;
-  /** The page moved the map away by itself (a Journal Entry, editing the map, a Period shown): Following stops. */
+  /** The page moved the map away by itself (a Journal Entry, editing the map, another Period framed): it stops. */
   movedAway(): void;
 }
 
@@ -36,8 +36,9 @@ interface Gesture {
 /**
  * Following: the map keeping the marker it shows at its centre as it moves, the explorer's at the Current Position,
  * or the Replay's while a Period is shown. At most one marker is followed at a time, and only the user starts it, by
- * tapping the marker (or within a fingertip of it, or the ribbon with the Explorer's Name), when `tapsFollow` says a tap does, which it
- * doesn't while a tap chooses a spot. The opening and the compass never start it, and a Period shown or left stops it.
+ * tapping the marker (or within a fingertip of it, or the ribbon with the Explorer's Name) when `tapsFollow` says a
+ * tap does, which it doesn't while a tap chooses a spot. The opening and the compass never start it, and a Period
+ * shown or left stops it.
  * A drag stops it; a zoom or a turn keeps it, around the marker, which is centred again once the gesture ends.
  *
  * It never interrupts a move, neither the user's nor a flight of the map: the map is centred, on the latest place the
@@ -135,8 +136,8 @@ export function startFollowing(options: {
     gesture = null;
     // A drag with one finger, or the mouse, moved the map away from the marker. Two fingers pan the map as they pinch
     // or turn it, and may land one after the other: a gesture with two of them on the screen at any moment is a
-    // pinch, which keeps Following, as do the wheel and the zoom buttons. The marker is centred again, gliding, once the
-    // map is still, never at once: not even when it is still already.
+    // pinch, which keeps Following, as do the wheel and the zoom buttons. The marker is centred again, gliding, once
+    // the map is still, never at once: not even when it is still already.
     const position = positions[shownMarker];
     if (ended?.dragged && !ended.pinched) stop();
     else if (ended && on && position) centreWhenStill = { position, glide: true };
